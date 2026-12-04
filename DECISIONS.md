@@ -20,3 +20,18 @@
 | 16 | **Voice stack = TypeScript port of Edcruiter's pipeline**, not Python/Pipecat (changes spec §7.2 Adapter B / plan phase 7) | Owner's own working code: Sarvam STT/TTS/chat over fetch, VAD, G.711 audio, cost meter (`packages/voice-engine`). One language across the repo; no second runtime to deploy. Vobiz `<Stream>` WebSocket server will be a Node `ws` service reusing it. Pipecat remains an option behind the same `VoiceProvider` interface. |
 | 17 | Adapter A (Sarvam managed agents) ported from Edcruiter's `placeSarvamCall`/`finishLiveCall` | One shared Sarvam app; tenant/agent content sent as `agent_variables`; per-call HMAC-signed webhook token; end-of-call result normalised to `ConversationResult`. Instructions template in `docs/sarvam-app-instructions.md`. |
 | 18 | Razorpay + call-billing/top-up/invoice logic to be ported from Edcruiter in phase 5 (`razorpay.ts`, `callBilling*.ts`, `callTopups.ts`, `invoicePdf.ts`) | Already proven in production on the owner's other app; adapt to paise + multi-product packs. |
+
+## Contacts / campaigns / results (agent report)
+19. Contact import is a route handler (`/contacts/import/api`), not a server action (1 MB body cap vs 5 MB files).
+20. DNC numbers are dropped at import and recorded `skipped_dnc` at campaign creation; the dispatcher checks again.
+21. Campaign contacts are snapshotted at creation and the agent version is pinned.
+22. Results rows are keyed by contact (campaign slot in campaign scope; contact across campaigns in agent scope).
+23. A single on-demand call = one-contact campaign (concurrency 1, 1 attempt) through the same dispatcher/window/DNC/billing rules.
+24. Cost estimates are GST-exclusive (wallet deductions carry no GST); 18% GST is shown beside them.
+25. Tenants may only re-point their own platform-provisioned numbers at an agent.
+26. Webhook secrets stored plaintext (needed to sign); API keys hash-only (sha256 + 12-char prefix).
+27. Webhook events limited to `conversation.completed` and `campaign.completed`.
+28. Retry outcomes offered: no_answer, busy, voicemail, failed.
+
+### Known gaps
+Webhook delivery and REST route for API keys not built; recording playback needs a signing route; branch-level result filtering; worker should mark campaigns `completed`; sentiment scale (mock emits >1).
