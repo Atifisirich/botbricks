@@ -75,6 +75,9 @@ importers:
       '@botbricks/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
+      '@botbricks/workflows':
+        specifier: workspace:*
+        version: link:../../packages/workflows
       '@supabase/ssr':
         specifier: ^0.12.7
         version: 0.12.7(@supabase/supabase-js@2.120.0)
@@ -329,6 +332,9 @@ importers:
       '@botbricks/gbp':
         specifier: workspace:*
         version: link:../gbp
+      '@botbricks/workflows':
+        specifier: workspace:*
+        version: link:../workflows
       nodemailer:
         specifier: ^6.9.16
         version: 6.10.1
@@ -385,6 +391,25 @@ importers:
       vitest:
         specifier: ^2.1.0
         version: 2.1.9(@types/node@22.20.7)
+
+  packages/workflows:
+    dependencies:
+      '@botbricks/config':
+        specifier: workspace:*
+        version: link:../config
+      '@botbricks/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@26.6.11)
 
 packages:
 

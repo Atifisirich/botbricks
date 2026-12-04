@@ -9,11 +9,11 @@ import type { Queryable } from "./db";
  *  - without one (e.g. a post): the caller must lock its own row and only meter once (store the returned usageRecordId).
  * The wallet transaction is keyed (kind 'usage', refType, refId), also unique.
  */
-export interface MeterInput {
+export interface UnitMeterInput {
   tenantId: string; productId: string; conversationId: string | null; unit: "conversation" | "message";
   units: number; provider: string | null; refType: string; refId: string; fallbackRatePaise: number;
 }
-export interface MeterResult { metered: boolean; usageRecordId: string | null; billedUnits: number; bundledUsed: number; amountPaise: number; ratePaise: number }
+export interface UnitMeterResult { metered: boolean; usageRecordId: string | null; billedUnits: number; bundledUsed: number; amountPaise: number; ratePaise: number }
 
 export async function productRatePaise(q: Queryable, tenantId: string, productId: string, fallbackRatePaise: number): Promise<number> {
   const rc = (await q.query(`select rate_paise from rate_cards where product_id=$2 and (tenant_id=$1 or tenant_id is null)
@@ -21,7 +21,7 @@ export async function productRatePaise(q: Queryable, tenantId: string, productId
   return rc ? Number(rc.rate_paise) : fallbackRatePaise;
 }
 
-export async function meterUnits(c: Queryable, i: MeterInput): Promise<MeterResult> {
+export async function meterUnits(c: Queryable, i: UnitMeterInput): Promise<UnitMeterResult> {
   if (!Number.isInteger(i.units) || i.units <= 0) throw new Error("units must be a positive integer");
   const ratePaise = await productRatePaise(c, i.tenantId, i.productId, i.fallbackRatePaise);
   const ent = (await c.query("select bundled_remaining from entitlements where tenant_id=$1 and product_id=$2 for update", [i.tenantId, i.productId])).rows[0];

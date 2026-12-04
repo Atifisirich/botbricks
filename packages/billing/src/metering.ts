@@ -30,14 +30,14 @@ export async function chatRate(db: Queryable, tenantId: string, productId: strin
   return { ratePaise: Number(r.rate_paise), messageRatePaise: Number(r.message_rate_paise), source: r.tenant_id ? "tenant" : "platform" };
 }
 
-export interface MeterInput { tenantId: string; productId: string; conversationId: string; templateMessages: number; rawSeconds: number; provider: string; providerCostPaise?: number; connected: boolean }
-export interface MeterResult { recorded: boolean; amountPaise: number; bundledUsed: number }
+export interface ChatMeterInput { tenantId: string; productId: string; conversationId: string; templateMessages: number; rawSeconds: number; provider: string; providerCostPaise?: number; connected: boolean }
+export interface ChatMeterResult { recorded: boolean; amountPaise: number; bundledUsed: number }
 
 /**
  * Record one conversation's usage and deduct the wallet, inside the caller's transaction (pass a PoolClient that has begun).
  * Not connected (we never reached the person, e.g. every send failed) = nothing billed, but the usage row is still written (0 paise).
  */
-export async function meterChatConversation(tx: Queryable, m: MeterInput): Promise<MeterResult> {
+export async function meterChatConversation(tx: Queryable, m: ChatMeterInput): Promise<ChatMeterResult> {
   const rate = await chatRate(tx, m.tenantId, m.productId);
   const ent = (await tx.query("select bundled_remaining from entitlements where tenant_id=$1 and product_id=$2 for update", [m.tenantId, m.productId])).rows[0];
   const ch = m.connected ? chatCharge({ conversations: 1, templateMessages: m.templateMessages, bundledRemaining: Number(ent?.bundled_remaining ?? 0), rate }) : { billedUnits: 0, bundledUsed: 0, amountPaise: 0 };
