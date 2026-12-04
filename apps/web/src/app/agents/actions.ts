@@ -1,0 +1,72 @@
+"use server";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { getSession } from "@/lib/session";
+import { AppError, type AgentInput } from "@/lib/agents/schema";
+import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeKnowledgeDoc, saveAgent, type Ctx } from "@/lib/agents/store";
+import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
+import { extractDocumentText } from "@/lib/agents/extract";
+
+/** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
+async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role }; }
+function plain(e: unknown): string {
+  if (e instanceof AppError) return e.message;
+  console.error(e);
+  return "Something went wrong on our side. Please try again in a moment.";
+}
+const str = (f: FormData, k: string) => String(f.get(k) ?? "");
+const enc = encodeURIComponent;
+
+export async function createAgentAction(form: FormData): Promise<void> {
+  let id: string;
+  try { id = await createAgent(await ctx(), { templateId: str(form, "templateId") || undefined }); }
+  catch (e) { return redirect(`/agents/new?error=${enc(plain(e))}`); }
+  redirect(`/agents/${id}`);
+}
+
+export async function setStatusAction(form: FormData): Promise<void> {
+  const id = str(form, "agentId"), to = str(form, "to");
+  let msg = "";
+  try {
+    const c = await ctx();
+    if (to === "active") { await activateAgent(c, id); msg = "msg=Agent activated."; }
+    else if (to === "paused") { await pauseAgent(c, id); msg = "msg=Agent paused."; }
+    else throw new AppError("Unknown action.");
+  } catch (e) { msg = `error=${enc(plain(e))}`; }
+  revalidatePath("/agents");
+  redirect(`${str(form, "back") === "detail" ? `/agents/${id}` : "/agents"}?${msg}`);
+}
+
+export interface SaveResult { ok: boolean; message: string; details?: string[]; version?: number; openingLine?: string }
+export async function saveAgentAction(agentId: string, input: AgentInput): Promise<SaveResult> {
+  try {
+    const r = await saveAgent(await ctx(), agentId, input);
+    revalidatePath(`/agents/${agentId}`); revalidatePath("/agents");
+    return { ok: true, version: r.version, openingLine: r.openingLine, message: r.newVersion ? `Saved as version ${r.version}. Running campaigns keep using their current version.` : "Saved." };
+  } catch (e) { return { ok: false, message: plain(e), details: e instanceof AppError ? e.details : undefined }; }
+}
+
+export async function uploadKnowledgeAction(form: FormData): Promise<void> {
+  const id = str(form, "agentId"), file = form.get("file");
+  let msg: string;
+  try {
+    if (!(file instanceof File) || file.size === 0) throw new AppError("Choose a PDF, DOCX or TXT file first.");
+    const text = await extractDocumentText(new Uint8Array(await file.arrayBuffer()), file.name);
+    await addKnowledgeDoc(await ctx(), id, file.name, text);
+    msg = `msg=${enc(`Added "${file.name}" to the knowledge base.`)}`;
+  } catch (e) { msg = `error=${enc(plain(e))}`; }
+  revalidatePath(`/agents/${id}`);
+  redirect(`/agents/${id}?${msg}`);
+}
+
+export async function removeKnowledgeAction(form: FormData): Promise<void> {
+  const id = str(form, "agentId");
+  let msg: string;
+  try { await removeKnowledgeDoc(await ctx(), id, str(form, "docId")); msg = "msg=Document removed."; } catch (e) { msg = `error=${enc(plain(e))}`; }
+  revalidatePath(`/agents/${id}`);
+  redirect(`/agents/${id}?${msg}`);
+}
+
+export async function simulateAction(agentId: string): Promise<{ ok: true; result: SimulationResult } | { ok: false; message: string }> {
+  try { return { ok: true, result: await simulateCall(await ctx(), agentId) }; } catch (e) { return { ok: false, message: plain(e) }; }
+}
