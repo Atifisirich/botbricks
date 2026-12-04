@@ -45,7 +45,7 @@ export function agentVariables(a: AgentSnapshot, businessName: string, vars: Rec
     knowledge: a.knowledge.join("\n\n").slice(0, 12000) || "Nothing extra. If asked something you do not know, say the team will follow up.",
     data_to_collect: fields || "None.", outcomes: a.outcomes.join(", "), max_minutes: String(Math.max(1, Math.round(a.maxDurationSec / 60))),
     transfer_number: a.transferNumber ?? "",
-    ...Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])),
+    // Contact variables are merged into opening_line/instructions above. Sarvam rejects any variable the app does not declare.
   };
 }
 
@@ -77,9 +77,9 @@ export class SarvamAgentsProvider implements VoiceProvider {
           metadata: { conversation_id: req.conversationId, tenant_id: req.tenantId } },
       }),
     }).catch(() => { throw new CallServiceError("Sarvam could not be reached.", "busy"); });
-    const data = (await res.json().catch(() => ({}))) as { attempt_id?: string; detail?: unknown };
+    const data = (await res.json().catch(() => ({}))) as { attempt_id?: string; detail?: unknown; error?: { data?: { details?: string } } };
     if (!res.ok || !data.attempt_id) {
-      const why = Array.isArray(data.detail) ? data.detail.map((d: { msg?: string }) => d?.msg).filter(Boolean).join("; ") : "";
+      const why = Array.isArray(data.detail) ? data.detail.map((d: { msg?: string }) => d?.msg).filter(Boolean).join("; ") : (data.error?.data?.details ?? "");
       const msg = `Sarvam did not place the call (${res.status})${why ? `: ${why}` : ""}`;
       if (res.status === 400 || res.status === 422) throw new Error(msg); // about this call's own details (bad number)
       throw new CallServiceError(msg, res.status === 402 || res.status === 403 ? "empty" : res.ok || res.status === 429 || res.status >= 500 ? "busy" : "down");
