@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { callToken, signedHeaders, verifySignedRequest, type VoiceResultEnvelope } from "@botbricks/channels";
+import { createVoiceServer } from "../src/server";
+import { ctx, fakes } from "./helpers";
+import { speechFrame, silenceFrame } from "./helpers";
+
+const SECRET = "test-secret";
+interface Hook { headers: Record<string, string>; body: string; env: VoiceResultEnvelope }
+let srv: ReturnType<typeof createVoiceServer>, port: number, hooks: Hook[], hookStatus: number[];
+const url = (p: string) => `http://127.0.0.1:${port}${p}`;
+const qs = (id = "conv1", t = callToken(SECRET, id)) => `?c=${id}&t=${t}`;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn: () => boolean, ms = 3000) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error("timeout"); await wait(10); } };
+
+async function register(over = {}) {
+  const body = JSON.stringify({ ...ctx(), ...over });
+  return fetch(url("/internal/calls"), { method: "POST", headers: signedHeaders(SECRET, body), body });
+}
+
+beforeEach(async () => {
+  hooks = []; hookStatus = [];
+  const f = fakes({ replies: ["Thanks, bye. [END]"], extraction: JSON.stringify({ fields: { will_pay: true }, outcome: "promised" }) });
+  srv = createVoiceServer({
+    secret: SECRET, publicUrl: "https://voice.example.com", resultWebhookUrl: "https://app.example.com/hook", providersFor: () => f.providers,
+    sleep: async () => undefined, webhookBaseDelayMs: 1,
+    fetchImpl: (async (_u: string, init: RequestInit) => {
+      const h = Object.fromEntries(Object.entries(init.headers as Record<string, string>));
+      const body = String(init.body); hooks.push({ headers: h, body, env: JSON.parse(body) });
+      return new Response("", { status: hookStatus.shift() ?? 200 });
+    }) as typeof fetch,
+  });
+  port = await srv.listen(0);
+});
+afterEach(async () => { await srv.close(); });
+
+describe("auth", () => {
+  it("rejects internal registration with a bad signature, accepts a good one", async () => {
+    const body = JSON.stringify(ctx());
+    expect((await fetch(url("/internal/calls"), { method: "POST", headers: { ...signedHeaders("wrong", body) }, body })).status).toBe(401);
+    expect((await fetch(url("/internal/calls"), { method: "POST", body })).status).toBe(401);
+    expect((await register()).status).toBe(204);
+    expect((await register({ agent: { nope: 1 } })).status).toBe(400);
+  });
+  it("rejects bad or missing tokens on answer/events/recording", async () => {
+    await register();
+    for (const p of ["/vobiz/answer", "/vobiz/events", "/vobiz/recording"]) {
+      expect((await fetch(url(p), { method: "POST" })).status).toBe(401);
+      expect((await fetch(url(p + qs("conv1", "bad")), { method: "POST" })).status).toBe(401);
+      // a valid token for another call is not valid here
+      expect((await fetch(url(p + qs("conv1", callToken(SECRET, "other"))), { method: "POST" })).status).toBe(401);
+    }
+    expect((await fetch(url("/vobiz/answer" + qs("unknown")), { method: "POST" })).status).toBe(404);
+  });
+  it("refuses WebSocket upgrades without a valid token", async () => {
+    await register();
+    for (const q of ["", "?c=conv1", "?c=conv1&t=bad"]) {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws${q}`);
+      await new Promise<void>((res) => { ws.on("error", () => res()); ws.on("open", () => res()); });
+      expect(ws.readyState).not.toBe(WebSocket.OPEN); ws.terminate();
+    }
+  });
+});
+
+describe("answer", () => {
+  it("returns Stream XML with a signed wss url, and the same XML when asked again", async () => {
+    await register();
+    const a = await (await fetch(url("/vobiz/answer" + qs()), { method: "POST", body: "CallUUID=abc" })).text();
+    expect(a).toContain("<Response>");
+    expect(a).toMatch(/<Stream [^>]*bidirectional="true"[^>]*contentType="audio\/x-mulaw;rate=8000"[^>]*>wss:\/\/voice\.example\.com\/ws\?c=conv1&amp;t=[\w-]+<\/Stream>/);
+    expect(a).toContain("/vobiz/recording?c=conv1&amp;t=");
+    const b = await (await fetch(url("/vobiz/answer" + qs()), { method: "POST" })).text();
+    expect(b).toBe(a);
+  });
+});
+
+async function connect(id = "conv1") {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws${qs(id)}`);
+  const sent: { event: string; media?: { payload: string; contentType: string } }[] = [];
+  ws.on("message", (d) => sent.push(JSON.parse(d.toString())));
+  await new Promise<void>((r) => ws.on("open", () => r()));
+  ws.send(JSON.stringify({ event: "start", start: { streamId: "s1", callId: "call-1" } }));
+  return { ws, sent };
+}
+
+describe("stream", () => {
+  it("runs a call end to end and posts a signed result exactly once", async () => {
+    await register();
+    const { ws, sent } = await connect();
+    await until(() => sent.some((m) => m.event === "playAudio"));
+    expect(Buffer.from(sent.find((m) => m.event === "playAudio")!.media!.payload, "base64")).toHaveLength(160);
+    // wait for the opening to finish, then the caller speaks
+    await wait(300);
+    for (let i = 0; i < 20; i++) ws.send(JSON.stringify({ event: "media", media: { payload: Buffer.from(speechFrame()).toString("base64") } }));
+    for (let i = 0; i < 40; i++) ws.send(JSON.stringify({ event: "media", media: { payload: Buffer.from(silenceFrame()).toString("base64") } }));
+    await until(() => hooks.length === 1);
+    const h = hooks[0]!;
+    expect(h.env).toMatchObject({ type: "call.ended", conversationId: "conv1", doNotContact: false });
+    expect(h.env.result).toMatchObject({ status: "completed", outcome: "promised", extracted: { will_pay: true } });
+    expect(h.env.result!.turns.map((t) => t.role)).toEqual(["agent", "user", "agent"]);
+    expect(verifySignedRequest(SECRET, h.headers, h.body)).toBe(true);
+    expect(verifySignedRequest("other", h.headers, h.body)).toBe(false);
+    expect(h.headers["x-botbricks-event-id"]).toBe("conv1:end");
+    expect(sent.some((m) => m.event === "stop")).toBe(true);
+    await wait(100); expect(hooks).toHaveLength(1);
+    ws.terminate();
+  });
+
+  it("finishes the call if the stream drops", async () => {
+    await register();
+    const { ws, sent } = await connect();
+    await until(() => sent.length > 0);
+    ws.send(JSON.stringify({ event: "stop" }));
+    await until(() => hooks.length === 1);
+    expect(hooks[0]!.env.result!.status).toBe("completed");
+  });
+
+  it("retries the result webhook with backoff on server errors", async () => {
+    hookStatus.push(500, 503);
+    await register();
+    const { ws, sent } = await connect();
+    await until(() => sent.length > 0);
+    ws.send(JSON.stringify({ event: "stop" }));
+    await until(() => hooks.length === 3);
+    expect(new Set(hooks.map((h) => h.body)).size).toBe(1);
+    ws.terminate();
+  });
+});
+
+describe("callbacks are idempotent", () => {
+  it("delivers a no-answer result once however often Vobiz repeats the event", async () => {
+    await register();
+    const post = () => fetch(url("/vobiz/events" + qs()), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "CallUUID=call-9&CallStatus=no-answer" });
+    expect((await post()).status).toBe(200);
+    expect(await (await post()).text()).toBe("duplicate");
+    await until(() => hooks.length === 1); await wait(50);
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0]!.env.result).toMatchObject({ status: "no_answer", usage: { connected: false, providerCostPaise: 0 } });
+    // a different event after finalisation does not produce a second result
+    await fetch(url("/vobiz/events" + qs()), { method: "POST", body: JSON.stringify({ CallUUID: "call-9", CallStatus: "busy" }), headers: { "content-type": "application/json" } });
+    await wait(50); expect(hooks).toHaveLength(1);
+  });
+
+  it("stores a recording once and forwards a late one as an update", async () => {
+    await register();
+    const rec = (u: string) => fetch(url("/vobiz/recording" + qs()), { method: "POST", body: JSON.stringify({ RecordUrl: u }), headers: { "content-type": "application/json" } });
+    expect((await rec("https://rec.example/1.wav")).status).toBe(200);
+    expect(await (await rec("https://rec.example/1.wav")).text()).toBe("duplicate");
+    const { ws, sent } = await connect();
+    await until(() => sent.length > 0);
+    ws.send(JSON.stringify({ event: "stop" }));
+    await until(() => hooks.length === 1);
+    expect(hooks[0]!.env.result!.recordingUrl).toBe("https://rec.example/1.wav");
+    await rec("https://rec.example/2.wav");
+    await until(() => hooks.length === 2);
+    expect(hooks[1]!.env).toMatchObject({ type: "call.recording", recordingUrl: "https://rec.example/2.wav" });
+    ws.terminate();
+  });
+});

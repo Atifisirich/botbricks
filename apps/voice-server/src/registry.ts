@@ -1,0 +1,43 @@
+import { z } from "zod";
+import type { CallContext } from "@botbricks/channels";
+
+const field = z.object({ key: z.string(), label: z.string(), type: z.enum(["yes_no", "choice", "date", "number", "rating", "text"]), options: z.array(z.string()).optional(), required: z.boolean().optional() });
+export const callContextSchema = z.object({
+  tenantId: z.string().min(1), conversationId: z.string().min(1).max(128), to: z.string(), fromNumber: z.string().optional(),
+  vars: z.record(z.string()), businessName: z.string(), recording: z.boolean(),
+  agent: z.object({
+    agentId: z.string(), version: z.number(), name: z.string(), openingLine: z.string(), instructions: z.string(), languages: z.array(z.string()).min(1),
+    voiceId: z.string().optional(), fields: z.array(field), outcomes: z.array(z.string()), maxDurationSec: z.number().int().min(10).max(3600),
+    transferNumber: z.string().optional(), knowledge: z.array(z.string()), voicemail: z.enum(["hangup", "hangup_and_retry", "leave_message"]),
+  }),
+});
+
+export interface CallEntry {
+  ctx: CallContext; registeredAt: number; vobizCallId?: string;
+  recordingUrl?: string; finalized: boolean; seenEvents: Set<string>;
+}
+
+/**
+ * In-memory registry of calls the BotBricks side has announced (POST /internal/calls). Single-container by design:
+ * if the process restarts, in-flight calls lose context, the answer URL 404s and the call fails (result status "failed").
+ * Entries expire after ttlMs; finalised entries are kept for dedupe until expiry.
+ */
+export class CallRegistry {
+  private m = new Map<string, CallEntry>();
+  private byCallId = new Map<string, string>();
+  constructor(private ttlMs = 6 * 3600_000, private now: () => number = Date.now) {}
+  register(ctx: CallContext): CallEntry {
+    this.prune();
+    const existing = this.m.get(ctx.conversationId);
+    if (existing && !existing.finalized) { existing.ctx = ctx; return existing; }
+    const e: CallEntry = { ctx, registeredAt: this.now(), finalized: false, seenEvents: new Set() };
+    this.m.set(ctx.conversationId, e); return e;
+  }
+  get(id: string): CallEntry | undefined { this.prune(); return this.m.get(id); }
+  bindCallId(callId: string, conversationId: string) { this.byCallId.set(callId, conversationId); const e = this.m.get(conversationId); if (e) e.vobizCallId = callId; }
+  byVobizCallId(callId: string): CallEntry | undefined { const id = this.byCallId.get(callId); return id ? this.get(id) : undefined; }
+  private prune() {
+    const cut = this.now() - this.ttlMs;
+    for (const [k, v] of this.m) if (v.registeredAt < cut) { this.m.delete(k); if (v.vobizCallId) this.byCallId.delete(v.vobizCallId); }
+  }
+}
