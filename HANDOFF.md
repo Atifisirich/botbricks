@@ -44,7 +44,7 @@ Real Sarvam test call to +916305655342 worked.
 
 ## 8. What is left
 **Queued work (do one at a time, agents are expensive on usage):**
-- Branch-level access (users limited to certain branches see only that data) + knowledge base PDF/DOCX upload + per-version pinning. An agent was started for this: check branch `worktree-agent-a030eb0ac7e262027` in `.claude/worktrees/`; if it finished, merge it, run tests, push; if not, restart it from the brief in DECISIONS.md / this file.
+- ~~Branch-level access + knowledge base~~ DONE and merged (web tests 163). Remaining branch gaps: public API, scheduled PDF reports and DNC list are not branch-scoped; no branch picker for on-demand calls or the campaign wizard; wallet widgets stay tenant-wide.
 - PDF fonts so Hindi/Telugu invoices don't print "?"; scheduled-report management screen; one shared ₹ formatter with Indian digit grouping.
 - Own pipeline readiness: make `VOICE_PROVIDER=vobiz` selectable, transfer-to-human, voicemail detection, deploy config (needs Vobiz docs; docs.vobiz.ai was unreachable from the sandbox, so every Vobiz detail is marked TODO(verify-against-docs)).
 **Decided but not built:**
