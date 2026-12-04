@@ -11,8 +11,8 @@ declare r record;
 begin
   -- Tenant-scoped tables: members read; admin+manager write (finer policies below override for billing/admin tables).
   for r in select c.table_name from information_schema.columns c
-           join information_schema.tables t on t.table_name=c.table_name and t.table_schema='public' and t.table_type='BASE TABLE'
-           where c.table_schema='public' and c.column_name='tenant_id'
+           join information_schema.tables t on t.table_name=c.table_name and t.table_schema=current_schema() and t.table_type='BASE TABLE'
+           where c.table_schema=current_schema() and c.column_name='tenant_id'
              and c.table_name not in ('dnc_entries','audit_logs','tenants','memberships','wallets','wallet_transactions','invoices','usage_records',
                                       'tenant_subscriptions','entitlements','rate_cards','api_keys','webhooks','phone_numbers','channels')
   loop

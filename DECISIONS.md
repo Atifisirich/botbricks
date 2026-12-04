@@ -35,3 +35,6 @@
 
 ### Known gaps
 Webhook delivery and REST route for API keys not built; recording playback needs a signing route; branch-level result filtering; worker should mark campaigns `completed`; sentiment scale (mock emits >1).
+
+## Shared Supabase project
+29. BotBricks lives in its own `botbricks` schema inside the existing sloka-academics project (free tier: no second project). `scripts/build-botbricks-schema.sh` wraps the migrations; `0002_rls.sql` scopes to `current_schema()` so it can never touch `public`. Applied as migration `botbricks_schema_v1` (tables empty; seed catalogue not yet loaded). The app sets `search_path` via `BOTBRICKS_DB_SCHEMA=botbricks`. Teacher tables untouched; auth.users is shared, access is gated by `botbricks.memberships` + RLS.
