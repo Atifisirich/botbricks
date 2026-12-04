@@ -1,0 +1,26 @@
+/** Channel-agnostic contracts. Voice, WhatsApp, GBP, web chat all implement ChannelAdapter. */
+export type ChannelKind = "voice" | "whatsapp" | "gbp" | "web_chat" | "instagram" | "email" | "sms";
+export interface Turn { role: "agent" | "user" | "system"; text: string; at: string }
+export interface UsageReport { unit: "minute" | "conversation" | "message"; rawSeconds: number; connected: boolean; providerCostPaise: number }
+export interface ConversationResult {
+  providerRef: string; status: "completed" | "failed" | "no_answer" | "busy" | "voicemail";
+  turns: Turn[]; extracted: Record<string, unknown>; outcome?: string; sentiment?: number; summary?: string;
+  recordingUrl?: string; usage: UsageReport; startedAt: string; endedAt: string;
+}
+export interface InboundEvent { providerEventId: string; providerRef: string; type: string; payload: unknown }
+export interface ChannelAdapter {
+  readonly kind: ChannelKind; readonly provider: string;
+  /** Start a conversation (outbound call / message). Returns provider reference. */
+  start(req: StartRequest): Promise<{ providerRef: string }>;
+  /** Parse+verify a provider webhook into normalized events (throws on bad signature). */
+  handleWebhook(headers: Record<string, string>, rawBody: string): Promise<InboundEvent[]>;
+  /** Fetch final transcript/messages + usage. Must be idempotent. */
+  fetchResult(providerRef: string): Promise<ConversationResult>;
+}
+export interface FieldSpec { key: string; label: string; type: "yes_no" | "choice" | "date" | "number" | "rating" | "text"; options?: string[]; required?: boolean }
+export interface AgentSnapshot {
+  agentId: string; version: number; name: string; openingLine: string; instructions: string; languages: string[];
+  voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
+  knowledge: string[]; voicemail: "hangup" | "hangup_and_retry" | "leave_message";
+}
+export interface StartRequest { tenantId: string; conversationId: string; to: string; fromNumber?: string; agent: AgentSnapshot; vars: Record<string, string> }
