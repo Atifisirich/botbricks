@@ -37,7 +37,7 @@ Already set in Vercel: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KE
 3. Open the live site, sign up with that email (becomes super admin). Check email confirmation works.
 4. Admin → Settings → Billing: seller business name, GSTIN, address, state.
 5. Run the demo school if wanted: `CONFIRM_SEED_DEMO=1 BOTBRICKS_DB_SCHEMA=botbricks DATABASE_URL=... pnpm seed:demo`.
-6. Vercel Hobby cron allows only once a day. `vercel.json` uses every 5 min (needs Pro) and daily 02:30 UTC. On Hobby, change the tick schedule or use an external pinger on `/api/cron/tick` with the `CRON_SECRET` bearer.
+6. Vercel Hobby cron allows only once a day, and a more frequent schedule makes EVERY deploy fail. `vercel.json` now runs the tick once a day at 03:30 UTC (9:00 IST) and daily jobs at 02:30 UTC. For campaigns to dial during the day, call `/api/cron/tick` every 1-5 minutes from an external scheduler (e.g. cron-job.org) with header `Authorization: Bearer <CRON_SECRET>`, or upgrade to Pro and set the tick back to `*/5 * * * *`. On-demand calls still dial immediately (they run one tick inline).
 
 ## 7. What is done (all tested locally; web 136 tests, db 35, billing 54, dashboards 172, jobs 18, core 20, channels 17, voice-server 27)
 Agent builder + 25 templates, contacts/CSV import, campaigns and dispatcher (9am-9pm IST window, DNC, retries, fair concurrency), results/exports, dashboards (drag-and-drop, AI builder, ask-your-data, sharing), billing (packs, wallet, GST invoices), login/signup/team invites/branches, super-admin console with audited impersonation, webhooks in/out, public REST API with keys, cron jobs, app shell, demo seed, privacy/data export, security review fixes.

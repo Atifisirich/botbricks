@@ -50,7 +50,7 @@ Webhook delivery and REST route for API keys not built; recording playback needs
 
 ## Runtime wiring (Vercel serverless)
 30. Worker logic lives in `packages/jobs` (`@botbricks/jobs`): `runTick`, `dispatchTick`, `processResult`, `ingestVoiceEvent`, `runDaily`, outbound webhooks, inbound handler. `apps/web` `/api/cron/*` and the `apps/worker` loop call the same idempotent ticks; both can run together.
-31. Vercel Cron: `/api/cron/tick` every 5 min (Hobby limit; Pro may use `* * * * *`), `/api/cron/daily` at 02:30 UTC, bearer `CRON_SECRET`. `vercel.json` is in `apps/web` (move it if the Vercel project root is the repo root).
+31. Vercel Cron: `/api/cron/tick` once a day at 03:30 UTC (Hobby rejects the whole deploy for anything more frequent; use an external pinger or Pro for `*/5`), `/api/cron/daily` at 02:30 UTC, bearer `CRON_SECRET`. `vercel.json` is in `apps/web` (move it if the Vercel project root is the repo root).
 32. `VOICE_PROVIDER=mock|sarvam`. In mock mode the tick itself settles mock calls (no webhook exists). Vobiz/own pipeline plugs in behind `VoiceProvider` later.
 33. All provider webhooks funnel through `ingestVoiceEvent`: unique `(conversation, provider_event_id)` event row + `processed_at` guard; duplicates and unknown calls return 200; bad token/signature 401; processing errors 500 so the provider retries. `doNotContact`/opt-out adds tenant DNC.
 34. Stale `queued/in_progress` calls older than 30 min are closed as `failed` through `processResult` (nothing billed, retry rules apply); a later real webhook is a harmless duplicate.
