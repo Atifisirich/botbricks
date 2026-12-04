@@ -10,7 +10,9 @@ Multi-tenant platform for no-code AI agents (Calling first; WhatsApp, Google Bus
 | 3 Contacts/campaigns/dispatcher/results | Domain logic done (E.164 import, DNC, window, fair scheduler); worker + UI pending |
 | 4 Dashboards | Validated widget schema done; editor/AI pending |
 | 5 Billing | Billing math done + tested (pulses, bundles, pro-rate, GST); Razorpay/invoices pending |
-| 6–8 | Pending |
+| 6 Sarvam adapter | Adapter A ported from Edcruiter + tested with mocked HTTP; needs real keys for live calls |
+| 7 Own pipeline | STT/TTS/chat/VAD/audio ported to `packages/voice-engine`; Vobiz stream server pending |
+| 8 | Pending |
 
 ## Local setup (plain Postgres 16)
 ```bash

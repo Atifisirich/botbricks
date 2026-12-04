@@ -17,3 +17,6 @@
 | 13 | Extra-agent add-on = ₹10,000/yr **placeholder** | Spec says "to be decided"; editable by super admin. |
 | 14 | LLM = single OpenAI-compatible endpoint via env | Spec leaves endpoint unspecified. |
 | 15 | Secrets only in env; `provider_configs` holds no keys | Spec §0.4. |
+| 16 | **Voice stack = TypeScript port of Edcruiter's pipeline**, not Python/Pipecat (changes spec §7.2 Adapter B / plan phase 7) | Owner's own working code: Sarvam STT/TTS/chat over fetch, VAD, G.711 audio, cost meter (`packages/voice-engine`). One language across the repo; no second runtime to deploy. Vobiz `<Stream>` WebSocket server will be a Node `ws` service reusing it. Pipecat remains an option behind the same `VoiceProvider` interface. |
+| 17 | Adapter A (Sarvam managed agents) ported from Edcruiter's `placeSarvamCall`/`finishLiveCall` | One shared Sarvam app; tenant/agent content sent as `agent_variables`; per-call HMAC-signed webhook token; end-of-call result normalised to `ConversationResult`. Instructions template in `docs/sarvam-app-instructions.md`. |
+| 18 | Razorpay + call-billing/top-up/invoice logic to be ported from Edcruiter in phase 5 (`razorpay.ts`, `callBilling*.ts`, `callTopups.ts`, `invoicePdf.ts`) | Already proven in production on the owner's other app; adapt to paise + multi-product packs. |
