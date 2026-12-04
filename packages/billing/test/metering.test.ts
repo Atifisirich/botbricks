@@ -22,7 +22,7 @@ function fakeDb(o: { rateCard?: { rate_paise: number; message_rate_paise: number
   const log: { sql: string; params: unknown[] }[] = [];
   let balance = o.balance ?? 10000, bundled = o.bundled ?? 0, usageRows = o.existing ? 1 : 0;
   const db: Queryable = {
-    async query(sql: string, params: unknown[] = []) {
+    async query(sql: string, params: unknown[] = []): Promise<{ rows: any[]; rowCount: number }> { // eslint-disable-line @typescript-eslint/no-explicit-any
       log.push({ sql, params });
       if (/from rate_cards/.test(sql)) return { rows: o.rateCard === null ? [] : [o.rateCard ?? { rate_paise: 100, message_rate_paise: 100, tenant_id: null }], rowCount: 1 };
       if (/from entitlements/.test(sql)) return { rows: [{ bundled_remaining: bundled }], rowCount: 1 };
