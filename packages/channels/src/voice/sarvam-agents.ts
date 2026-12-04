@@ -53,6 +53,21 @@ export function statusFromSarvam(s: unknown): ConversationResult["status"] {
   return s === "connected" ? "completed" : s === "no_answer" ? "no_answer" : s === "busy" ? "busy" : "failed";
 }
 
+/** Pure parse of Sarvam's end-of-call webhook body into a ConversationResult + the normalised event. */
+export function parseSarvamWebhook(raw: string, now = new Date()): { result: ConversationResult; event: InboundEvent } {
+  const p = JSON.parse(raw) as Record<string, unknown>;
+  const ref = String(p.attempt_id ?? "");
+  if (!ref) throw new Error("webhook missing attempt_id");
+  const status = statusFromSarvam(p.status);
+  const turns: Turn[] = (Array.isArray(p.interaction_transcript) ? p.interaction_transcript as { role?: string; en_text?: string; text?: string }[] : [])
+    .map(t => ({ role: (t.role === "user" ? "user" : "agent") as Turn["role"], text: String(t.en_text ?? t.text ?? "").slice(0, 1000), at: now.toISOString() }))
+    .filter(t => t.text.trim());
+  const dur = typeof p.duration === "number" ? Math.round(p.duration) : 0;
+  const result: ConversationResult = { providerRef: ref, status, turns, extracted: {}, usage: { unit: "minute", rawSeconds: dur, connected: status === "completed", providerCostPaise: 0 },
+    startedAt: new Date(now.getTime() - dur * 1000).toISOString(), endedAt: now.toISOString() };
+  return { result, event: { providerEventId: `${ref}:end`, providerRef: ref, type: "call.ended", payload: p } };
+}
+
 export class SarvamAgentsProvider implements VoiceProvider {
   readonly kind = "voice" as const; readonly provider = "sarvam";
   private results = new Map<string, ConversationResult>();
@@ -71,7 +86,7 @@ export class SarvamAgentsProvider implements VoiceProvider {
       body: JSON.stringify({
         app_config: { app_id: e.appId, app_version: e.appVersion,
           connection_config: { connection_id: e.connectionId, agent_phone_number: req.fromNumber || e.agentNumber },
-          agent_variables: agentVariables(req.agent, this.businessNameOf(req.tenantId), req.vars) },
+          agent_variables: agentVariables(req.agent, req.vars.business_name || this.businessNameOf(req.tenantId), req.vars) },
         user_config: { user_phone_number: req.to },
         webhook_config: { url: `${e.appUrl.replace(/\/$/, "")}/api/webhooks/voice/sarvam?c=${encodeURIComponent(req.conversationId)}&t=${webhookToken(e.webhookSecret, req.conversationId)}`,
           metadata: { conversation_id: req.conversationId, tenant_id: req.tenantId } },
@@ -89,18 +104,9 @@ export class SarvamAgentsProvider implements VoiceProvider {
 
   /** Normalises Sarvam's end-of-call webhook. The caller must verify the per-call token (webhookTokenValid) first. */
   async handleWebhook(_h: Record<string, string>, raw: string): Promise<InboundEvent[]> {
-    const p = JSON.parse(raw) as Record<string, unknown>;
-    const ref = String(p.attempt_id ?? "");
-    if (!ref) throw new Error("webhook missing attempt_id");
-    const status = statusFromSarvam(p.status);
-    const turns: Turn[] = (Array.isArray(p.interaction_transcript) ? p.interaction_transcript as { role?: string; en_text?: string; text?: string }[] : [])
-      .map(t => ({ role: (t.role === "user" ? "user" : "agent") as Turn["role"], text: String(t.en_text ?? t.text ?? "").slice(0, 1000), at: new Date().toISOString() }))
-      .filter(t => t.text.trim());
-    const dur = typeof p.duration === "number" ? Math.round(p.duration) : 0;
-    const now = new Date();
-    this.results.set(ref, { providerRef: ref, status, turns, extracted: {}, usage: { unit: "minute", rawSeconds: dur, connected: status === "completed", providerCostPaise: 0 },
-      startedAt: new Date(now.getTime() - dur * 1000).toISOString(), endedAt: now.toISOString() });
-    return [{ providerEventId: `${ref}:end`, providerRef: ref, type: "call.ended", payload: p }];
+    const { result, event } = parseSarvamWebhook(raw);
+    this.results.set(result.providerRef, result);
+    return [event];
   }
   async fetchResult(ref: string): Promise<ConversationResult> {
     const r = this.results.get(ref); if (!r) throw new Error("no result received yet for " + ref); return r;

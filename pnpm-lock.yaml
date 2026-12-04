@@ -56,6 +56,9 @@ importers:
       '@botbricks/dashboards':
         specifier: workspace:*
         version: link:../../packages/dashboards
+      '@botbricks/jobs':
+        specifier: workspace:*
+        version: link:../../packages/jobs
       '@supabase/ssr':
         specifier: ^0.12.7
         version: 0.12.7(@supabase/supabase-js@2.120.0)
@@ -138,6 +141,9 @@ importers:
       '@botbricks/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@botbricks/jobs':
+        specifier: workspace:*
+        version: link:../../packages/jobs
       pg:
         specifier: ^8.13.0
         version: 8.23.1
@@ -148,6 +154,9 @@ importers:
       '@types/pg':
         specifier: ^8.11.0
         version: 8.23.1
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
       typescript:
         specifier: ^5.6.0
         version: 5.9.3
@@ -252,6 +261,43 @@ importers:
       vitest:
         specifier: ^2.1.0
         version: 2.1.9(@types/node@26.6.11)
+
+  packages/jobs:
+    dependencies:
+      '@botbricks/billing':
+        specifier: workspace:*
+        version: link:../billing
+      '@botbricks/channels':
+        specifier: workspace:*
+        version: link:../channels
+      '@botbricks/core':
+        specifier: workspace:*
+        version: link:../core
+      '@botbricks/dashboards':
+        specifier: workspace:*
+        version: link:../dashboards
+      nodemailer:
+        specifier: ^6.9.16
+        version: 6.10.1
+      pg:
+        specifier: ^8.13.0
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.7
+      '@types/nodemailer':
+        specifier: ^6.4.17
+        version: 6.4.24
+      '@types/pg':
+        specifier: ^8.11.0
+        version: 8.23.1
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@22.20.7)
 
   packages/voice-engine:
     devDependencies:
@@ -1030,6 +1076,9 @@ packages:
 
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
+
+  '@types/nodemailer@6.4.24':
+    resolution: {integrity: sha512-Ww4u0rT9wQNXh4JiQaIwx3QWdcOFXzOjQA2zc+jtFYNmQiT4mIUqcDin51bDFdkzKubFnQCZNK7FIHlPKQ/q9w==}
 
   '@types/papaparse@5.5.2':
     resolution: {integrity: sha512-gFnFp/JMzLHCwRf7tQHrNnfhN4eYBVYYI897CGX4MY1tzY9l2aLkVyx2IlKZ/SAqDbB3I1AOZW5gTMGGsqWliA==}
@@ -1855,6 +1904,10 @@ packages:
   node-releases@2.0.67:
     resolution: {integrity: sha512-qgSZT38oj+YV4qyFmdPQEGRFQRP1l8a0wccOECrcrdGl9KldZlCXrEz7uOviThiOWR1KyqiQYeLrf7M9xRi1bg==}
     engines: {node: '>=18'}
+
+  nodemailer@6.10.1:
+    resolution: {integrity: sha512-Z+iLaBGVaSjbIzQ4pX6XV41HrooLsQ10ZWPUehGmuantvzWoDVBnmsdUcOIDM1t+yPor5pDhVlDESgOMEGxhHA==}
+    engines: {node: '>=6.0.0'}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -3056,6 +3109,10 @@ snapshots:
       undici-types: 8.9.0
     optional: true
 
+  '@types/nodemailer@6.4.24':
+    dependencies:
+      '@types/node': 22.20.7
+
   '@types/papaparse@5.5.2':
     dependencies:
       '@types/node': 22.20.7
@@ -4035,6 +4092,8 @@ snapshots:
       - babel-plugin-macros
 
   node-releases@2.0.67: {}
+
+  nodemailer@6.10.1: {}
 
   normalize-path@3.0.0: {}
 

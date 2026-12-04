@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { allocateSlots, canPlaceCall, filterDnc, isWithinWindow, type CampaignDemand } from "@botbricks/core";
 import type { VoiceProvider } from "@botbricks/channels";
-import { loadAgentSnapshot } from "./snapshot.js";
+import { loadAgentSnapshot } from "./snapshot";
 
 export interface DispatchOpts { now?: Date; globalLimit: number; log?: (o: Record<string, unknown>) => void }
 export interface DispatchResult { placed: number; skippedDnc: number; failed: number }

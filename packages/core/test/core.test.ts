@@ -36,7 +36,10 @@ describe("billing", () => {
   });
   it("wallet", () => {
     expect(C.canPlaceCall({ balancePaise: 0, creditLimitPaise: 0 })).toBe(false);
-    expect(C.canPlaceCall({ balancePaise: 0, creditLimitPaise: 100 })).toBe(true);
+    expect(C.canPlaceCall({ balancePaise: 0, creditLimitPaise: 100 })).toBe(false); // below the Rs 5 floor
+    expect(C.canPlaceCall({ balancePaise: 0, creditLimitPaise: 100 }, 0)).toBe(true);
+    expect(C.canPlaceCall({ balancePaise: 499, creditLimitPaise: 0 })).toBe(false);
+    expect(C.canPlaceCall({ balancePaise: 500, creditLimitPaise: 0 })).toBe(true);
     expect(C.deductWallet({ balancePaise: 500, creditLimitPaise: 0 }, 700).balancePaise).toBe(-200);
   });
   it("pro-rates upgrade", () => {

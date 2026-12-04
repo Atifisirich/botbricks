@@ -15,7 +15,7 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
     if (conv.processed_at) { await client.query("rollback"); return { processed: false, chargedPaise: 0 }; }
 
     const connected = r.status === "completed";
-    await client.query(`update conversations set status=$2, outcome=$3, sentiment=$4, summary=$5, duration_sec=$6, recording_path=$7, started_at=$8, ended_at=$9, processed_at=$10 where id=$1`,
+    await client.query(`update conversations set status=$2, outcome=$3, sentiment=$4, summary=$5, duration_sec=$6, recording_path=coalesce($7,recording_path), started_at=$8, ended_at=$9, processed_at=$10 where id=$1`,
       [conversationId, r.status, r.outcome ?? null, r.sentiment ?? null, r.summary ?? null, r.usage.rawSeconds, r.recordingUrl ?? null, r.startedAt, r.endedAt, now]);
     await client.query("insert into transcripts(tenant_id,conversation_id,turns) values ($1,$2,$3) on conflict (conversation_id) do nothing", [conv.tenant_id, conversationId, JSON.stringify(r.turns)]);
     await client.query(`insert into extracted_results(tenant_id,conversation_id,agent_id,"values") values ($1,$2,$3,$4) on conflict (conversation_id) do nothing`, [conv.tenant_id, conversationId, conv.agent_id, JSON.stringify(r.extracted)]);

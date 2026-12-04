@@ -1,6 +1,6 @@
 import { Shell, Empty, StatusBadge, btn, btnDanger, btnGhost, card, input, label, istDateTime } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
-import { WEBHOOK_EVENTS, listApiKeys, listWebhooks } from "@/lib/integrations";
+import { WEBHOOK_EVENTS, listApiKeys, listWebhookDeliveries, listWebhooks } from "@/lib/integrations";
 import ActionForm from "./ActionForm";
 import { createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, rotateWebhookAction, toggleWebhookAction } from "./actions";
 
@@ -11,7 +11,7 @@ export default async function IntegrationsPage() {
   if (ctx.role !== "tenant_admin") {
     return <Shell title="Integrations"><Empty title="Only a tenant admin can manage integrations">API keys and webhooks give access to your data, so they are limited to admins. Ask your admin if you need one.</Empty></Shell>;
   }
-  const [keys, hooks] = await Promise.all([listApiKeys(db, ctx.tenantId), listWebhooks(db, ctx.tenantId)]);
+  const [keys, hooks, deliveries] = await Promise.all([listApiKeys(db, ctx.tenantId), listWebhooks(db, ctx.tenantId), listWebhookDeliveries(db, ctx.tenantId)]);
   return (
     <Shell title="Integrations" subtitle="Send call results to your CRM or ERP (for example AutoEd) with webhooks, or pull them with the REST API.">
       <section aria-labelledby="wh" className="mb-10">
@@ -39,6 +39,15 @@ export default async function IntegrationsPage() {
           <button className={`${btn} mt-3`}>Add webhook</button>
           <p className="mt-2 text-xs text-slate-500">The signing secret is created for you and shown once after you add the webhook.</p>
         </ActionForm>
+        <h3 className="mb-2 mt-6 font-medium">Delivery log</h3>
+        {deliveries.length === 0 ? <p className="text-sm text-slate-500">Nothing sent yet. Failed deliveries are retried automatically (1 min, 5 min, 30 min, 2 h, 6 h, 24 h).</p> : (
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white"><table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">When</th><th className="p-3">Event</th><th className="p-3">Address</th><th className="p-3">Result</th></tr></thead>
+            <tbody>{deliveries.map(d => (
+              <tr key={d.id} className="border-t border-slate-100">
+                <td className="p-3 text-slate-600">{istDateTime(d.created_at)}</td><td className="p-3">{d.event}</td><td className="max-w-xs break-all p-3 text-xs">{d.url}</td>
+                <td className="p-3">{d.status === "delivered" ? "Delivered" : d.status === "failed" ? `Gave up after ${d.attempts} tries` : `Retrying (try ${d.attempts})`}{d.last_error && d.status !== "delivered" ? <div className="text-xs text-slate-500">{d.last_error}</div> : null}</td>
+              </tr>))}</tbody></table></div>)}
       </section>
 
       <section aria-labelledby="keys">
