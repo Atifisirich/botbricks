@@ -6,3 +6,4 @@ dist
 *.log
 .turbo
 __pycache__
+.claude/worktrees/
