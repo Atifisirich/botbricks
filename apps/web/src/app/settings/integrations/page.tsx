@@ -1,13 +1,15 @@
-import { Shell, Empty, StatusBadge, btn, btnDanger, btnGhost, card, input, label, istDateTime } from "@/lib/campaigns/ui";
+import { Shell, Empty, StatusBadge, btn, btnDanger, btnGhost, card, input, label, istDateTime, first, type SearchParams } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
 import { WEBHOOK_EVENTS, listApiKeys, listWebhookDeliveries, listWebhooks } from "@/lib/integrations";
 import { allowedBranches, isRestricted } from "@/lib/auth/branch";
 import ActionForm from "./ActionForm";
+import WhatsAppSettings from "@/app/whatsapp/WhatsAppSettings";
 import { createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, rotateWebhookAction, toggleWebhookAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function IntegrationsPage() {
+export default async function IntegrationsPage({ searchParams }: { searchParams?: SearchParams }) {
+  const sp = (await searchParams) ?? {};
   const { ctx, db } = await requireCtx();
   if (ctx.role !== "tenant_admin") {
     return <Shell title="Integrations"><Empty title="Only a tenant admin can manage integrations">API keys and webhooks give access to your data, so they are limited to admins. Ask your admin if you need one.</Empty></Shell>;
@@ -17,7 +19,8 @@ export default async function IntegrationsPage() {
   const restricted = isRestricted(ctx.branchIds);
   const scopeLabel = (ids: string[]) => ids.length === 0 ? "All branches" : ids.map(id => branchName.get(id) ?? "another branch").join(", ");
   return (
-    <Shell title="Integrations" subtitle="Send call results to your CRM or ERP (for example AutoEd) with webhooks, or pull them with the REST API.">
+    <Shell title="Integrations" flash={{ error: first(sp.error), ok: first(sp.ok) }} subtitle="Send call results to your CRM or ERP (for example AutoEd) with webhooks, or pull them with the REST API.">
+      <WhatsAppSettings ctx={ctx} db={db} />
       <section aria-labelledby="wh" className="mb-10">
         <h2 id="wh" className="mb-1 text-lg font-medium">Outgoing webhooks</h2>
         <p className="mb-3 text-sm text-slate-600">We send a signed JSON message to your address when something finishes. Each message carries an HMAC-SHA256 signature made with the signing secret.</p>

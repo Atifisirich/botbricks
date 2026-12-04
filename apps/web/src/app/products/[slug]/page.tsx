@@ -4,6 +4,7 @@ import { pool } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { productBySlug } from "@/lib/products";
 import { getInterest } from "@/lib/interest";
+import { whatsappAvailable } from "@botbricks/jobs";
 import { Banner } from "../../agents/ui";
 import { notifyMeAction, withdrawInterestAction } from "./actions";
 
@@ -21,6 +22,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   if (!p) notFound();
   if (p.launched) redirect(p.href);
   const s = await getSession();
+  if (p.slug === "whatsapp" && await whatsappAvailable(pool, s.tenantId)) redirect("/whatsapp"); // switched on for this tenant
   const interest = await getInterest(pool, { tenantId: s.tenantId, userId: s.userId, role: s.role }, p.slug);
 
   return (
