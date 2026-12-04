@@ -1,0 +1,329 @@
+/**
+ * CallEngine: one phone call. Generalised from Edcruiter's interviewEngine turn loop (STT -> chat streamed -> TTS
+ * sentence by sentence), but driven by raw 8 kHz mu-law frames with VAD and barge-in instead of browser uploads, and
+ * working for any tenant agent. Transport-agnostic: the WebSocket glue lives in server.ts.
+ */
+import { isOptOut, type CallContext, type ConversationResult, type Turn } from "@botbricks/channels";
+import {
+  costOf, emptyUsage, mulawDecode, mulawEncode, rateCard, TurnDetector,
+  type ChatMessage, type RateCard, type TokenUsage, type Usage, type VoiceProviders,
+} from "@botbricks/voice-engine";
+import { extractFromTranscript } from "./extract";
+import { Player } from "./player";
+import { buildSystemPrompt, CLOSING, langCode, openingLine, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
+
+export const RATE = 8000;
+
+export interface CallTransport {
+  sendFrame(frame: Uint8Array): void;
+  /** Tell the far end to discard audio it has buffered (Vobiz clearAudio). */
+  clearAudio(): void;
+  /** Engine-initiated hangup. */
+  hangup(): void;
+}
+export interface EngineConfig {
+  silenceTimeoutSec: number; maxSilences: number; bargeInMs: number; wrapUpGraceMs: number;
+}
+export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 10, maxSilences: 2, bargeInMs: 300, wrapUpGraceMs: 15_000 };
+
+export type EndReason = "agent_end" | "opt_out" | "max_duration" | "silence" | "remote_hangup" | "voicemail" | "error";
+export interface CallEnd { result: ConversationResult; doNotContact: boolean; reason: EndReason }
+
+const SENTENCE_END = /([.!?।]["')\]]?)(\s+|$)/;
+const TAG = /\[(END|DNC)\]/gi;
+const VOICEMAIL = /(leave (a |your )?message|after the (tone|beep)|not available|voice ?mail|record your message|please leave)/i;
+
+/** Splits streamed model text into whole sentences. Control tags are removed and reported, never spoken. */
+export function takeSpeakable(buffer: string, final: boolean): { sentences: string[]; rest: string; ended: boolean; dnc: boolean } {
+  let rest = buffer, ended = false, dnc = false;
+  for (const m of rest.matchAll(TAG)) { ended = true; if (m[1]!.toUpperCase() === "DNC") dnc = true; }
+  rest = rest.replace(TAG, " ");
+  const sentences: string[] = [];
+  for (;;) {
+    const m = rest.match(SENTENCE_END);
+    if (!m) break;
+    const at = (m.index ?? 0) + m[1]!.length;
+    const s = rest.slice(0, at).trim();
+    rest = rest.slice(at).replace(/^\s+/, "");
+    if (s) sentences.push(s);
+  }
+  if (!final && /\[[A-Z]{0,3}$/i.test(rest)) return { sentences: clean(sentences), rest, ended, dnc };
+  if (final && rest.trim()) { sentences.push(rest.trim()); rest = ""; }
+  return { sentences: clean(sentences), rest, ended, dnc };
+}
+const clean = (l: string[]) => l.map((s) => s.replace(/[*_#`[\]]/g, "").trim()).filter(Boolean);
+
+export interface EngineDeps {
+  ctx: CallContext; providers: VoiceProviders; transport: CallTransport;
+  speaker?: string; config?: Partial<EngineConfig>; rates?: RateCard; now?: () => number;
+  log?: (msg: string, extra?: unknown) => void;
+}
+
+interface ActiveTurn { ctl: AbortController }
+
+export class CallEngine {
+  readonly transcript: Turn[] = [];
+  readonly done: Promise<CallEnd>;
+  private resolveDone!: (e: CallEnd) => void;
+  private cfg: EngineConfig;
+  private now: () => number;
+  private player: Player;
+  private vad = new TurnDetector({ rate: RATE });
+  private usage: Usage = emptyUsage();
+  private llm: TokenUsage[] = [];
+  private turn: ActiveTurn | null = null;
+  private lang: string; private opening: string; private system: string;
+  private startedAtMs = 0;
+  private ended = false; private wrapping = false; private started = false;
+  private doNotContact = false; private voicemail = false; private silences = 0; private failures = 0; private userTurns = 0;
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private maxTimer: ReturnType<typeof setTimeout> | null = null;
+  private graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private d: EngineDeps) {
+    this.cfg = { ...DEFAULT_ENGINE_CONFIG, ...d.config };
+    this.now = d.now ?? Date.now;
+    this.lang = d.ctx.agent.languages[0] ?? "en";
+    this.opening = openingLine(d.ctx);
+    this.system = buildSystemPrompt(d.ctx, this.opening, Math.max(1, Math.round(d.ctx.agent.maxDurationSec / 60)));
+    this.player = new Player((f) => d.transport.sendFrame(f), this.now);
+    this.done = new Promise((r) => (this.resolveDone = r));
+  }
+
+  private get agentBusy() { return this.turn !== null || this.player.playing; }
+
+  /** Call answered and the stream is open: speak the opening line (with the AI disclosure) first. */
+  async start(): Promise<void> {
+    if (this.started || this.ended) return;
+    this.started = true;
+    this.startedAtMs = this.now();
+    this.maxTimer = setTimeout(() => void this.wrapUp("max_duration"), this.d.ctx.agent.maxDurationSec * 1000);
+    const ctl = new AbortController();
+    this.turn = { ctl };
+    try { await this.speakFixed(this.opening, ctl.signal); } finally { if (this.turn?.ctl === ctl) this.turn = null; }
+    await this.afterAgentAudio(ctl);
+  }
+
+  // --- incoming audio -----------------------------------------------------------------------------
+
+  onAudio(mulaw: Uint8Array): void {
+    if (this.ended || !this.started) return;
+    this.vad.startMsOverride = this.agentBusy ? this.cfg.bargeInMs : null;
+    for (const ev of this.vad.push(mulawDecode(mulaw))) {
+      if (this.wrapping) continue;
+      if (ev.type === "speech_start") this.onSpeechStart();
+      else if (ev.type === "speech_end") void this.onUtterance(ev.pcm);
+    }
+  }
+
+  private onSpeechStart(): void {
+    this.clearSilence();
+    if (this.agentBusy) {
+      // Barge-in: stop generating, stop playback, tell Vobiz to drop what it buffered.
+      this.turn?.ctl.abort(); this.turn = null;
+      this.player.clear();
+      this.d.transport.clearAudio();
+    }
+  }
+
+  private async onUtterance(pcm: Int16Array): Promise<void> {
+    this.turn?.ctl.abort();
+    const ctl = new AbortController();
+    this.turn = { ctl };
+    this.clearSilence();
+    try {
+      this.usage.sttSeconds += pcm.length / RATE;
+      const text = await this.transcribe(pcm, ctl.signal);
+      if (ctl.signal.aborted) return;
+      if (!text) { if (this.turn?.ctl === ctl) { this.turn = null; this.armSilence(); } return; }
+      this.pushTurn("user", text); this.userTurns++;
+      if (this.userTurns <= 2 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
+      if (isOptOut(text)) { await this.optOut(ctl); return; }
+      await this.respond(ctl);
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      this.d.log?.("turn failed", e instanceof Error ? e.message : e);
+      if (++this.failures >= 3) { await this.end("error"); return; }
+      try { await this.speakFixed(pick(REPEAT, this.lang), ctl.signal); } catch { /* nothing more to do */ }
+      if (this.turn?.ctl === ctl) this.turn = null;
+      await this.afterAgentAudio(ctl);
+    }
+  }
+
+  private async transcribe(pcm: Int16Array, signal: AbortSignal): Promise<string> {
+    const hints = [this.d.ctx.businessName, ...Object.values(this.d.ctx.vars)].filter((h) => h && h.length < 64).slice(0, 20);
+    try {
+      return (await this.d.providers.stt.transcribe(pcm, RATE, { language: langCode(this.lang), hints }, signal)).text.trim();
+    } catch (e) {
+      if (signal.aborted) throw e;
+      this.d.log?.("stt failed", e instanceof Error ? e.message : e);
+      return "";
+    }
+  }
+
+  // --- speaking -----------------------------------------------------------------------------------
+
+  private async synth(text: string, signal: AbortSignal): Promise<Uint8Array> {
+    const pcm = await this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: this.d.speaker ?? this.d.ctx.agent.voiceId ?? "", rate: RATE }, signal);
+    this.usage.ttsChars += text.length;
+    return mulawEncode(pcm);
+  }
+  /** Records the sentence in the transcript at the moment its first frame is sent, so interrupted speech is not claimed. */
+  private enqueueSpoken(mulaw: Uint8Array, text: string, spoken: { turn?: Turn }): void {
+    this.player.enqueue(mulaw, () => {
+      if (!spoken.turn) { spoken.turn = this.pushTurn("agent", text); } else spoken.turn.text += " " + text;
+    });
+  }
+  private async speakFixed(text: string, signal: AbortSignal): Promise<void> {
+    const audio = await this.synth(text, signal);
+    if (signal.aborted) return;
+    this.enqueueSpoken(audio, text, {});
+  }
+
+  private history(extra: string): ChatMessage[] {
+    const msgs: ChatMessage[] = [];
+    for (const t of this.transcript) {
+      if (t.role === "system") continue;
+      const role = t.role === "agent" ? "assistant" : "user";
+      if (!msgs.length && role === "assistant") continue; // opening is already in the system prompt
+      const last = msgs[msgs.length - 1];
+      if (last && last.role === role) last.content += " " + t.text; else msgs.push({ role, content: t.text });
+    }
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === "user") last.content += `\n${extra}`; else msgs.push({ role: "user", content: extra });
+    return msgs;
+  }
+  private clockNote(): string {
+    const used = (this.now() - this.startedAtMs) / 1000, max = this.d.ctx.agent.maxDurationSec;
+    return used >= max - 45 ? "(Clock: time is almost up. Close the call now and write [END].)" : `(Clock: ${Math.round(used)} of ${max} seconds used.)`;
+  }
+
+  /** One agent turn: stream the chat reply, speaking each sentence as soon as it is complete. */
+  private async respond(ctl: AbortController): Promise<void> {
+    const signal = ctl.signal, spoken: { turn?: Turn } = {};
+    const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.clockNote())];
+    let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0;
+    const say = (text: string) => {
+      queued++;
+      const audio = this.synth(text, signal); audio.catch(() => undefined);
+      chain = chain.then(async () => { const a = await audio; if (!signal.aborted) this.enqueueSpoken(a, text, spoken); });
+    };
+    const flush = (final: boolean) => {
+      const r = takeSpeakable(buffer, final); buffer = r.rest;
+      if (r.ended) endAfter = true;
+      if (r.dnc) this.doNotContact = true;
+      for (const s of r.sentences) say(s);
+    };
+    for await (const delta of this.d.providers.chat.stream(messages, signal)) {
+      if (signal.aborted) return;
+      if (delta.usage) { this.llm.push(delta.usage); continue; }
+      if (delta.text) { buffer += delta.text; flush(false); }
+    }
+    flush(true);
+    await chain;
+    if (signal.aborted) return;
+    this.failures = 0;
+    if (!queued) await this.speakFixed(pick(REPEAT, this.lang), signal);
+    if (this.turn?.ctl === ctl) this.turn = null;
+    if (endAfter) { await this.player.whenIdle(); if (!signal.aborted) await this.end(this.doNotContact ? "opt_out" : "agent_end"); return; }
+    await this.afterAgentAudio(ctl);
+  }
+
+  private async optOut(ctl: AbortController): Promise<void> {
+    this.doNotContact = true;
+    await this.speakFixed(pick(OPT_OUT_CONFIRM, this.lang), ctl.signal);
+    if (this.turn?.ctl === ctl) this.turn = null;
+    await this.player.whenIdle();
+    await this.end("opt_out");
+  }
+
+  /** Once the agent's audio has been sent, wait for the caller; arm the silence timer. */
+  private async afterAgentAudio(ctl: AbortController): Promise<void> {
+    await this.player.whenIdle();
+    if (!this.ended && !ctl.signal.aborted && !this.turn) this.armSilence();
+  }
+
+  // --- timers -------------------------------------------------------------------------------------
+
+  private clearSilence() { if (this.silenceTimer) { clearTimeout(this.silenceTimer); this.silenceTimer = null; } }
+  private armSilence() {
+    this.clearSilence();
+    if (this.ended || this.wrapping) return;
+    this.silenceTimer = setTimeout(() => void this.onSilence(), this.cfg.silenceTimeoutSec * 1000);
+  }
+  private async onSilence(): Promise<void> {
+    this.silenceTimer = null;
+    if (this.ended || this.agentBusy) return;
+    if (++this.silences > this.cfg.maxSilences) { await this.wrapUp("silence"); return; }
+    const ctl = new AbortController(); this.turn = { ctl };
+    try { await this.speakFixed(pick(STILL_THERE, this.lang), ctl.signal); } catch { /* ignore */ }
+    if (this.turn?.ctl === ctl) this.turn = null;
+    await this.afterAgentAudio(ctl);
+  }
+
+  /** Politely close (fixed line), then end. A grace timer guarantees the call ends even if speech fails. */
+  private async wrapUp(reason: EndReason): Promise<void> {
+    if (this.ended || this.wrapping) return;
+    this.wrapping = true;
+    this.clearSilence();
+    this.turn?.ctl.abort(); this.turn = null;
+    this.player.clear(); this.d.transport.clearAudio();
+    this.graceTimer = setTimeout(() => void this.end(reason), this.cfg.wrapUpGraceMs);
+    try {
+      const ctl = new AbortController();
+      await this.speakFixed(pick(CLOSING, this.lang), ctl.signal);
+      await this.player.whenIdle();
+    } catch { /* fall through to end */ }
+    await this.end(reason);
+  }
+
+  // --- voicemail / ending -------------------------------------------------------------------------
+
+  /** Hook for Vobiz machine-detection events (and the transcript heuristic). Applies the agent's voicemail policy. */
+  async voicemailDetected(): Promise<void> {
+    if (this.ended || this.voicemail) return;
+    this.voicemail = true; this.clearSilence();
+    this.turn?.ctl.abort(); this.turn = null; this.player.clear(); this.d.transport.clearAudio();
+    if (this.d.ctx.agent.voicemail === "leave_message") {
+      try { await this.speakFixed(voicemailMessage(this.d.ctx), new AbortController().signal); await this.player.whenIdle(); } catch { /* hang up anyway */ }
+    }
+    await this.end("voicemail");
+  }
+
+  private pushTurn(role: Turn["role"], text: string): Turn {
+    const t: Turn = { role, text, at: new Date(this.now()).toISOString() };
+    this.transcript.push(t); return t;
+  }
+
+  /** Idempotent. `remote_hangup` means the far end already hung up. */
+  async end(reason: EndReason): Promise<CallEnd> {
+    if (this.ended) return this.done;
+    this.ended = true;
+    for (const t of [this.silenceTimer, this.maxTimer, this.graceTimer]) if (t) clearTimeout(t);
+    this.turn?.ctl.abort(); this.turn = null; this.player.clear();
+    if (reason !== "remote_hangup") this.d.transport.hangup();
+    const endedAtMs = this.now(), startedAtMs = this.startedAtMs || endedAtMs;
+    this.usage.streamSeconds = (endedAtMs - startedAtMs) / 1000;
+    let ext: Awaited<ReturnType<typeof extractFromTranscript>> | undefined;
+    if (this.userTurns > 0 && !this.voicemail) {
+      try { ext = await extractFromTranscript(this.d.providers.chat, this.d.ctx.agent, this.transcript, AbortSignal.timeout(20_000)); } catch { /* extraction is best effort */ }
+    }
+    const tokens = [...this.llm, ...(ext?.usage ?? [])];
+    this.usage.llmInputTokens = tokens.reduce((n, t) => n + t.input, 0);
+    this.usage.llmOutputTokens = tokens.reduce((n, t) => n + t.output, 0);
+    this.usage.llmCachedTokens = tokens.reduce((n, t) => n + (t.cached ?? 0), 0);
+    this.usage.llmEstimated = tokens.some((t) => t.estimated);
+    const cost = costOf(this.usage, this.d.rates ?? rateCard("sarvam"));
+    const status: ConversationResult["status"] = this.voicemail ? "voicemail" : reason === "error" && this.userTurns === 0 ? "failed" : "completed";
+    const outcome = this.doNotContact ? "opted_out" : this.voicemail ? "voicemail" : ext?.outcome;
+    const result: ConversationResult = {
+      providerRef: this.d.ctx.conversationId, status, turns: this.transcript, extracted: ext?.extracted ?? {},
+      ...(outcome ? { outcome } : {}), ...(ext?.sentiment !== undefined ? { sentiment: ext.sentiment } : {}), ...(ext?.summary ? { summary: ext.summary } : {}),
+      usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round(cost.total * 100) },
+      startedAt: new Date(startedAtMs).toISOString(), endedAt: new Date(endedAtMs).toISOString(),
+    };
+    const end: CallEnd = { result, doNotContact: this.doNotContact, reason };
+    this.resolveDone(end);
+    return end;
+  }
+}
