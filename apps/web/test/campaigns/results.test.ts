@@ -79,7 +79,7 @@ describe("results table", () => {
     await expect(getResults(pool, b.t, { campaignId: c })).rejects.toThrow(/could not find/);
     await expect(getResults(pool, b.t, { agentId: a.agent })).rejects.toThrow(/could not find/);
     expect(await getCallDetail(pool, b.t, ashaDone)).toBeNull();
-    await expect(updateFollowUp(pool, b.admin, ashaDone, { actioned: true })).rejects.toThrow(/no results/);
+    await expect(updateFollowUp(pool, b.admin, ashaDone, { actioned: true })).rejects.toThrow(/not found|no results/);
     await expect(exportResults(pool, b.admin, { campaignId: c }, {}, "csv")).rejects.toThrow(/could not find/);
     expect((await pool.query("select actioned from extracted_results where conversation_id=$1", [ashaDone])).rows[0].actioned).toBe(false);
   });

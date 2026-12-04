@@ -11,9 +11,9 @@ export const dynamic = "force-dynamic";
 /** Read-only share link. It only resolves for signed-in members of the owning tenant (tenant id comes from the session). */
 export default async function SharedDashboard({ params }: { params: Promise<{ token: string }> }) {
   const [{ token }, s] = await Promise.all([params, getSession()]);
-  const found = await getSharedDashboard(pool, s.tenantId, token);
+  const found = await getSharedDashboard(pool, s.tenantId, token, s.branchIds);
   if (!found) notFound();
-  const data = await loadWidgetData(pool, s.tenantId, found.widgets, { agentId: found.dashboard.agent_id ?? undefined, branchId: found.dashboard.branch_id ?? undefined });
+  const data = await loadWidgetData(pool, s.tenantId, found.widgets, { agentId: found.dashboard.agent_id ?? undefined, branchId: found.dashboard.branch_id ?? undefined }, s.branchIds);
   return <main className="mx-auto max-w-7xl p-6">
     <Link href="/dashboards" className="text-sm text-brand">&larr; Dashboards</Link>
     <h1 className="mt-2 text-2xl font-semibold">{found.dashboard.name} <span className="rounded bg-slate-200 px-2 py-0.5 align-middle text-xs font-normal">Shared, read-only</span></h1>

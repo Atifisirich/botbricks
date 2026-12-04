@@ -11,14 +11,14 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ branch?: string }> }) {
   const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
-  const found = await getDashboard(pool, s.tenantId, id);
+  const found = await getDashboard(pool, s.tenantId, id, s.branchIds);
   if (!found) notFound();
   const { dashboard, widgets } = found;
-  const branchId = (await validBranch(pool, s.tenantId, sp.branch)) ?? dashboard.branch_id ?? undefined;
+  const branchId = (await validBranch(pool, s.tenantId, sp.branch, s.branchIds)) ?? dashboard.branch_id ?? undefined;
   const [data, meta, branches, views] = await Promise.all([
-    loadWidgetData(pool, s.tenantId, widgets, { agentId: dashboard.agent_id ?? undefined, branchId }),
-    loadEditorMeta(pool, s.tenantId, dashboard.agent_id),
-    listBranches(pool, s.tenantId),
+    loadWidgetData(pool, s.tenantId, widgets, { agentId: dashboard.agent_id ?? undefined, branchId }, s.branchIds),
+    loadEditorMeta(pool, s.tenantId, dashboard.agent_id, s.branchIds),
+    listBranches(pool, s.tenantId, s.branchIds),
     listSavedViews(pool, s.tenantId, id),
   ]);
   return <main className="mx-auto max-w-7xl p-6">

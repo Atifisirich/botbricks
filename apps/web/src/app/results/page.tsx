@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Shell, Empty, StatusBadge, first, istDateTime, type SearchParams } from "@/lib/campaigns/ui";
+import { branchCond } from "@/lib/auth/branch";
 import { requireCtx } from "@/lib/campaigns/action";
 import { listCampaigns } from "@/lib/campaigns/service";
 
@@ -8,11 +9,13 @@ export const dynamic = "force-dynamic";
 export default async function ResultsIndex({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const { ctx, db } = await requireCtx();
+  const bp: unknown[] = [ctx.tenantId];
+  const bc = branchCond(ctx.branchIds, "a.branch_id", bp);
   const [agents, campaigns] = await Promise.all([
     db.query(`select a.id, a.name, a.status, count(v.id)::int as calls, max(v.created_at) as last_call
       from agents a join products p on p.id=a.product_id and p.slug='calling' left join conversations v on v.agent_id=a.id and v.tenant_id=a.tenant_id
-      where a.tenant_id=$1 group by a.id order by a.name`, [ctx.tenantId]).then(r => r.rows as { id: string; name: string; status: string; calls: number; last_call: Date | null }[]),
-    listCampaigns(db, ctx.tenantId)]);
+      where a.tenant_id=$1 and ${bc} group by a.id order by a.name`, bp).then(r => r.rows as { id: string; name: string; status: string; calls: number; last_call: Date | null }[]),
+    listCampaigns(db, ctx.tenantId, ctx.branchIds)]);
   return (
     <Shell title="Results" subtitle="What your agents learned on their calls: one row per contact, one column per question." flash={{ error: first(sp.error), ok: first(sp.ok) }}>
       <section aria-labelledby="ag" className="mb-8">

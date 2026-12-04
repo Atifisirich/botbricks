@@ -99,6 +99,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <h2 className="text-lg font-medium">Knowledge base</h2>
           <p className="mt-1 text-sm text-slate-600">Paste facts the agent may use (fees, timings, FAQs). To upload a PDF or Word file, use the upload box under the form.</p>
           <textarea className={input + " mt-3"} rows={6} value={v.knowledgeText} onChange={e => set("knowledgeText", e.target.value)} aria-label="Knowledge base text" maxLength={200000} />
+          <p className={`mt-1 text-xs ${v.knowledgeText.length > 12000 ? "text-amber-800" : "text-slate-500"}`}>{v.knowledgeText.length.toLocaleString()} / 12,000 characters the agent can use{v.knowledgeText.length > 12000 ? ". The rest of this text will be ignored." : "."} Uploaded documents share the same limit.</p>
         </section>
 
         <section className={card}>

@@ -17,7 +17,7 @@ async function attach(f: FormData) {
 export default async function InboundPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const { ctx, db } = await requireCtx();
-  const [numbers, agents] = await Promise.all([listPhoneNumbers(db, ctx.tenantId), listCampaignAgents(db, ctx.tenantId)]);
+  const [numbers, agents] = await Promise.all([listPhoneNumbers(db, ctx.tenantId, ctx.branchIds), listCampaignAgents(db, ctx.tenantId, ctx.branchIds)]);
   const canWrite = ctx.role !== "viewer";
   return (
     <Shell title="Inbound numbers" back={{ href: "/campaigns", label: "Campaigns" }} flash={{ error: first(sp.error), ok: first(sp.ok) }}

@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const s = await getSession();
   if (s.role !== "tenant_admin") return Response.json({ error: "Only a tenant admin can export data." }, { status: 403 });
+  if (s.branchIds.length > 0) return Response.json({ error: "A full data export covers every branch, so it is only available to admins who are not limited to specific branches." }, { status: 403 });
   const t = (await pool.query("select exports_enabled from tenants where id=$1", [s.tenantId])).rows[0];
   if (!t) return Response.json({ error: "Account not found." }, { status: 404 });
   if (!t.exports_enabled) return Response.json({ error: "Exports are switched off for this account. Contact support." }, { status: 403 });

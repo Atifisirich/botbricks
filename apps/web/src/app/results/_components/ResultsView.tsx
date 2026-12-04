@@ -13,11 +13,11 @@ export function filtersFrom(sp: Record<string, string | string[] | undefined>): 
     actioned: a === "open" || a === "done" ? a : undefined, assignedTo: first(sp.assignedTo) || undefined, page: pageParam(sp.page), pageSize: PAGE };
 }
 
-export default async function ResultsView({ db, tenantId, scope, base, sp, exportsEnabled }: {
-  db: Db; tenantId: string; scope: Scope; base: string; sp: Record<string, string | string[] | undefined>; exportsEnabled: boolean;
+export default async function ResultsView({ db, tenantId, scope, base, sp, exportsEnabled, branchIds }: {
+  db: Db; tenantId: string; scope: Scope; branchIds?: string[]; base: string; sp: Record<string, string | string[] | undefined>; exportsEnabled: boolean;
 }) {
   const f = filtersFrom(sp);
-  const [{ rows, total, fields, outcomes }, assignees] = await Promise.all([getResults(db, tenantId, scope, f), listAssignees(db, tenantId)]);
+  const [{ rows, total, fields, outcomes }, assignees] = await Promise.all([getResults(db, tenantId, scope, f, {}, branchIds), listAssignees(db, tenantId)]);
   const keep = { q: f.q, outcome: f.outcome, status: f.status, from: f.from, to: f.to, actioned: f.actioned, assignedTo: f.assignedTo };
   const qs = new URLSearchParams(Object.entries(keep).filter(([, v]) => v) as [string, string][]);
   const exportQs = new URLSearchParams(qs); exportQs.set(scope.campaignId ? "campaign" : "agent", (scope.campaignId ?? scope.agentId)!);

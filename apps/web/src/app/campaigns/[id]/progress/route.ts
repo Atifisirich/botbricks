@@ -10,6 +10,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const { ctx, db } = await requireCtx();
   if (!isUuid(id)) return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
-  const p = await getProgress(db, ctx.tenantId, id);
+  const p = await getProgress(db, ctx.tenantId, id, ctx.branchIds);
   return p ? NextResponse.json(p) : NextResponse.json({ error: "Campaign not found." }, { status: 404 });
 }

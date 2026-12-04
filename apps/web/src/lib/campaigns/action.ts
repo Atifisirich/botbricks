@@ -6,7 +6,7 @@ import { userMessage, type Ctx, type Db } from "./common";
 /** Tenant scope for pages and actions. Taken ONLY from the session, never from request input. */
 export async function requireCtx(): Promise<{ ctx: Ctx; db: Db }> {
   const s = await getSession();
-  return { ctx: { tenantId: s.tenantId, userId: s.userId, role: s.role, readOnly: s.tenantStatus === "expired" || !s.hasTenant }, db: pool };
+  return { ctx: { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds, readOnly: s.tenantStatus === "expired" || !s.hasTenant }, db: pool };
 }
 
 const withParam = (url: string, k: string, v: string) => url + (url.includes("?") ? "&" : "?") + `${k}=${encodeURIComponent(v)}`;

@@ -53,11 +53,13 @@ export interface TenantContext {
   branches: { id: string; name: string }[];
 }
 
-export async function loadTenantContext(db: Queryable, tenantId: string): Promise<TenantContext> {
-  const agents = (await db.query("select id, name from agents where tenant_id = $1 and status <> 'archived' order by name limit 50", [tenantId])).rows;
+export async function loadTenantContext(db: Queryable, tenantId: string, branchIds?: readonly string[]): Promise<TenantContext> {
+  // Members restricted to some branches only get those branches' agents/campaigns/branches described to the AI.
+  const r = branchIds && branchIds.length > 0 ? [...branchIds] : null;
+  const agents = (await db.query(`select id, name from agents where tenant_id = $1 and status <> 'archived' and ($2::uuid[] is null or branch_id = any($2::uuid[])) order by name limit 50`, [tenantId, r])).rows;
   const fields = (await db.query("select agent_id, key, label, type, options from collect_fields where tenant_id = $1 order by sort_order", [tenantId])).rows;
-  const campaigns = (await db.query("select id, name from campaigns where tenant_id = $1 order by created_at desc limit 50", [tenantId])).rows;
-  const branches = (await db.query("select id, name from branches where tenant_id = $1 order by name limit 50", [tenantId])).rows;
+  const campaigns = (await db.query(`select c.id, c.name from campaigns c join agents a on a.id = c.agent_id where c.tenant_id = $1 and ($2::uuid[] is null or coalesce(c.branch_id, a.branch_id) = any($2::uuid[])) order by c.created_at desc limit 50`, [tenantId, r])).rows;
+  const branches = (await db.query("select id, name from branches where tenant_id = $1 and ($2::uuid[] is null or id = any($2::uuid[])) order by name limit 50", [tenantId, r])).rows;
   return {
     tenantId,
     agents: agents.map(a => ({ id: a.id, name: a.name, fields: fields.filter(f => f.agent_id === a.id).map(f => ({ key: f.key, label: f.label, type: f.type, options: Array.isArray(f.options) ? f.options : null })) })),

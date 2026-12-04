@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { UserError, assertWrite, audit, isUuid, num, type Ctx, type Db, type Q } from "../campaigns/common";
+import { branchAllowed, branchCond, type BranchIds } from "../auth/branch";
 import { exportMatrix, safeCell, toCsv, type FieldDef, type ResultRow } from "./pivot";
 
 export type Scope = { agentId: string; campaignId?: undefined } | { campaignId: string; agentId?: undefined };
@@ -16,15 +17,15 @@ export async function getFields(db: Q, tenantId: string, agentId: string): Promi
 }
 
 /** Resolve a scope to the agent whose fields define the columns. Returns null when it is not this tenant's. */
-export async function resolveScope(db: Q, tenantId: string, scope: Scope): Promise<{ agentId: string; title: string; campaignName?: string } | null> {
+export async function resolveScope(db: Q, tenantId: string, scope: Scope, branchIds?: BranchIds): Promise<{ agentId: string; title: string; campaignName?: string } | null> {
   if (scope.campaignId) {
     if (!isUuid(scope.campaignId)) return null;
-    const r = (await db.query("select c.agent_id, c.name, a.name as agent_name from campaigns c join agents a on a.id=c.agent_id where c.id=$1 and c.tenant_id=$2", [scope.campaignId, tenantId])).rows[0];
-    return r ? { agentId: r.agent_id, title: r.name, campaignName: r.name } : null;
+    const r = (await db.query("select c.agent_id, c.name, coalesce(c.branch_id, a.branch_id) as branch_id from campaigns c join agents a on a.id=c.agent_id where c.id=$1 and c.tenant_id=$2", [scope.campaignId, tenantId])).rows[0];
+    return r && branchAllowed(branchIds, r.branch_id) ? { agentId: r.agent_id, title: r.name, campaignName: r.name } : null;
   }
   if (!isUuid(scope.agentId)) return null;
-  const r = (await db.query("select id, name from agents where id=$1 and tenant_id=$2", [scope.agentId, tenantId])).rows[0];
-  return r ? { agentId: r.id, title: r.name } : null;
+  const r = (await db.query("select id, name, branch_id from agents where id=$1 and tenant_id=$2", [scope.agentId, tenantId])).rows[0];
+  return r && branchAllowed(branchIds, r.branch_id) ? { agentId: r.id, title: r.name } : null;
 }
 
 /**
@@ -32,14 +33,17 @@ export async function resolveScope(db: Q, tenantId: string, scope: Scope): Promi
  * Campaign scope groups by the campaign's contact slot; agent scope groups by contact across campaigns.
  * Calls with no contact (inbound) are their own row.
  */
-export async function getResults(db: Q, tenantId: string, scope: Scope, f: ResultFilters = {}, opts: { all?: boolean } = {}): Promise<{ rows: ResultRow[]; total: number; fields: FieldDef[]; outcomes: string[] }> {
-  const sc = await resolveScope(db, tenantId, scope);
+export async function getResults(db: Q, tenantId: string, scope: Scope, f: ResultFilters = {}, opts: { all?: boolean } = {}, branchIds?: BranchIds): Promise<{ rows: ResultRow[]; total: number; fields: FieldDef[]; outcomes: string[] }> {
+  const sc = await resolveScope(db, tenantId, scope, branchIds);
   if (!sc) throw new UserError("We could not find that agent or campaign.");
   const fields = await getFields(db, tenantId, sc.agentId);
 
   const params: unknown[] = [tenantId];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
-  const scopeSql = scope.campaignId ? `v.campaign_id = ${p(scope.campaignId)}` : `v.agent_id = ${p(scope.agentId)}`;
+  // Calls outside the member's branches never appear, even inside an agent/campaign they can open (effective branch = call, else its agent).
+  const scopeSql = (scope.campaignId ? `v.campaign_id = ${p(scope.campaignId)}` : `v.agent_id = ${p(scope.agentId)}`)
+    + ` and ${branchCond(branchIds, "coalesce(v.branch_id, (select a2.branch_id from agents a2 where a2.id=v.agent_id))", params)}`;
+  const scopeParamCount = params.length;
   const gkey = scope.campaignId ? "coalesce(v.campaign_contact_id::text, v.id::text)" : "coalesce(v.contact_id::text, v.id::text)";
 
   const where: string[] = [];
@@ -76,7 +80,7 @@ export async function getResults(db: Q, tenantId: string, scope: Scope, f: Resul
            coalesce(er.actioned,false) as actioned, er.assigned_to, pr.full_name as assigned_name, er.notes, coalesce(er."values",'{}'::jsonb) as values
     ${body} order by b.created_at desc, b.id limit ${pageSize} offset ${offset}`, params)).rows;
 
-  const outcomes = (await db.query(`select distinct outcome from conversations v where v.tenant_id=$1 and ${scopeSql} and outcome is not null order by 1`, params.slice(0, 2))).rows.map(r => r.outcome as string);
+  const outcomes = (await db.query(`select distinct outcome from conversations v where v.tenant_id=$1 and ${scopeSql} and outcome is not null order by 1`, params.slice(0, scopeParamCount))).rows.map(r => r.outcome as string);
 
   return {
     total, fields, outcomes,
@@ -94,9 +98,9 @@ export async function exportResults(db: Db, ctx: Ctx, scope: Scope, f: ResultFil
   const t = (await db.query("select exports_enabled from tenants where id=$1", [ctx.tenantId])).rows[0];
   if (!t) throw new UserError("Account not found.");
   if (!t.exports_enabled) throw new UserError("Exports are turned off for your account. Ask your administrator or BotBricks support to enable them.");
-  const sc = await resolveScope(db, ctx.tenantId, scope);
+  const sc = await resolveScope(db, ctx.tenantId, scope, ctx.branchIds);
   if (!sc) throw new UserError("We could not find that agent or campaign.");
-  const { rows, fields, total } = await getResults(db, ctx.tenantId, scope, f, { all: true });
+  const { rows, fields, total } = await getResults(db, ctx.tenantId, scope, f, { all: true }, ctx.branchIds);
   const m = exportMatrix(rows, fields);
   const stamp = new Date().toISOString().slice(0, 10);
   const base = `${sc.title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "results"}-${stamp}`;
@@ -120,8 +124,10 @@ export interface CallDetail {
   followUp: { actioned: boolean; assignedTo: string | null; notes: string | null } | null;
 }
 
-export async function getCallDetail(db: Q, tenantId: string, conversationId: string): Promise<CallDetail | null> {
+export async function getCallDetail(db: Q, tenantId: string, conversationId: string, branchIds?: BranchIds): Promise<CallDetail | null> {
   if (!isUuid(conversationId)) return null;
+  const params: unknown[] = [conversationId, tenantId];
+  const bc = branchCond(branchIds, "coalesce(v.branch_id, a.branch_id)", params);
   const r = (await db.query(`select v.*, a.name as agent_name, ct.name as contact_name, ct.phone as contact_phone, cp.name as campaign_name,
       t.turns, er.id as er_id, er."values", er.actioned, er.assigned_to, er.notes,
       u.billed_units, u.amount_paise, u.bundled_used
@@ -131,7 +137,7 @@ export async function getCallDetail(db: Q, tenantId: string, conversationId: str
     left join transcripts t on t.conversation_id=v.id and t.tenant_id=v.tenant_id
     left join extracted_results er on er.conversation_id=v.id and er.tenant_id=v.tenant_id
     left join usage_records u on u.conversation_id=v.id and u.tenant_id=v.tenant_id
-    where v.id=$1 and v.tenant_id=$2`, [conversationId, tenantId])).rows[0];
+    where v.id=$1 and v.tenant_id=$2 and ${bc}`, params)).rows[0];
   if (!r) return null;
   return {
     id: r.id, agentName: r.agent_name, agentVersion: r.agent_version, contactName: r.contact_name, contactPhone: r.contact_phone, campaignId: r.campaign_id, campaignName: r.campaign_name,
@@ -162,6 +168,8 @@ export async function updateFollowUp(db: Db, ctx: Ctx, conversationId: string, p
     const m = (await db.query("select 1 from memberships where tenant_id=$1 and user_id=$2", [ctx.tenantId, patch.assignedTo])).rowCount;
     if (!m) throw new UserError("You can only assign follow-ups to people in your team.");
   }
+  const cv = (await db.query("select coalesce(v.branch_id, a.branch_id) as branch_id from conversations v join agents a on a.id=v.agent_id where v.id=$1 and v.tenant_id=$2", [conversationId, ctx.tenantId])).rows[0];
+  if (!cv || !branchAllowed(ctx.branchIds, cv.branch_id)) throw new UserError("That call was not found.");
   const sets: string[] = []; const params: unknown[] = [conversationId, ctx.tenantId];
   const add = (col: string, v: unknown) => { params.push(v); sets.push(`${col}=$${params.length}`); };
   if (patch.actioned !== undefined) add("actioned", patch.actioned);

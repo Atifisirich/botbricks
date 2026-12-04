@@ -8,7 +8,7 @@ import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
 import { extractDocumentText } from "@/lib/agents/extract";
 
 /** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
-async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role }; }
+async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds }; }
 function plain(e: unknown): string {
   if (e instanceof AppError) return e.message;
   console.error(e);
@@ -19,7 +19,7 @@ const enc = encodeURIComponent;
 
 export async function createAgentAction(form: FormData): Promise<void> {
   let id: string;
-  try { id = await createAgent(await ctx(), { templateId: str(form, "templateId") || undefined }); }
+  try { id = await createAgent(await ctx(), { templateId: str(form, "templateId") || undefined, branchId: str(form, "branchId") || undefined }); }
   catch (e) { return redirect(`/agents/new?error=${enc(plain(e))}`); }
   redirect(`/agents/${id}`);
 }
@@ -53,8 +53,8 @@ export async function uploadKnowledgeAction(form: FormData): Promise<void> {
     if (!(file instanceof File) || file.size === 0) throw new AppError("Choose a PDF, DOCX or TXT file first.");
     if (file.size > 5 * 1024 * 1024) throw new AppError("That file is too large. The limit is 5 MB.");
     const text = await extractDocumentText(new Uint8Array(await file.arrayBuffer()), file.name);
-    await addKnowledgeDoc(await ctx(), id, file.name, text);
-    msg = `msg=${enc(`Added "${file.name}" to the knowledge base.`)}`;
+    const r = await addKnowledgeDoc(await ctx(), id, file.name, text);
+    msg = `msg=${enc(`Added "${file.name}" to the knowledge base.${r.newVersion ? ` Saved as version ${r.version}; running campaigns keep their current knowledge.` : ""}`)}`;
   } catch (e) { msg = `error=${enc(plain(e))}`; }
   revalidatePath(`/agents/${id}`);
   redirect(`/agents/${id}?${msg}`);

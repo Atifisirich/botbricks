@@ -13,9 +13,9 @@ const hour = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : 
 export default async function CampaignPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const { id } = await params; const sp = await searchParams;
   const { ctx, db } = await requireCtx();
-  const c = await getCampaign(db, ctx.tenantId, id);
+  const c = await getCampaign(db, ctx.tenantId, id, ctx.branchIds);
   if (!c) notFound();
-  const progress = await getProgress(db, ctx.tenantId, id);
+  const progress = await getProgress(db, ctx.tenantId, id, ctx.branchIds);
   if (!progress) notFound();
   const status = progress.status;
   const canWrite = ctx.role !== "viewer";

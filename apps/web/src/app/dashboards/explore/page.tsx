@@ -13,7 +13,7 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
   const parsed = parseWidgetConfig(c ? decodeConfigParam(c) : null);
   let result: WidgetResult | null = null; let error: string | null = null;
   if (!parsed.success) error = "This link is not a valid query.";
-  else try { result = await runWidgetQuery(pool, s.tenantId, { ...parsed.data, type: "recent_calls" }); } catch (e) { error = e instanceof WidgetQueryError ? e.message : "Could not load rows."; }
+  else try { result = await runWidgetQuery(pool, s.tenantId, { ...parsed.data, type: "recent_calls" }, { branchIds: s.branchIds }); } catch (e) { error = e instanceof WidgetQueryError ? e.message : "Could not load rows."; }
   return <main className="mx-auto max-w-6xl p-6">
     <Link href="/dashboards" className="text-sm text-brand">&larr; Dashboards</Link>
     <h1 className="mt-2 text-2xl font-semibold">{parsed.success ? parsed.data.title : "Rows"}</h1>
