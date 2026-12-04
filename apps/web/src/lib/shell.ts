@@ -32,6 +32,13 @@ export const SETTINGS_NAV: NavItem[] = [
   { href: "/data-privacy", label: "Data and privacy", icon: "shield" },
 ];
 export const ADMIN_NAV: NavItem[] = [
-  { href: "/admin", label: "Super admin", icon: "admin" },
-  { href: "/admin/settings/billing", label: "Seller billing details", icon: "billing" },
+  { href: "/admin", label: "Control room", icon: "admin" },
+  { href: "/admin/tenants", label: "Businesses", icon: "building" },
+  { href: "/admin/finance", label: "Revenue", icon: "trend" },
+  { href: "/admin/catalog", label: "Packs and prices", icon: "tag" },
+  { href: "/admin/providers", label: "Voice providers", icon: "server" },
+  { href: "/admin/categories", label: "Templates", icon: "dashboard" },
+  { href: "/admin/dnc", label: "Global DNC", icon: "ban" },
+  { href: "/admin/audit", label: "Audit log", icon: "results" },
+  { href: "/admin/settings", label: "Invoice details", icon: "billing" },
 ];

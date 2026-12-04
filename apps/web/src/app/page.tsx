@@ -2,19 +2,30 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { BRAND } from "@botbricks/config";
 import { pool } from "@/lib/db";
-import { getSession, type Session } from "@/lib/session";
+import { getOptionalUser, getSession, type Session } from "@/lib/session";
+import Landing, { type PublicPack } from "@/components/marketing/Landing";
 import { loadHome, checklist, type HomeData } from "@/lib/home";
 import { PRODUCT_TILES, ONBOARDING_STEPS } from "@/lib/products";
 import { dateTimeIst, formatInr } from "@/lib/billing/format";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Home" };
+
+/** Public plans for the marketing page, straight from the catalogue the super admin edits. */
+async function publicPacks(): Promise<PublicPack[]> {
+  try {
+    const r = await pool.query(`select p.slug, p.name, p.price_paise, p.max_active_agents, p.max_users, p.max_concurrent, p.is_custom from packs p
+      join products pr on pr.id = p.product_id where pr.slug = 'calling' and p.active order by p.is_custom, p.price_paise`);
+    return r.rows.map(x => ({ slug: x.slug, name: x.name, pricePaise: Number(x.price_paise), agents: x.max_active_agents, users: x.max_users, concurrent: x.max_concurrent, custom: x.is_custom }));
+  } catch (e) { console.error("public packs failed", e); return []; }
+}
 
 const STATUS_BADGE: Record<string, string> = { running: "badge-green", paused: "badge-amber", scheduled: "badge-slate" };
 const CALL_BADGE: Record<string, string> = { completed: "badge-green", no_answer: "badge-slate", busy: "badge-amber", voicemail: "badge-slate", failed: "badge-red" };
 const label = (s: string) => s.replace(/_/g, " ");
 
 export default async function Home() {
+  // Visitors see the marketing site; signed-in people go straight to their workspace.
+  if (!(await getOptionalUser().catch(() => null))) return <Landing packs={await publicPacks()} />;
   let session: Session, data: HomeData;
   try {
     session = await getSession();
@@ -32,16 +43,17 @@ export default async function Home() {
 
   return (
     <main className="page space-y-6">
-      <header>
-        <p className="text-sm text-slate-500">{BRAND.name}{data.categoryName ? ` · ${data.categoryName}` : ""}</p>
-        <h1 className="page-title">Welcome, {data.tenantName}</h1>
-        <p className="page-sub">{BRAND.tagline}</p>
+      <header className="flex flex-wrap items-end justify-between gap-4"><div>
+        <p className="eyebrow">{data.categoryName ?? BRAND.name}</p>
+        <h1 className="page-title mt-1">Welcome, {data.tenantName}</h1>
+        <p className="page-sub">{BRAND.tagline}</p></div>
+        <div className="flex flex-wrap gap-3">{canWrite && <Link href="/campaigns/new" className="btn-primary btn-lg">Start a campaign</Link>}<Link href={data.homeDashboardId ? `/dashboards/${data.homeDashboardId}` : "/dashboards"} className="btn-secondary btn-lg">Dashboards</Link></div>
       </header>
 
       <section aria-label="At a glance" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className={`card ${low ? "border-amber-300 bg-amber-50" : ""}`}>
-          <h2 className="text-sm font-medium text-slate-600">Wallet balance</h2>
-          <p className="mt-1 text-2xl font-semibold" data-testid="wallet-balance">{data.wallet ? formatInr(data.wallet.balancePaise) : "Not set up"}</p>
+          <h2 className="stat-label">Wallet balance</h2>
+          <p className="stat-value" data-testid="wallet-balance">{data.wallet ? formatInr(data.wallet.balancePaise) : "Not set up"}</p>
           <p className="mt-1 text-xs text-slate-600">{low ? "Running low. Calls stop when the balance runs out." : "Calls are billed per minute from this balance."}</p>
           <Link href="/billing" className="mt-2 inline-block text-sm font-medium text-brand hover:underline">{low ? "Top up now" : "Top up or view usage"}</Link>
         </div>
@@ -50,9 +62,9 @@ export default async function Home() {
           { k: "Contacts", v: data.counts.contacts, href: "/contacts" },
           { k: "Agents", v: data.counts.agents, href: "/agents" },
         ].map(s => (
-          <Link key={s.k} href={s.href} className="card block hover:shadow">
-            <h2 className="text-sm font-medium text-slate-600">{s.k}</h2>
-            <p className="mt-1 text-2xl font-semibold">{s.v.toLocaleString("en-IN")}</p>
+          <Link key={s.k} href={s.href} className="card card-hover block">
+            <h2 className="stat-label">{s.k}</h2>
+            <p className="stat-value">{s.v.toLocaleString("en-IN")}</p>
           </Link>
         ))}
       </section>
@@ -136,8 +148,8 @@ export default async function Home() {
         <h2 id="products" className="card-title mb-3">Agent products</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {PRODUCT_TILES.map(p => (
-            <Link key={p.slug} href={p.href} className={`card block hover:shadow ${p.launched ? "border-brand" : "border-dashed bg-white/70"}`}>
-              <div className="font-medium">{p.name}</div>
+            <Link key={p.slug} href={p.href} className={`card card-hover block ${p.launched ? "border-brand-200" : "border-dashed bg-white/70"}`}>
+              <div className="font-display text-base font-semibold">{p.name}</div>
               <p className="mt-1 text-sm text-slate-600">{p.blurb}</p>
               <span className={`mt-3 ${p.launched ? "badge-green" : "badge-slate"}`}>{p.launched ? "Live" : "Coming soon"}</span>
             </Link>

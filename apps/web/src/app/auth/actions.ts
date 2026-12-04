@@ -124,3 +124,12 @@ export async function acceptInviteAction(f: FormData) {
     return { to: "/", ok: "Welcome to the team." };
   });
 }
+
+/** "Continue with Google": Supabase sends the person to Google, then back to /auth/callback. New people finish setup at /onboarding. */
+export async function googleAction(f: FormData) {
+  const next = safeNext(f.get("next"));
+  const sb = await supabaseServer();
+  const { data, error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${baseUrl()}/auth/callback?${q({ next })}` } });
+  if (error || !data.url) redirect(`/login?${q({ next, error: "Google sign-in is not available right now. Please use your email and password." })}`);
+  redirect(data.url);
+}

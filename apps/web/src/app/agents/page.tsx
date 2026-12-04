@@ -22,7 +22,7 @@ export default async function Agents({ searchParams }: { searchParams: Promise<{
             {expired && <span className="ml-1 text-red-700">Your plan has expired.</span>}
           </p>
         </div>
-        {canWrite && <Link href="/agents/new" className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark">New agent</Link>}
+        {canWrite && <Link href="/agents/new" className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">New agent</Link>}
       </div>
       <Banner msg={sp.msg} error={sp.error} />
       {agents.length === 0 ? (

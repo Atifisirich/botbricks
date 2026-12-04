@@ -41,7 +41,7 @@ export default async function NewAgent({ searchParams }: { searchParams: Promise
       {!needsChoice && <>
       <form action={createAgentAction} className="mt-6">
         <input type="hidden" name="templateId" value="" />{chosen && <input type="hidden" name="branchId" value={chosen} />}
-        <button className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark">Start from a blank agent</button>
+        <button className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">Start from a blank agent</button>
       </form>
       {mine.length > 0 && <section className="mt-8"><h2 className="mb-3 text-lg font-medium">Recommended for your business</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{mine.map(t => <Card key={t.id} t={t} branchId={chosen} />)}</div></section>}

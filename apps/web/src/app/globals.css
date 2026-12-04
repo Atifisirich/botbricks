@@ -1,34 +1,59 @@
 @tailwind base; @tailwind components; @tailwind utilities;
 
+/* Ink and brick palette. Space-separated RGB so Tailwind opacity modifiers work. Generated: light in :root, dark in .dark (scales reversed). */
+:root{--slate-50:246 247 251;--slate-100:238 240 247;--slate-200:225 228 239;--slate-300:201 206 223;--slate-400:152 160 184;--slate-500:107 115 144;--slate-600:77 85 114;--slate-700:54 61 88;--slate-800:35 42 66;--slate-900:20 26 46;--slate-950:11 16 32;--brand-50:238 240 255;--brand-100:224 227 255;--brand-200:196 200 254;--brand-300:161 166 251;--brand-400:124 127 245;--brand-500:99 102 241;--brand-600:79 70 229;--brand-700:67 56 202;--brand-800:55 48 163;--brand-900:49 46 129;--brand-950:30 27 75;--coral-50:255 243 240;--coral-100:255 228 222;--coral-200:254 203 192;--coral-300:253 165 148;--coral-400:251 138 118;--coral-500:249 115 97;--coral-600:229 82 62;--coral-700:192 61 44;--coral-800:156 52 38;--coral-900:127 47 36;--coral-950:69 20 14;--green-50:240 253 244;--green-100:220 252 231;--green-200:187 247 208;--green-300:134 239 172;--green-400:74 222 128;--green-500:34 197 94;--green-600:22 163 74;--green-700:21 128 61;--green-800:22 101 52;--green-900:20 83 45;--green-950:5 46 22;--amber-50:255 251 235;--amber-100:254 243 199;--amber-200:253 230 138;--amber-300:252 211 77;--amber-400:251 191 36;--amber-500:245 158 11;--amber-600:217 119 6;--amber-700:180 83 9;--amber-800:146 64 14;--amber-900:120 53 15;--amber-950:69 26 3;--red-50:254 242 242;--red-100:254 226 226;--red-200:254 202 202;--red-300:252 165 165;--red-400:248 113 113;--red-500:239 68 68;--red-600:220 38 38;--red-700:185 28 28;--red-800:153 27 27;--red-900:127 29 29;--red-950:69 10 10;--blue-50:239 246 255;--blue-100:219 234 254;--blue-200:191 219 254;--blue-300:147 197 253;--blue-400:96 165 250;--blue-500:59 130 246;--blue-600:37 99 235;--blue-700:29 78 216;--blue-800:30 64 175;--blue-900:30 58 138;--blue-950:23 37 84;--indigo-50:238 242 255;--indigo-100:224 231 255;--indigo-200:199 210 254;--indigo-300:165 180 252;--indigo-400:129 140 248;--indigo-500:99 102 241;--indigo-600:79 70 229;--indigo-700:67 56 202;--indigo-800:55 48 163;--indigo-900:49 46 129;--indigo-950:30 27 75;--white:255 255 255}
+.dark{--slate-50:10 15 30;--slate-100:22 30 54;--slate-200:36 45 75;--slate-300:51 61 95;--slate-400:90 100 133;--slate-500:138 147 176;--slate-600:169 176 200;--slate-700:197 202 219;--slate-800:221 225 236;--slate-900:238 240 247;--slate-950:246 247 251;--brand-50:26 24 64;--brand-100:35 32 85;--brand-200:49 46 129;--brand-300:63 59 168;--brand-400:91 87 217;--brand-500:110 108 240;--brand-600:124 127 245;--brand-700:99 102 241;--brand-800:196 200 254;--brand-900:224 227 255;--brand-950:238 240 255;--coral-50:42 20 16;--coral-100:61 26 20;--coral-200:92 37 28;--coral-300:138 53 39;--coral-400:210 82 62;--coral-500:249 115 97;--coral-600:251 138 118;--coral-700:253 165 148;--coral-800:254 203 192;--coral-900:255 228 222;--coral-950:255 243 240;--green-50:5 46 22;--green-100:20 83 45;--green-200:22 101 52;--green-300:21 128 61;--green-400:22 163 74;--green-500:74 222 128;--green-600:74 222 128;--green-700:134 239 172;--green-800:187 247 208;--green-900:220 252 231;--green-950:240 253 244;--amber-50:69 26 3;--amber-100:120 53 15;--amber-200:146 64 14;--amber-300:180 83 9;--amber-400:217 119 6;--amber-500:251 191 36;--amber-600:251 191 36;--amber-700:252 211 77;--amber-800:253 230 138;--amber-900:254 243 199;--amber-950:255 251 235;--red-50:69 10 10;--red-100:127 29 29;--red-200:153 27 27;--red-300:185 28 28;--red-400:220 38 38;--red-500:248 113 113;--red-600:248 113 113;--red-700:252 165 165;--red-800:254 202 202;--red-900:254 226 226;--red-950:254 242 242;--blue-50:23 37 84;--blue-100:30 58 138;--blue-200:30 64 175;--blue-300:29 78 216;--blue-400:37 99 235;--blue-500:96 165 250;--blue-600:96 165 250;--blue-700:147 197 253;--blue-800:191 219 254;--blue-900:219 234 254;--blue-950:239 246 255;--indigo-50:30 27 75;--indigo-100:49 46 129;--indigo-200:55 48 163;--indigo-300:67 56 202;--indigo-400:79 70 229;--indigo-500:129 140 248;--indigo-600:129 140 248;--indigo-700:165 180 252;--indigo-800:199 210 254;--indigo-900:224 231 255;--indigo-950:238 242 255;--white:17 24 44}
+
 @layer base {
-  body { @apply bg-slate-50 text-slate-900 antialiased; }
+  html { font-size: 106.25%; color-scheme: light; }   /* 17px base: everything (rem) is a little larger and easier to read */
+  html.dark { color-scheme: dark; }
+  body { @apply bg-slate-50 font-sans text-slate-900 antialiased; font-feature-settings: "cv11", "ss01"; }
+  h1, h2, h3 { @apply font-display tracking-tight; }
   :focus-visible { @apply outline outline-2 outline-offset-2 outline-brand; }
   summary::-webkit-details-marker { display: none; }
+  ::selection { @apply bg-brand-200 text-brand-900; }
+  input, select, textarea { @apply bg-white text-slate-900; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { @apply rounded-lg border-slate-300; }
+  table { @apply text-[0.95rem]; }
 }
 
 /* Shared building blocks used by the shell, home, product, privacy and admin pages. Older pages keep their own utilities. */
 @layer components {
-  .page { @apply mx-auto max-w-6xl p-4 sm:p-6; }
-  .page-title { @apply text-2xl font-semibold text-slate-900; }
-  .page-sub { @apply mt-1 text-sm text-slate-600; }
-  .card { @apply rounded-lg border border-slate-200 bg-white p-4 shadow-sm; }
-  .card-title { @apply text-base font-semibold text-slate-900; }
-  .btn { @apply inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-primary { @apply btn bg-brand text-white hover:bg-brand-dark; }
-  .btn-secondary { @apply btn border border-slate-300 bg-white text-slate-800 hover:bg-slate-50; }
+  .page { @apply mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10; }
+  .page-title { @apply font-display text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl; }
+  .page-sub { @apply mt-2 text-base text-slate-600; }
+  .eyebrow { @apply text-xs font-semibold uppercase tracking-[0.14em] text-brand; }
+  .card { @apply rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft; }
+  .card-hover { @apply transition duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lift; }
+  .card-title { @apply font-display text-lg font-semibold text-slate-900; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition duration-150 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-brand text-white shadow-sm hover:bg-brand-700; }
+  .btn-secondary { @apply btn border border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50; }
   .btn-danger { @apply btn bg-red-700 text-white hover:bg-red-800; }
-  .input { @apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400; }
-  .label { @apply mb-1 block text-sm font-medium text-slate-700; }
+  .btn-lg { @apply px-6 py-3.5 text-base; }
+  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15; }
+  .label { @apply mb-1.5 block text-sm font-medium text-slate-700; }
   .hint { @apply mt-1 text-xs text-slate-500; }
-  .badge { @apply inline-block rounded px-2 py-0.5 text-xs font-medium; }
+  .badge { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold; }
   .badge-green { @apply badge bg-green-100 text-green-800; }
   .badge-amber { @apply badge bg-amber-100 text-amber-800; }
-  .badge-slate { @apply badge bg-slate-200 text-slate-700; }
+  .badge-slate { @apply badge bg-slate-100 text-slate-700; }
   .badge-red { @apply badge bg-red-100 text-red-800; }
-  .empty { @apply rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center; }
-  .prose-legal { @apply max-w-3xl space-y-4 text-sm leading-6 text-slate-700; }
-  .prose-legal h2 { @apply mt-6 text-lg font-semibold text-slate-900; }
+  .badge-brand { @apply badge bg-brand-50 text-brand-800; }
+  .empty { @apply rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center; }
+  .stat-label { @apply text-sm font-medium text-slate-500; }
+  .stat-value { @apply mt-1 font-display text-3xl font-bold tracking-tight text-slate-900; }
+  .prose-legal { @apply max-w-3xl space-y-4 text-base leading-7 text-slate-700; }
+  .prose-legal h2 { @apply mt-6 text-xl font-semibold text-slate-900; }
   .prose-legal ul { @apply list-disc space-y-1 pl-5; }
+  .grid-bg { background-image: linear-gradient(rgb(var(--slate-200) / .6) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--slate-200) / .6) 1px, transparent 1px); background-size: 44px 44px; }
 }
 
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Scroll-reveal for the marketing page: elements start hidden only when JS has run (no flash if JS is off). */
+.js [data-reveal] { opacity: 0; transform: translateY(18px); transition: opacity .7s cubic-bezier(.2,.7,.2,1), transform .7s cubic-bezier(.2,.7,.2,1); transition-delay: var(--d, 0ms); }
+.js [data-reveal].in { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  .js [data-reveal] { opacity: 1; transform: none; }
+}

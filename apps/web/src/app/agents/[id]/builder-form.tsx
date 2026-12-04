@@ -149,7 +149,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
         {res?.ok && <div role="status" className="mb-2 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{res.message}</div>}
         {readOnly ? <p className="text-sm text-slate-600">You have read-only access to this agent.</p> : (
           <div className="flex items-center gap-3">
-            <button disabled={pending} className="rounded-md bg-brand px-5 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">{pending ? "Saving…" : isLive ? "Save as new version" : "Save"}</button>
+            <button disabled={pending} className="rounded-md bg-brand px-5 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">{pending ? "Saving…" : isLive ? "Save as new version" : "Save"}</button>
             {isLive && <span className="text-xs text-slate-500">This agent is live. Saving creates a new version; running campaigns keep the version they started with.</span>}
           </div>
         )}

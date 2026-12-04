@@ -9,7 +9,7 @@ interface Preview { total: number; willImport: number; invalid: number; duplicat
 interface Done { listId: string; imported: number; alreadyInList: number; invalid: number; duplicates: number; dnc: number; problems: Problem[] }
 
 const inputCls = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand";
-const btn = "inline-flex items-center justify-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-50";
+const btn = "inline-flex items-center justify-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50";
 const btnGhost = "inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50";
 const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm";
 
