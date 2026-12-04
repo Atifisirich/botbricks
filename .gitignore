@@ -7,3 +7,4 @@ dist
 .turbo
 __pycache__
 .claude/worktrees/
+*.tsbuildinfo
