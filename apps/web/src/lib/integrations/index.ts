@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { validateWebhookUrl as validateUrl } from "@botbricks/jobs";
 import { UserError, assertAdmin, audit, isUuid, type Ctx, type Db } from "../campaigns/common";
 
 /* ---------- API keys: only a sha256 hash + display prefix are stored ---------- */
@@ -50,22 +51,8 @@ export const WEBHOOK_EVENTS = [
   { value: "campaign.completed", label: "A campaign finished" },
 ] as const;
 
-/** https only, and never an address that points inside a network (basic SSRF guard; the sender must also re-check at delivery time). */
-export function validateWebhookUrl(raw: string): string | null {
-  let u: URL;
-  try { u = new URL(raw.trim()); } catch { return "Enter a full web address, e.g. https://example.com/hooks/botbricks."; }
-  if (u.protocol !== "https:") return "Webhook addresses must start with https://.";
-  if (u.username || u.password) return "Do not put a username or password in the address.";
-  const h = u.hostname.toLowerCase();
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || !h.includes(".") && !h.includes(":")) return "That address points to a private network. Use a public address.";
-  if (/^\[/.test(h) || h.includes(":")) return "IP addresses are not allowed; use a domain name.";
-  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    if (a === 10 || a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return "That address points to a private network. Use a public address.";
-  }
-  return null;
-}
+/** Static SSRF guard shared with the sender (delivery additionally re-resolves DNS and requires public IPs). */
+export const validateWebhookUrl = validateUrl;
 
 export interface WebhookRow { id: string; url: string; events: string[]; enabled: boolean; secret_hint: string }
 export const newWebhookSecret = () => "whsec_" + randomBytes(24).toString("hex");
@@ -121,4 +108,11 @@ export async function deleteWebhook(db: Db, ctx: Ctx, id: string): Promise<void>
   const r = await db.query("delete from webhooks where id=$1 and tenant_id=$2", [id, ctx.tenantId]);
   if (!r.rowCount) throw new UserError("That webhook was not found.");
   await audit(db, ctx, "webhook.delete", "webhook", id);
+}
+
+export interface DeliveryRow { id: string; event: string; url: string; status: string; attempts: number; last_status_code: number | null; last_error: string | null; created_at: Date; delivered_at: Date | null; next_attempt_at: Date }
+/** Recent outgoing webhook deliveries for the tenant (delivery log on the integrations page). */
+export async function listWebhookDeliveries(db: Db, tenantId: string, limit = 25): Promise<DeliveryRow[]> {
+  return (await db.query(`select d.id, d.event, w.url, d.status, d.attempts, d.last_status_code, d.last_error, d.created_at, d.delivered_at, d.next_attempt_at
+    from webhook_deliveries d join webhooks w on w.id=d.webhook_id and w.tenant_id=d.tenant_id where d.tenant_id=$1 order by d.created_at desc limit $2`, [tenantId, limit])).rows;
 }

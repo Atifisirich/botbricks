@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { Pool } from "pg";
+import { completeCampaignIfDone } from "@botbricks/jobs";
 import { canPlaceCall, isWithinWindow, toE164IN } from "@botbricks/core";
 import { UserError, assertWrite, audit, isUuid, num, tx, type Ctx, type Db, type Q } from "./common";
 import { DEFAULT_RATE_PAISE, RETRY_OUTCOME_OPTIONS, checkConcurrency, estimateCost, validateWindow, type CostEstimate } from "./rules";
@@ -33,6 +35,12 @@ export async function getTenantRate(db: Q, tenantId: string): Promise<{ ratePais
 export async function getPackMaxConcurrent(db: Q, tenantId: string): Promise<number> {
   const r = (await db.query("select max_concurrent from entitlements where tenant_id=$1 and product_id=(select id from products where slug='calling')", [tenantId])).rows[0];
   return r ? Math.max(1, num(r.max_concurrent)) : 1;
+}
+
+/** True when the tenant's calling entitlement exists and has not expired (no entitlement => cannot call). */
+export async function callingEntitled(db: Q, tenantId: string, now = new Date()): Promise<boolean> {
+  const r = (await db.query("select expires_at from entitlements where tenant_id=$1 and product_id=(select id from products where slug='calling')", [tenantId])).rows[0];
+  return !!r && (!r.expires_at || new Date(r.expires_at) > now);
 }
 
 export async function getWallet(db: Q, tenantId: string) {
@@ -148,8 +156,9 @@ export async function setCampaignStatus(db: Db, ctx: Ctx, campaignId: string, ac
     if (to === "running") {
       const t = (await c.query("select status from tenants where id=$1", [ctx.tenantId])).rows[0];
       if (t?.status !== "active") throw new UserError("Your account is not active, so campaigns cannot run. Contact support.");
+      if (!(await callingEntitled(c, ctx.tenantId))) throw new UserError("Your calling plan has expired. Renew it to run campaigns.");
       const w = await getWallet(c, ctx.tenantId);
-      if (!canPlaceCall({ balancePaise: w.balancePaise, creditLimitPaise: w.creditLimitPaise })) throw new UserError("Your wallet balance is too low to place calls. Top up your wallet and try again.");
+      if (!canPlaceCall({ balancePaise: w.balancePaise, creditLimitPaise: w.creditLimitPaise })) throw new UserError("Your wallet balance is too low to place calls (minimum ₹5). Top up your wallet and try again.");
     }
     await c.query("update campaigns set status=$3 where id=$1 and tenant_id=$2", [campaignId, ctx.tenantId, to]);
     if (to === "stopped") await c.query("update campaign_contacts set locked_until=null where campaign_id=$1 and tenant_id=$2 and status in ('pending','retry')", [campaignId, ctx.tenantId]);
@@ -190,7 +199,7 @@ export async function getProgress(db: Q, tenantId: string, campaignId: string): 
   let status = camp.status as string;
   // Nothing worker-side marks a finished campaign, so mark it here the first time anyone looks.
   if (status === "running" && total > 0 && by("pending") + by("retry") + by("dialing") === 0) {
-    await db.query("update campaigns set status='completed' where id=$1 and tenant_id=$2 and status='running'", [campaignId, tenantId]);
+    await completeCampaignIfDone(db as Pool, tenantId, campaignId); // also queues the campaign.completed webhook, once
     status = "completed";
   }
   const finished = by("done") + by("skipped_dnc");
@@ -211,8 +220,9 @@ export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string;
   const name = o.name.trim() || "On-demand contact";
   const dnc = await loadDncSets(db, ctx.tenantId);
   if (dnc.tenant.has(phone) || dnc.global.has(phone)) throw new UserError("This number is on a do-not-contact list, so we cannot call it.");
+  if (!(await callingEntitled(db, ctx.tenantId, now))) throw new UserError("Your calling plan has expired. Renew it to place calls.");
   const wallet = await getWallet(db, ctx.tenantId);
-  if (!canPlaceCall(wallet)) throw new UserError("Your wallet balance is too low to place a call. Top up your wallet and try again.");
+  if (!canPlaceCall(wallet)) throw new UserError("Your wallet balance is too low to place a call (minimum ₹5). Top up your wallet and try again.");
 
   const out = await tx(db, async c => {
     let list = (await c.query("select id from contact_lists where tenant_id=$1 and name='On-demand calls'", [ctx.tenantId])).rows[0];

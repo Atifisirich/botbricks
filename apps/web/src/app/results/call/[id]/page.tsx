@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Shell, StatusBadge, Inr, btn, card, first, input, istDateTime, label, type SearchParams } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
-import { getCallDetail, listAssignees, playableRecording } from "@/lib/results/queries";
+import { getCallDetail, listAssignees } from "@/lib/results/queries";
 import { formatDuration, formatFieldValue, sentimentLabel } from "@/lib/results/pivot";
 import { saveFollowUpAction } from "../../actions";
 
@@ -13,7 +13,7 @@ export default async function CallDetail({ params, searchParams }: { params: Pro
   const d = await getCallDetail(db, ctx.tenantId, id);
   if (!d) notFound();
   const assignees = await listAssignees(db, ctx.tenantId);
-  const rec = playableRecording(d.recordingPath);
+  const rec = d.recordingPath ? `/api/recordings/${id}` : null; // signed/redirected server-side (works for storage objects and http(s) URLs)
   const canWrite = ctx.role !== "viewer";
   const back = d.campaignId ? { href: `/results/campaign/${d.campaignId}`, label: "Campaign results" } : { href: "/results", label: "Results" };
   return (

@@ -26,8 +26,10 @@ export function chargeUsage(billed: number, bundledRemaining: number, ratePaise:
 }
 
 export interface Wallet { balancePaise: number; creditLimitPaise: number }
-export function canPlaceCall(w: Wallet): boolean {
-  return w.balancePaise + w.creditLimitPaise > 0;
+/** Minimum spendable balance (balance + credit limit) needed to START a call or campaign: PLATFORM.minPerMinuteFloorInr (Rs 5), the lowest per-minute rate. */
+export const MIN_BALANCE_TO_CALL_PAISE = inrToPaise(PLATFORM.minPerMinuteFloorInr);
+export function canPlaceCall(w: Wallet, floorPaise: number = MIN_BALANCE_TO_CALL_PAISE): boolean {
+  return w.balancePaise + w.creditLimitPaise >= floorPaise && w.balancePaise + w.creditLimitPaise > 0;
 }
 export function deductWallet(w: Wallet, amountPaise: number): Wallet {
   if (amountPaise < 0) throw new Error("negative deduction");
