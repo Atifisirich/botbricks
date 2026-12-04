@@ -1,14 +1,16 @@
 import "./globals.css";
 import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
-import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { DM_Mono, Funnel_Display, Funnel_Sans } from "next/font/google";
 import { BRAND } from "@botbricks/config";
 import ImpersonationBanner from "@/components/auth/ImpersonationBanner";
 import AppShell from "@/components/AppShell";
 import { THEME_SCRIPT } from "@/components/brand/ThemeToggle";
 
-const body = Inter({ subsets: ["latin"], variable: "--font-body", display: "swap" });
-const display = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-display", weight: ["500", "600", "700", "800"], display: "swap" });
+// Funnel Display for headings, Funnel Sans for text, DM Mono for figures and timestamps.
+const body = Funnel_Sans({ subsets: ["latin"], variable: "--font-body", display: "swap" });
+const display = Funnel_Display({ subsets: ["latin"], variable: "--font-display", weight: ["400", "500", "600", "700"], display: "swap" });
+const mono = DM_Mono({ subsets: ["latin"], variable: "--font-mono", weight: ["400", "500"], display: "swap" });
 
 const site = (process.env.APP_BASE_URL ?? "https://botbricks.vercel.app").replace(/\/$/, "");
 export const metadata: Metadata = {
@@ -21,10 +23,10 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${body.variable} ${display.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${body.variable} ${display.variable} ${mono.variable}`} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
       <body>
-        <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:text-brand">Skip to content</a>
+        <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-[84px] focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-brand focus:shadow-lift">Skip to content</a>
         <ImpersonationBanner />
         <AppShell>{children}</AppShell>
       </body>

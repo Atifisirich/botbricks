@@ -49,11 +49,69 @@
   .grid-bg { background-image: linear-gradient(rgb(var(--slate-200) / .6) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--slate-200) / .6) 1px, transparent 1px); background-size: 44px 44px; }
 }
 
-/* Scroll-reveal for the marketing page: elements start hidden only when JS has run (no flash if JS is off). */
-.js [data-reveal] { opacity: 0; transform: translateY(18px); transition: opacity .7s cubic-bezier(.2,.7,.2,1), transform .7s cubic-bezier(.2,.7,.2,1); transition-delay: var(--d, 0ms); }
-.js [data-reveal].in { opacity: 1; transform: none; }
+/* ---------- Marketing site ("mk"): one wrap, one section per screen, the brick ground, quiet motion ---------- */
+.mk { --nav: 72px; --gut: 24px; }
+@media (min-width: 640px) { .mk { --gut: 48px; } }
+@media (min-width: 1280px) { .mk { --gut: 80px; } }
+.mk .wrap { width: min(100% - 2 * var(--gut), 1280px); margin-inline: auto; }
+.mk .screen { position: relative; min-height: 100lvh; padding-top: 96px; padding-bottom: 48px; }
+@media (max-width: 639px) { .mk .screen-m2 { min-height: 200lvh; } }
+@media (min-width: 640px) { .mk .screen { min-height: 100svh; padding-top: 120px; padding-bottom: 72px; } }
+.mk .screen-2 { min-height: 200svh; }
+@media (min-width: 640px) and (max-width: 1023px) and (max-height: 1100px) { .mk .screen-tab2 { min-height: 200svh; } }
+@media (min-width: 1024px) and (max-width: 1279px) and (max-height: 900px) { .mk .screen-lg2 { min-height: 200svh; } }
+/* A tall tablet (820x1180) holds each of these on one screen: a narrower diagram, shorter panels, no figure row; the languages spread out. */
+@media (min-width: 640px) and (max-width: 1023px) and (min-height: 1101px) {
+  .mk .tt-diagram { max-width: 560px; }
+  .mk .tt-hide { display: none !important; }
+  .mk .tt-panel { height: 12rem; }
+  .mk .tt-langs { margin-top: 8rem; }
+  .mk .tt-greet { font-size: 2.1rem; }
+}
+.mk h1, .mk h2, .mk h3 { font-weight: 500; }
+.mk .h2 { font-family: var(--font-display); font-size: clamp(30px, 18px + 2.4vw, 48px); line-height: 1.04; letter-spacing: -0.035em; max-width: 22ch; }
+.mk .lead { font-size: 1.125rem; line-height: 1.6; max-width: 56ch; color: rgb(var(--slate-600)); }
+
+/* Buttons: they step up on hover and press on click; the arrow slides. One filled style: the main action. */
+.mk-btn { display: inline-flex; align-items: center; justify-content: center; gap: .75rem; border-radius: 999px; font-weight: 500; white-space: nowrap;
+  transition: transform .18s cubic-bezier(.22,1,.36,1), background-color .18s, box-shadow .18s, border-color .18s; }
+.mk-btn:hover { transform: translateY(-2px); }
+.mk-btn:active { transform: translateY(0) scale(.98); transition-duration: .06s; }
+.mk-btn .arr { display: grid; place-items: center; border-radius: 999px; transition: transform .25s cubic-bezier(.22,1,.36,1); }
+.mk-btn:hover .arr { transform: translateX(3px); }
+.mk-btn-main { background: rgb(var(--slate-900)); color: rgb(var(--slate-50)); box-shadow: 0 10px 30px -12px rgb(15 23 42 / .45); }
+.mk-btn-main:hover { box-shadow: 0 16px 36px -14px rgb(249 115 97 / .55); }
+.mk-btn-main .arr { background: #F97361; color: #0F172A; }
+.mk-btn-line { border: 1px solid rgb(var(--slate-300)); color: rgb(var(--slate-900)); background: rgb(var(--white)); }
+.mk-btn-line:hover { border-color: rgb(var(--slate-900)); }
+
+/* Links: the underline draws in from the left. */
+.mk-link { background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size .3s cubic-bezier(.22,1,.36,1), color .2s; padding-bottom: 2px; }
+.mk-link:hover { background-size: 100% 1px; }
+
+/* The brick ground: offset courses, faint, the logo's own pattern. */
+.bricks { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cg fill='none' stroke='%230F172A' stroke-opacity='.07'%3E%3Crect x='1.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='29.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='-12.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='15.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='43.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
+.dark .bricks { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-opacity='.06'%3E%3Crect x='1.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='29.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='-12.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='15.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='43.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
+
+/* Section grounds, painted on the section itself: the hero's brick courses fade out under a coral light; the close is ink. */
+.hero-ground { background-image: radial-gradient(ellipse 50% 45% at 50% 0%, rgb(249 115 97 / .14), transparent), linear-gradient(to bottom, transparent, rgb(var(--slate-50)) 62%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cg fill='none' stroke='%230F172A' stroke-opacity='.07'%3E%3Crect x='1.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='29.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='-12.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='15.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='43.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
+.dark .hero-ground { background-image: radial-gradient(ellipse 50% 45% at 50% 0%, rgb(249 115 97 / .12), transparent), linear-gradient(to bottom, transparent, rgb(var(--slate-50)) 62%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-opacity='.06'%3E%3Crect x='1.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='29.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='-12.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='15.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='43.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
+.closing-ground { background-image: radial-gradient(ellipse 45% 40% at 50% 105%, rgb(249 115 97 / .32), transparent), linear-gradient(to bottom, #0F172A, transparent 45%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-opacity='.06'%3E%3Crect x='1.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='29.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='-12.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='15.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='43.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
+
+/* The hero enters once on load, in order. */
+.mk [data-enter] > * { animation: mk-enter .8s cubic-bezier(.22,1,.36,1) both; animation-delay: calc(var(--i, 0) * 110ms + 60ms); }
+@keyframes mk-enter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* Hero collage: on a phone the pieces stack; from 640px they sit at their places in the frame. Sets crossfade. */
+.cl-set { transition: opacity .7s cubic-bezier(.22,1,.36,1); }
+.cl-piece { position: relative; }
+@media (min-width: 640px) { .cl-piece { position: absolute; left: var(--l); top: var(--t); width: var(--w); height: var(--h); } }
+
+/* Pulses running along the diagram's lines. */
+.pulse { offset-rotate: 0deg; animation: pulse-run var(--dur, 3s) cubic-bezier(.45,0,.55,1) infinite; animation-delay: var(--delay, 0s); }
+@keyframes pulse-run { 0% { offset-distance: 0%; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
-  .js [data-reveal] { opacity: 1; transform: none; }
+  .pulse { display: none; }
 }
