@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import { pool } from "@/lib/db";
 import { Field, Page, btnGhost, cardCls, one, type SP } from "@/lib/auth/ui";
 import { updateProviderAction } from "../actions";
@@ -5,6 +6,7 @@ import { updateProviderAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function ProvidersPage({ searchParams }: { searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const sp = await searchParams;
   const rows = (await pool.query("select * from provider_configs order by provider")).rows;
   return (

@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import Link from "next/link";
 import { pool } from "@/lib/db";
 import { listTenants } from "@/lib/auth/admin";
@@ -7,6 +8,7 @@ export const dynamic = "force-dynamic";
 const inr = (p: number) => `Rs ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
 export default async function TenantsPage({ searchParams }: { searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const sp = await searchParams;
   const rows = await listTenants(pool, { search: one(sp.q), status: one(sp.status) });
   return (

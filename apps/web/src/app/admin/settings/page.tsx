@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import Link from "next/link";
 import { loadSettings } from "@botbricks/billing";
 import { pool } from "@/lib/db";
@@ -8,6 +9,7 @@ import { updateSellerAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function SellerPage({ searchParams }: { searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const sp = await searchParams;
   const s = await loadSettings(pool as never);
   return (

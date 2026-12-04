@@ -51,6 +51,7 @@ export async function uploadKnowledgeAction(form: FormData): Promise<void> {
   let msg: string;
   try {
     if (!(file instanceof File) || file.size === 0) throw new AppError("Choose a PDF, DOCX or TXT file first.");
+    if (file.size > 5 * 1024 * 1024) throw new AppError("That file is too large. The limit is 5 MB.");
     const text = await extractDocumentText(new Uint8Array(await file.arrayBuffer()), file.name);
     await addKnowledgeDoc(await ctx(), id, file.name, text);
     msg = `msg=${enc(`Added "${file.name}" to the knowledge base.`)}`;

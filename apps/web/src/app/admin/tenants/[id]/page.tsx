@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import { notFound } from "next/navigation";
 import { pool } from "@/lib/db";
 import { getTenantDetail } from "@/lib/auth/admin";
@@ -9,6 +10,7 @@ const inr = (p: number | string) => `Rs ${(Number(p) / 100).toLocaleString("en-I
 const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 
 export default async function TenantDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const { id } = await params; const sp = await searchParams;
   const d = await getTenantDetail(pool, id);
   if (!d) notFound();

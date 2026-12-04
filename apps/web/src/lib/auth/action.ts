@@ -8,7 +8,7 @@ const withParam = (url: string, k: string, v: string) => url + (url.includes("?"
 /** Only same-site relative paths are allowed as post-login destinations (no open redirects). */
 export function safeNext(v: unknown, fallback = "/"): string {
   const s = typeof v === "string" ? v : "";
-  return s.startsWith("/") && !s.startsWith("//") && !s.includes("\\") && !/[\r\n]/.test(s) ? s : fallback;
+  return s.startsWith("/") && !s.startsWith("//") && !s.includes("\\") && !/[\x00-\x1f\x7f]/.test(s) ? s : fallback;
 }
 
 /**

@@ -106,6 +106,7 @@ export async function changeMember(db: Pool, actor: Actor, userId: string, i: { 
   if (!isUuid(userId)) throw new UserError("Unknown member.");
   if (!isRole(i.role)) throw new UserError("Choose a role.");
   await tx(db, async c => {
+    await c.query("select 1 from tenants where id=$1 for update", [actor.tenantId]);   // serialise: two admins demoting each other must not both pass the last-admin check
     const m = (await c.query("select role from memberships where tenant_id=$1 and user_id=$2 for update", [actor.tenantId, userId])).rows[0];
     if (!m) throw new UserError("Unknown member.");
     if (await adminCountAfter(c, actor.tenantId!, userId, i.role === "tenant_admin") < 1) throw new UserError("A business needs at least one admin. Make someone else an admin first.");
@@ -118,6 +119,7 @@ export async function changeMember(db: Pool, actor: Actor, userId: string, i: { 
 export async function removeMember(db: Pool, actor: Actor, userId: string) {
   if (!isUuid(userId)) throw new UserError("Unknown member.");
   await tx(db, async c => {
+    await c.query("select 1 from tenants where id=$1 for update", [actor.tenantId]);
     const m = (await c.query("select role from memberships where tenant_id=$1 and user_id=$2 for update", [actor.tenantId, userId])).rows[0];
     if (!m) throw new UserError("Unknown member.");
     if (await adminCountAfter(c, actor.tenantId!, userId, false) < 1) throw new UserError("You cannot remove the last admin of a business.");

@@ -19,6 +19,7 @@ export async function POST(req: Request) {
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File)) throw new UserError("Choose a CSV or Excel file first.");
+    if (file.size > 5 * 1024 * 1024) throw new UserError("This file is larger than 5 MB. Please split it into smaller files.");
     const sheet = await parseUpload(file.name, new Uint8Array(await file.arrayBuffer()));
     const intent = String(form.get("intent") ?? "parse");
 

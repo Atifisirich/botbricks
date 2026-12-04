@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import { pool } from "@/lib/db";
 import { queryAudit } from "@/lib/auth/admin";
 import { Page, btn, cardCls, inputCls, one, th, type SP } from "@/lib/auth/ui";
@@ -5,6 +6,7 @@ import { Page, btn, cardCls, inputCls, one, th, type SP } from "@/lib/auth/ui";
 export const dynamic = "force-dynamic";
 
 export default async function AuditPage({ searchParams }: { searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const sp = await searchParams;
   const rows = await queryAudit(pool, { tenantId: one(sp.tenant), action: one(sp.action), actorId: one(sp.actor), impersonatedOnly: one(sp.imp) === "1" });
   return (

@@ -40,7 +40,7 @@ export async function revokeApiKey(db: Db, ctx: Ctx, id: string): Promise<void> 
 /** For the REST API: resolve a presented key to its tenant. Returns null for unknown or revoked keys. */
 export async function verifyApiKey(db: Db, presented: string): Promise<{ tenantId: string; keyId: string } | null> {
   if (!presented.startsWith(API_KEY_PREFIX) || presented.length > 200) return null;
-  const r = (await db.query("select id, tenant_id from api_keys where key_hash=$1 and revoked_at is null", [hashApiKey(presented)])).rows[0];
+  const r = (await db.query("select k.id, k.tenant_id from api_keys k join tenants t on t.id=k.tenant_id where k.key_hash=$1 and k.revoked_at is null and t.status <> 'suspended'", [hashApiKey(presented)])).rows[0];
   return r ? { tenantId: r.tenant_id, keyId: r.id } : null;
 }
 

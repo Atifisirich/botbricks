@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import { pool } from "@/lib/db";
 import { Field, Page, btn, btnGhost, cardCls, inputCls, one, type SP } from "@/lib/auth/ui";
 import { saveCategoryAction, saveTemplateAction } from "../actions";
@@ -5,6 +6,7 @@ import { saveCategoryAction, saveTemplateAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function CategoriesPage({ searchParams }: { searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const sp = await searchParams;
   const [cats, tpls, prods] = await Promise.all([pool.query("select * from business_categories order by sort_order,name"), pool.query("select * from templates order by sort_order,name"), pool.query("select id,name from products order by sort_order")]);
   return (

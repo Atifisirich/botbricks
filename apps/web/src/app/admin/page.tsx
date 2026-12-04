@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import Link from "next/link";
 import { pool } from "@/lib/db";
 import { Page, cardCls } from "@/lib/auth/ui";
@@ -5,6 +6,7 @@ import { Page, cardCls } from "@/lib/auth/ui";
 export const dynamic = "force-dynamic";
 
 export default async function AdminHome() {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const c = (await pool.query(`select (select count(*) from tenants)::int tenants, (select count(*) from tenants where status='active')::int active,
     (select count(*) from tenants where status='suspended')::int suspended, (select count(*) from memberships)::int members,
     (select coalesce(sum(balance_paise),0) from wallets)::bigint wallets`)).rows[0];

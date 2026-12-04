@@ -5,7 +5,7 @@ export type Db = Pool;
 export type Q = Pool | PoolClient;
 export type Role = "tenant_admin" | "agent_manager" | "viewer";
 /** Tenant scope. Always built from the session on the server — never from request input. */
-export interface Ctx { tenantId: string; userId: string; role: Role }
+export interface Ctx { tenantId: string; userId: string; role: Role; /** Set from the session for expired subscriptions: reads only. */ readOnly?: boolean }
 
 /** An error whose message is safe and meant to be shown to the user as-is. */
 export class UserError extends Error {
@@ -16,6 +16,7 @@ export const userMessage = (e: unknown): string =>
 
 export function assertWrite(ctx: Ctx) {
   if (ctx.role === "viewer") throw new UserError("Your role is read-only. Ask a tenant admin or agent manager to do this.");
+  if (ctx.readOnly) throw new UserError("Your subscription has expired, so your account is read-only until it is renewed.");
 }
 export function assertAdmin(ctx: Ctx) {
   if (ctx.role !== "tenant_admin") throw new UserError("Only a tenant admin can do this.");

@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import { pool } from "@/lib/db";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, one, type SP } from "@/lib/auth/ui";
 import { createAddonAction, createPackAction, deleteRateCardAction, saveRateCardAction, updateAddonAction, updatePackAction } from "../actions";
@@ -18,6 +19,7 @@ function RateFields({ r }: { r?: Record<string, any> }) {
 }
 
 export default async function CatalogPage({ searchParams }: { searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const sp = await searchParams;
   const [products, packs, addons, rates] = await Promise.all([
     pool.query("select id,name from products order by sort_order"), pool.query("select * from packs order by product_id, price_paise"),

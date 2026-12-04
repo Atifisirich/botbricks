@@ -1,3 +1,4 @@
+import { requirePlatformAdminSession } from "@/lib/session";
 import { pool } from "@/lib/db";
 import { Field, Page, btn, btnDanger, cardCls, one, type SP } from "@/lib/auth/ui";
 import { addDncAction, removeDncAction } from "../actions";
@@ -5,6 +6,7 @@ import { addDncAction, removeDncAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function GlobalDncPage({ searchParams }: { searchParams: SP }) {
+  await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const sp = await searchParams;
   const rows = (await pool.query("select id,phone,reason,created_at from dnc_entries where tenant_id is null order by created_at desc limit 500")).rows;
   return (
