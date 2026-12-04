@@ -1,2 +1,2 @@
 /** @type {import('next').NextConfig} */
-export default { transpilePackages: ["@botbricks/config", "@botbricks/core", "@botbricks/channels"] };
+export default { transpilePackages: ["@botbricks/config", "@botbricks/core", "@botbricks/channels", "@botbricks/dashboards"] };
