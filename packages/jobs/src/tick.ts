@@ -5,6 +5,7 @@ import { completeCampaignIfDone, ingestVoiceEvent } from "./ingest";
 import { campaignEventData, conversationEventData, deliverDueWebhooks, enqueueWebhookEvent } from "./outbound";
 import { processResult } from "./postcall";
 import { loadAgentSnapshot } from "./snapshot";
+import { emitCampaignCompleted, emitConversationCompleted, runWorkflowsTick, safeEmit, type WorkflowTickResult } from "./workflows";
 
 export const STALE_MINUTES = 30;
 
@@ -26,6 +27,7 @@ export async function failStaleConversations(pool: Pool, now = new Date(), stale
     n++;
     const data = await conversationEventData(pool, r.tenant_id, r.id);
     if (data) await enqueueWebhookEvent(pool, r.tenant_id, "conversation.completed", r.id, data, now);
+    await safeEmit(() => emitConversationCompleted(pool, r.tenant_id, r.id, { now }));
     if (r.campaign_id) await completeCampaignIfDone(pool, r.tenant_id, r.campaign_id, now);
   }
   return n;
@@ -39,7 +41,10 @@ export async function completeFinishedCampaigns(pool: Pool, now = new Date()): P
   const rows = (await pool.query(`update campaigns c set status='completed' where c.status='running' and (
       (exists (select 1 from campaign_contacts x where x.campaign_id=c.id) and not exists (select 1 from campaign_contacts x where x.campaign_id=c.id and x.status in ('pending','retry','dialing')))
       or (c.ends_on is not null and c.ends_on < ($1::timestamptz at time zone 'Asia/Kolkata')::date)) returning c.id, c.tenant_id`, [now])).rows;
-  for (const r of rows) await enqueueWebhookEvent(pool, r.tenant_id, "campaign.completed", r.id, await campaignEventData(pool, r.tenant_id, r.id), now);
+  for (const r of rows) {
+    await enqueueWebhookEvent(pool, r.tenant_id, "campaign.completed", r.id, await campaignEventData(pool, r.tenant_id, r.id), now);
+    await safeEmit(() => emitCampaignCompleted(pool, r.tenant_id, r.id, { now }));
+  }
   return rows.length;
 }
 
@@ -63,7 +68,7 @@ export async function settleMockCalls(pool: Pool, now = new Date()): Promise<num
 }
 
 export interface TickOpts extends DispatchOpts { settleMock?: boolean; fetchImpl?: typeof fetch; staleMinutes?: number; deliverLimit?: number }
-export interface TickResult { placed: number; skippedDnc: number; failed: number; staleFailed: number; mockSettled: number; campaignsCompleted: number; webhooksDelivered: number; webhooksFailed: number }
+export interface TickResult { placed: number; skippedDnc: number; failed: number; staleFailed: number; mockSettled: number; campaignsCompleted: number; webhooksDelivered: number; webhooksFailed: number; workflows?: WorkflowTickResult | null }
 
 /**
  * One short idempotent tick for Vercel Cron (or the worker loop): close stale calls, dispatch, settle mock calls (demo), complete campaigns,
@@ -75,6 +80,9 @@ export async function runTick(pool: Pool, provider: VoiceProvider, o: TickOpts):
   const d = await dispatchTick(pool, provider, { ...o, now });
   const mockSettled = o.settleMock && provider.provider === "mock" ? await settleMockCalls(pool, now) : 0;
   const campaignsCompleted = await completeFinishedCampaigns(pool, now);
+  // AI Workflows: start scheduled / new-contact runs and execute due runs (before webhook delivery so workflow webhooks go out this tick).
+  let workflows: WorkflowTickResult | null = null;
+  try { workflows = await runWorkflowsTick(pool, { now, log: o.log }); } catch (e) { (o.log ?? (() => {}))({ level: "error", msg: "workflows tick failed", err: (e as Error).message }); }
   const w = await deliverDueWebhooks(pool, { now, fetchImpl: o.fetchImpl, limit: o.deliverLimit, log: o.log });
-  return { ...d, staleFailed, mockSettled, campaignsCompleted, webhooksDelivered: w.delivered, webhooksFailed: w.failed };
+  return { ...d, staleFailed, mockSettled, campaignsCompleted, webhooksDelivered: w.delivered, webhooksFailed: w.failed, workflows };
 }

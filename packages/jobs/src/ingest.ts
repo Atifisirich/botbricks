@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import type { ConversationResult } from "@botbricks/channels";
 import { processResult } from "./postcall";
 import { campaignEventData, conversationEventData, enqueueWebhookEvent } from "./outbound";
+import { emitCampaignCompleted, emitConversationCompleted, safeEmit } from "./workflows";
 
 export interface VoiceEventInput {
   conversationId: string;
@@ -28,6 +29,7 @@ export async function completeCampaignIfDone(pool: Pool, tenantId: string, campa
     and not exists (select 1 from campaign_contacts x where x.campaign_id=c.id and x.status in ('pending','retry','dialing')) returning c.id`, [campaignId, tenantId]);
   if (!r.rowCount) return false;
   await enqueueWebhookEvent(pool, tenantId, "campaign.completed", campaignId, await campaignEventData(pool, tenantId, campaignId), now);
+  await safeEmit(() => emitCampaignCompleted(pool, tenantId, campaignId, { now })); // AI Workflows (no-op when off)
   return true;
 }
 
@@ -55,6 +57,7 @@ export async function ingestVoiceEvent(pool: Pool, e: VoiceEventInput, now = new
 
   const data = await conversationEventData(pool, tenantId, conv.id);
   if (data) await enqueueWebhookEvent(pool, tenantId, "conversation.completed", conv.id, data, now);
+  await safeEmit(() => emitConversationCompleted(pool, tenantId, conv.id, { now })); // AI Workflows (no-op when off)
   if (conv.campaign_id) await completeCampaignIfDone(pool, tenantId, conv.campaign_id, now);
   return { status: "processed", tenantId, chargedPaise: out.chargedPaise };
 }

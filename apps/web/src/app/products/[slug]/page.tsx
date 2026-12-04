@@ -4,6 +4,7 @@ import { pool } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { productBySlug } from "@/lib/products";
 import { getInterest } from "@/lib/interest";
+import { workflowsFeatureOn } from "@botbricks/jobs";
 import { Banner } from "../../agents/ui";
 import { notifyMeAction, withdrawInterestAction } from "./actions";
 
@@ -20,6 +21,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const p = productBySlug(slug);
   if (!p) notFound();
   if (p.launched) redirect(p.href);
+  if (p.slug === "workflows" && await workflowsFeatureOn(pool)) redirect("/workflows");
   const s = await getSession();
   const interest = await getInterest(pool, { tenantId: s.tenantId, userId: s.userId, role: s.role }, p.slug);
 

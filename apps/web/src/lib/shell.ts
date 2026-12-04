@@ -1,8 +1,9 @@
 import { pool } from "@/lib/db";
 import { getSession, type Role } from "@/lib/session";
+import { workflowsFeatureOn } from "@botbricks/jobs";
 
 /** What the global shell (sidebar + top bar) needs. null => no usable session (login pages, misconfigured env): render without the shell. */
-export interface ShellContext { tenantName: string; role: Role; isPlatformAdmin: boolean; walletPaise: number | null }
+export interface ShellContext { tenantName: string; role: Role; isPlatformAdmin: boolean; walletPaise: number | null; /** AI Workflows switched on (products.launched or WORKFLOWS_ENABLED=on). */ workflowsOn?: boolean }
 
 /**
  * The shell must never take a page down: any failure (no session yet, DB down) just hides the navigation.
@@ -13,7 +14,8 @@ export async function getShellContext(): Promise<ShellContext | null> {
     const s = await getSession();
     const r = await pool.query("select t.name, w.balance_paise from tenants t left join wallets w on w.tenant_id=t.id where t.id=$1", [s.tenantId]);
     const row = r.rows[0];
-    return { tenantName: row?.name ?? "Your business", role: s.role, isPlatformAdmin: s.isPlatformAdmin, walletPaise: row?.balance_paise == null ? null : Number(row.balance_paise) };
+    const workflowsOn = await workflowsFeatureOn(pool).catch(() => false);
+    return { tenantName: row?.name ?? "Your business", role: s.role, isPlatformAdmin: s.isPlatformAdmin, walletPaise: row?.balance_paise == null ? null : Number(row.balance_paise), workflowsOn };
   } catch { return null; }
 }
 
@@ -27,6 +29,8 @@ export const MAIN_NAV: NavItem[] = [
   { href: "/dashboards", label: "Dashboards", icon: "dashboard" },
   { href: "/billing", label: "Billing", icon: "billing" },
 ];
+/** Shown after Campaigns only while AI Workflows is switched on. */
+export const WORKFLOWS_NAV: NavItem = { href: "/workflows", label: "Workflows", icon: "flow" };
 export const SETTINGS_NAV: NavItem[] = [
   { href: "/settings/integrations", label: "Integrations", icon: "plug" },
   { href: "/data-privacy", label: "Data and privacy", icon: "shield" },

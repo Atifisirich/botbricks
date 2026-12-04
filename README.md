@@ -99,6 +99,23 @@ Full checklist: [DEPLOYMENT.md](DEPLOYMENT.md). Summary:
 
 **Gotcha: "undeclared variable".** Sarvam rejects the whole call if we send any agent variable the app has not declared. Contact fields (`student_name`, `fee_due`, …) are therefore merged into `opening_line` and `instructions` and never sent as their own variables. If you add a variable to `agentVariables()`, declare it on the Sarvam app first (and bump `SARVAM_APP_VERSION`).
 
+## AI Workflows
+`packages/workflows` (pure: zod definition, trigger matching, conditions, IST waits, dry run, templates, `WhatsAppSender`) + the runner in `packages/jobs/src/workflows.ts` + UI at `/workflows`. Switched on by `products.launched` for `workflows` **or** `WORKFLOWS_ENABLED=on`, and each tenant needs an unexpired `workflows` entitlement. The cron tick (`runTick`) starts scheduled / new-contact runs and executes due runs; migration `0032_workflows.sql`.
+
+### Emitting events (other channels)
+```ts
+import { emitWorkflowEvent, emitConversationCompleted, safeEmit } from "@botbricks/jobs";
+// A conversation (any channel) that lives in `conversations` is final: matching uses the row, its extracted_results and contact.
+await safeEmit(() => emitConversationCompleted(pool, tenantId, conversationId));
+// Anything else, e.g. a Google review:
+await safeEmit(() => emitWorkflowEvent(pool, { tenantId, type: "gbp.review.received", subjectId: reviewId,
+  context: { eventType: "gbp.review.received", review: { rating: 2, text: "..." } } }));
+```
+* Call it after your own transaction has committed. It is idempotent: one run per workflow and `type:subjectId`, so retries and duplicate webhooks are harmless.
+* `safeEmit` logs and swallows errors so a workflow problem never breaks the caller. It is a cheap no-op while workflows are off or the tenant is not entitled.
+* Event types: `conversation.completed` (set `channel` to `voice` / `whatsapp`), `campaign.completed`, `contact.added` (polled by the tick, no emit needed), `gbp.review.received`. Context fields conditions can read are listed in `FIELD_RE` (`packages/workflows/src/definition.ts`).
+* WhatsApp sending: when `@botbricks/channels` exports `sendWhatsAppTemplate({ tenantId, to, templateName, language, variables })`, the runner uses it automatically (`variables` is a `Record<string,string>` keyed by position or name); until then the step is recorded, not sent, and not billed. `WORKFLOWS_WHATSAPP=mock` forces record-only.
+
 ## Security notes
 * Tenant isolation: RLS on every tenant table (tested in `packages/db`), plus `tenant_id` in every server query. The web server uses a privileged connection, so scoping in code matters as much as RLS.
 * Tenants cannot write money tables, even admins; credits arrive only from verified Razorpay webhooks.
