@@ -6,9 +6,11 @@ type Q = Pool | PoolClient;
 export async function loadAgentSnapshot(db: Q, agentId: string, version: number): Promise<AgentSnapshot> {
   const a = (await db.query("select a.id, a.name, v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=$2 where a.id=$1", [agentId, version])).rows[0];
   if (!a) throw new Error(`agent ${agentId} v${version} not found`);
-  const fields = (await db.query("select key,label,type,options,required from collect_fields where agent_id=$1 order by sort_order", [agentId])).rows as FieldSpec[];
-  const kb = (await db.query("select content from knowledge_docs where agent_id=$1 or (agent_id is null and tenant_id=(select tenant_id from agents where id=$1))", [agentId])).rows.map(r => r.content as string);
   const c = a.config as Record<string, any>;
+  // Fields are pinned inside the version's config so a running campaign keeps the fields it started with; older versions fall back to the live table.
+  const fields = (Array.isArray(c.fields) && c.fields.length ? c.fields
+    : (await db.query("select key,label,type,options,required from collect_fields where agent_id=$1 order by sort_order", [agentId])).rows) as FieldSpec[];
+  const kb = (await db.query("select content from knowledge_docs where agent_id=$1 or (agent_id is null and tenant_id=(select tenant_id from agents where id=$1))", [agentId])).rows.map(r => r.content as string);
   return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", languages: c.languages ?? ["en"], voiceId: c.voiceId,
     fields, outcomes: c.outcomes ?? [], maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

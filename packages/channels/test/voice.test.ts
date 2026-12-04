@@ -23,3 +23,6 @@ describe("mock provider", () => {
     expect(na).toBeGreaterThan(3); expect(na).toBeLessThan(40);
   });
 });
+describe("disclosure wording", () => {
+  it("accepts 'automated AI assistant'", () => { expect(hasDisclosure("Hello, this is an automated AI assistant calling.")).toBe(true); });
+});
