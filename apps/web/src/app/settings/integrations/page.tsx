@@ -1,0 +1,64 @@
+import { Shell, Empty, StatusBadge, btn, btnDanger, btnGhost, card, input, label, istDateTime } from "@/lib/campaigns/ui";
+import { requireCtx } from "@/lib/campaigns/action";
+import { WEBHOOK_EVENTS, listApiKeys, listWebhooks } from "@/lib/integrations";
+import ActionForm from "./ActionForm";
+import { createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, rotateWebhookAction, toggleWebhookAction } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function IntegrationsPage() {
+  const { ctx, db } = await requireCtx();
+  if (ctx.role !== "tenant_admin") {
+    return <Shell title="Integrations"><Empty title="Only a tenant admin can manage integrations">API keys and webhooks give access to your data, so they are limited to admins. Ask your admin if you need one.</Empty></Shell>;
+  }
+  const [keys, hooks] = await Promise.all([listApiKeys(db, ctx.tenantId), listWebhooks(db, ctx.tenantId)]);
+  return (
+    <Shell title="Integrations" subtitle="Send call results to your CRM or ERP (for example AutoEd) with webhooks, or pull them with the REST API.">
+      <section aria-labelledby="wh" className="mb-10">
+        <h2 id="wh" className="mb-1 text-lg font-medium">Outgoing webhooks</h2>
+        <p className="mb-3 text-sm text-slate-600">We send a signed JSON message to your address when something finishes. Each message carries an HMAC-SHA256 signature made with the signing secret.</p>
+        {hooks.length === 0 ? <Empty title="No webhooks yet" /> : (
+          <ul className="space-y-2">{hooks.map(h => (
+            <li key={h.id} className={card}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0"><div className="break-all font-medium">{h.url}</div><div className="text-xs text-slate-500">{h.events.join(", ")} · secret ends {h.secret_hint}</div></div>
+                <StatusBadge status={h.enabled ? "running" : "paused"} />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <ActionForm action={toggleWebhookAction}><input type="hidden" name="id" value={h.id} /><input type="hidden" name="enabled" value={String(!h.enabled)} /><button className={btnGhost}>{h.enabled ? "Pause" : "Enable"}</button></ActionForm>
+                <ActionForm action={rotateWebhookAction} confirm="Create a new signing secret? The current one stops working immediately."><input type="hidden" name="id" value={h.id} /><button className={btnGhost}>New signing secret</button></ActionForm>
+                <ActionForm action={deleteWebhookAction} confirm="Delete this webhook?"><input type="hidden" name="id" value={h.id} /><button className={btnDanger}>Delete</button></ActionForm>
+              </div>
+            </li>))}</ul>)}
+        <ActionForm action={createWebhookAction} className={`${card} mt-4`}>
+          <h3 className="mb-2 font-medium">Add a webhook</h3>
+          <label className={label} htmlFor="url">Address (must start with https://)</label>
+          <input id="url" name="url" type="url" required className={input} placeholder="https://example.com/hooks/botbricks" />
+          <fieldset className="mt-3"><legend className={label}>Send me</legend>
+            {WEBHOOK_EVENTS.map((e, i) => <label key={e.value} className="mr-4 inline-flex items-center gap-2 text-sm"><input type="checkbox" name="events" value={e.value} defaultChecked={i === 0} />{e.label}</label>)}</fieldset>
+          <button className={`${btn} mt-3`}>Add webhook</button>
+          <p className="mt-2 text-xs text-slate-500">The signing secret is created for you and shown once after you add the webhook.</p>
+        </ActionForm>
+      </section>
+
+      <section aria-labelledby="keys">
+        <h2 id="keys" className="mb-1 text-lg font-medium">REST API keys</h2>
+        <p className="mb-3 text-sm text-slate-600">Send a key as <code>Authorization: Bearer &lt;key&gt;</code>. Keys can read this business&apos;s data only. We store a one-way fingerprint, so a lost key cannot be recovered; create a new one instead.</p>
+        {keys.length === 0 ? <Empty title="No API keys yet" /> : (
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white"><table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">Name</th><th className="p-3">Key</th><th className="p-3">Created</th><th className="p-3">Status</th><th className="p-3" /></tr></thead>
+            <tbody>{keys.map(k => (
+              <tr key={k.id} className="border-t border-slate-100">
+                <td className="p-3">{k.name}</td><td className="p-3 font-mono text-xs">{k.prefix}…</td><td className="p-3 text-slate-600">{istDateTime(k.created_at)}</td>
+                <td className="p-3">{k.revoked_at ? <StatusBadge status="stopped" /> : <StatusBadge status="running" />}</td>
+                <td className="p-3 text-right">{!k.revoked_at && <ActionForm action={revokeApiKeyAction} confirm="Revoke this key? Anything using it will stop working immediately."><input type="hidden" name="id" value={k.id} /><button className="text-red-700 hover:underline">Revoke</button></ActionForm>}</td>
+              </tr>))}</tbody></table></div>)}
+        <ActionForm action={createApiKeyAction} className={`${card} mt-4`}>
+          <h3 className="mb-2 font-medium">Create an API key</h3>
+          <label className={label} htmlFor="kn">Name</label><input id="kn" name="name" required maxLength={80} className={input} placeholder="e.g. AutoEd sync" />
+          <button className={`${btn} mt-3`}>Create key</button>
+        </ActionForm>
+      </section>
+    </Shell>
+  );
+}
