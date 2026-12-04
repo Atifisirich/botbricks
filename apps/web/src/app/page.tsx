@@ -3,7 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { BRAND } from "@botbricks/config";
 import { pool } from "@/lib/db";
 import { getOptionalUser, getSession, type Session } from "@/lib/session";
-import Landing, { type PublicPack } from "@/components/marketing/Landing";
+import Landing, { type PublicPack, type PublicProduct } from "@/components/marketing/Landing";
 import { loadHome, checklist, type HomeData } from "@/lib/home";
 import { PRODUCT_TILES, ONBOARDING_STEPS } from "@/lib/products";
 import { dateTimeIst, formatInr } from "@/lib/billing/format";
@@ -19,13 +19,24 @@ async function publicPacks(): Promise<PublicPack[]> {
   } catch (e) { console.error("public packs failed", e); return []; }
 }
 
+/** Which agent products are live, so the marketing page never calls an unlaunched one available. */
+async function publicProducts(): Promise<PublicProduct[]> {
+  try {
+    const r = await pool.query(`select slug, launched from products`);
+    return r.rows.map(x => ({ slug: x.slug, launched: Boolean(x.launched) }));
+  } catch (e) { console.error("public products failed", e); return []; }
+}
+
 const STATUS_BADGE: Record<string, string> = { running: "badge-green", paused: "badge-amber", scheduled: "badge-slate" };
 const CALL_BADGE: Record<string, string> = { completed: "badge-green", no_answer: "badge-slate", busy: "badge-amber", voicemail: "badge-slate", failed: "badge-red" };
 const label = (s: string) => s.replace(/_/g, " ");
 
 export default async function Home() {
   // Visitors see the marketing site; signed-in people go straight to their workspace.
-  if (!(await getOptionalUser().catch(() => null))) return <Landing packs={await publicPacks()} />;
+  if (!(await getOptionalUser().catch(() => null))) {
+    const [packs, products] = await Promise.all([publicPacks(), publicProducts()]);
+    return <Landing packs={packs} products={products} />;
+  }
   let session: Session, data: HomeData;
   try {
     session = await getSession();

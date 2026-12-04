@@ -55,39 +55,26 @@
 @media (min-width: 1280px) { .mk { --gut: 80px; } }
 .mk .wrap { width: min(100% - 2 * var(--gut), 1280px); margin-inline: auto; }
 .mk .screen { position: relative; min-height: 100lvh; padding-top: 96px; padding-bottom: 48px; }
-@media (max-width: 639px) { .mk .screen-m2 { min-height: 200lvh; } }
 @media (min-width: 640px) { .mk .screen { min-height: 100svh; padding-top: 120px; padding-bottom: 72px; } }
-.mk .screen-2 { min-height: 200svh; }
 @media (min-width: 640px) and (max-width: 1023px) and (max-height: 1100px) { .mk .screen-tab2 { min-height: 200svh; } }
 @media (min-width: 1024px) and (max-width: 1279px) and (max-height: 900px) { .mk .screen-lg2 { min-height: 200svh; } }
-/* A tall tablet (820x1180) holds each of these on one screen: a narrower diagram, shorter panels, no figure row; the languages spread out. */
-@media (min-width: 640px) and (max-width: 1023px) and (min-height: 1101px) {
-  .mk .tt-diagram { max-width: 560px; }
-  .mk .tt-hide { display: none !important; }
-  .mk .tt-panel { height: 12rem; }
-  .mk .tt-langs { margin-top: 8rem; }
-  .mk .tt-greet { font-size: 2.1rem; }
-}
+/* A tall tablet (820x1180) holds pricing on one screen: the figure row steps aside. */
+@media (min-width: 640px) and (max-width: 1023px) and (min-height: 1101px) { .mk .tt-hide { display: none !important; } }
 .mk h1, .mk h2, .mk h3 { font-weight: 500; }
 .mk .h2 { font-family: var(--font-display); font-size: clamp(30px, 18px + 2.4vw, 48px); line-height: 1.04; letter-spacing: -0.035em; max-width: 22ch; }
 .mk .lead { font-size: 1.125rem; line-height: 1.6; max-width: 56ch; color: rgb(var(--slate-600)); }
 
 /* Buttons: they step up on hover and press on click; the arrow slides. One filled style: the main action. */
 .mk-btn { display: inline-flex; align-items: center; justify-content: center; gap: .75rem; border-radius: 999px; font-weight: 500; white-space: nowrap;
-  transition: transform .18s cubic-bezier(.22,1,.36,1), background-color .18s, box-shadow .18s, border-color .18s; }
-.mk-btn:hover { transform: translateY(-2px); }
-.mk-btn:active { transform: translateY(0) scale(.98); transition-duration: .06s; }
-.mk-btn .arr { display: grid; place-items: center; border-radius: 999px; transition: transform .25s cubic-bezier(.22,1,.36,1); }
-.mk-btn:hover .arr { transform: translateX(3px); }
+  transition: transform .18s cubic-bezier(.23,1,.32,1), background-color .18s, box-shadow .18s, border-color .18s; }
+.mk-btn:active { transform: scale(.97); transition-duration: .08s; }
+.mk-btn .arr { display: grid; place-items: center; border-radius: 999px; transition: transform .25s cubic-bezier(.23,1,.32,1); }
 .mk-btn-main { background: rgb(var(--slate-900)); color: rgb(var(--slate-50)); box-shadow: 0 10px 30px -12px rgb(15 23 42 / .45); }
-.mk-btn-main:hover { box-shadow: 0 16px 36px -14px rgb(249 115 97 / .55); }
 .mk-btn-main .arr { background: #F97361; color: #0F172A; }
 .mk-btn-line { border: 1px solid rgb(var(--slate-300)); color: rgb(var(--slate-900)); background: rgb(var(--white)); }
-.mk-btn-line:hover { border-color: rgb(var(--slate-900)); }
 
 /* Links: the underline draws in from the left. */
-.mk-link { background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size .3s cubic-bezier(.22,1,.36,1), color .2s; padding-bottom: 2px; }
-.mk-link:hover { background-size: 100% 1px; }
+.mk-link { background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size .3s cubic-bezier(.23,1,.32,1), color .2s; padding-bottom: 2px; }
 
 /* The brick ground: offset courses, faint, the logo's own pattern. */
 .bricks { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cg fill='none' stroke='%230F172A' stroke-opacity='.07'%3E%3Crect x='1.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='29.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='-12.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='15.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='43.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
@@ -99,19 +86,165 @@
 .closing-ground { background-image: radial-gradient(ellipse 45% 40% at 50% 105%, rgb(249 115 97 / .32), transparent), linear-gradient(to bottom, #0F172A, transparent 45%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-opacity='.06'%3E%3Crect x='1.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='29.5' y='1.5' width='25' height='11' rx='2.5'/%3E%3Crect x='-12.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='15.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3Crect x='43.5' y='15.5' width='25' height='11' rx='2.5'/%3E%3C/g%3E%3C/svg%3E"); }
 
 /* The hero enters once on load, in order. */
-.mk [data-enter] > * { animation: mk-enter .8s cubic-bezier(.22,1,.36,1) both; animation-delay: calc(var(--i, 0) * 110ms + 60ms); }
+.mk [data-enter] > * { animation: mk-enter .8s cubic-bezier(.23,1,.32,1) both; animation-delay: calc(var(--i, 0) * 110ms + 60ms); }
 @keyframes mk-enter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 
-/* Hero collage: on a phone the pieces stack; from 640px they sit at their places in the frame. Sets crossfade. */
-.cl-set { transition: opacity .7s cubic-bezier(.22,1,.36,1); }
-.cl-piece { position: relative; }
-@media (min-width: 640px) { .cl-piece { position: absolute; left: var(--l); top: var(--t); width: var(--w); height: var(--h); } }
+/* Hover only where there is a mouse: buttons step up, the arrow slides, links draw their underline. */
+@media (hover: hover) and (pointer: fine) {
+  .mk-btn:hover { transform: translateY(-2px); }
+  .mk-btn:hover .arr { transform: translateX(3px); }
+  .mk-btn-main:hover { box-shadow: 0 16px 36px -14px rgb(249 115 97 / .55); }
+  .mk-btn-line:hover { border-color: rgb(var(--slate-900)); }
+  .mk-link:hover { background-size: 100% 1px; }
+  .mk .brick-soon:hover { border-color: rgb(var(--slate-500)); }
+  .mk .vd-pill:hover { color: rgb(var(--slate-900)); }
+}
 
-/* Pulses running along the diagram's lines. */
-.pulse { offset-rotate: 0deg; animation: pulse-run var(--dur, 3s) cubic-bezier(.45,0,.55,1) infinite; animation-delay: var(--delay, 0s); }
-@keyframes pulse-run { 0% { offset-distance: 0%; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+/* The kit's moments read these; here they come from the app palette. */
+.mk { --s-2: 8px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --line: rgb(var(--slate-200)); --ink: rgb(var(--slate-900));
+  --muted: rgb(var(--slate-500)); --accent: rgb(var(--slate-900)); --t-lead: 1.25rem; --gutter: 24px; --r-md: 20px; --ground-bg: rgb(var(--slate-100));
+  --ease-out: cubic-bezier(.23, 1, .32, 1); --ease-move: cubic-bezier(.77, 0, .175, 1); }
+
+/* ---------- 1. Hero: a spoken sentence becomes data (VoiceToData.tsx runs the timeline) ---------- */
+.vd-stage { transition: opacity 250ms ease, filter 250ms ease; }
+.vd-stage.is-out { opacity: 0; filter: blur(2px); }
+.vd-word { display: inline-block; margin-inline-end: .26em; opacity: 0; transform: translateY(8px); transition: opacity 420ms var(--ease-out), transform 420ms var(--ease-out), color 200ms ease; }
+.vd-word.is-in { opacity: 1; transform: none; }
+.vd-word.is-data { color: rgb(var(--coral-700)); }
+.vd-wait { position: absolute; inset: .25em 0 auto; display: grid; gap: .3em; }
+.vd-wait span { height: .7em; border-radius: 6px; background: rgb(var(--slate-100)); animation: vd-wait 1.2s ease-in-out infinite alternate; }
+.vd-wait span:last-child { width: 62%; animation-delay: 150ms; }
+@keyframes vd-wait { from { opacity: .55; } to { opacity: 1; } }
+.vd-meaning { opacity: 0; transition: opacity 400ms ease; }
+.vd-meaning.is-in { opacity: 1; }
+.vd-clone { position: absolute; z-index: 2; transform-origin: 0 0; white-space: nowrap; pointer-events: none; font-family: var(--font-display); font-size: 26px; line-height: 1.3; color: rgb(var(--coral-700)); }
+@media (min-width: 640px) { .vd-clone { font-size: 34px; } }
+.vd-ring { position: absolute; inset: 0; border-radius: 999px; box-shadow: 0 0 0 2px rgb(var(--slate-900)); animation: vd-ring 1.2s ease-out infinite; }
+@keyframes vd-ring { from { transform: scale(.9); opacity: .5; } to { transform: scale(1.6); opacity: 0; } }
+.vd-bar { width: 3px; border-radius: 2px; background: rgb(var(--slate-700)); transform: scaleY(.3); transition: transform 300ms var(--ease-out); }
+.is-live > .vd-bar { animation: vd-wave .9s ease-in-out infinite alternate; }
+@keyframes vd-wave { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
+.vd-slot { position: absolute; right: 0; top: 50%; width: 5em; height: .9em; margin-top: -.45em; border-radius: 4px; background: rgb(var(--slate-100)); transition: opacity 200ms ease; }
+.vd-slot.is-filled { opacity: 0; }
+.vd-value { display: inline-block; opacity: 0; transform: translateY(4px) scale(.98); transition: opacity 250ms ease, transform 250ms var(--ease-out); }
+.vd-value.is-in { opacity: 1; transform: none; }
+.vd-pill { transition: transform 160ms var(--ease-out), background-color 200ms ease, color 200ms ease; }
+.vd-pill:active { transform: scale(.97); }
+
+/* ---------- 2. The campaign, pinned: rest padding, and the drawn windows inside each step's visual ---------- */
+main > [data-moment="pinned-chapters"][data-moment].pc-section:not(.is-live) { padding-top: 96px; padding-bottom: 48px; }
+@media (min-width: 1024px) { main > [data-moment="pinned-chapters"][data-moment].pc-section:not(.is-live) { min-height: 200svh; } }
+/* On a phone: the channels run to two full screens (no next heading in the second); the steps at rest fit a screen and a half with 16:9 visuals. */
+@media (max-width: 639px) {
+  .mk .phone-2 { min-height: 200svh; }
+  .mk .pc-section:not(.is-live) .mo-pc__steps { gap: var(--s-4); }
+  .mk .pc-section:not(.is-live) .mo-pc__text { gap: var(--s-5); }
+  .mk .pc-section:not(.is-live) .mo-pc__visual--lit { aspect-ratio: 16 / 9; padding: 12px; }
+  .mk .pc-section:not(.is-live) .win { font-size: 9px; }
+}
+@media (min-width: 640px) { main > [data-moment="pinned-chapters"][data-moment].pc-section:not(.is-live) { padding-top: 120px; padding-bottom: 72px; } }
+.mk .mo-pc__visual--lit { container-type: inline-size; }
+/* A tablet holds the steps at rest on one screen: shorter visuals with a tighter margin, closer rows. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .mk .pc-section:not(.is-live) .mo-pc__steps { gap: var(--s-5); }
+  .mk .pc-section:not(.is-live) .mo-pc__visual--lit { aspect-ratio: 16 / 10; padding: 12px; }
+  .mk .pc-section:not(.is-live) .win { font-size: clamp(9px, 2.7cqw, 15px); }
+}
+.mk .mo-pc__text .h2 { max-width: none; }
+.win { width: 100%; max-height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: .9em; background: rgb(var(--white)); color: rgb(var(--slate-900));
+  box-shadow: 0 0 0 1px rgb(var(--slate-200)), 0 24px 48px -32px rgb(15 23 42 / .35); font-size: clamp(10px, 2.7cqw, 15px); line-height: 1.35; text-align: left; }
+.win-bar { display: flex; align-items: center; gap: .55em; padding: .75em 1em; border-bottom: 1px solid rgb(var(--slate-200)); font-weight: 500; }
+.win-body { flex: 1; min-height: 0; overflow: hidden; padding: 1em; }
+
+/* Pick an agent (6 s): the EMI tile is pressed and outlined, then its questions arrive one after another. */
+.sa-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
+.sa-tile { position: relative; display: grid; gap: .15em; padding: .75em .85em; border-radius: .7em; box-shadow: inset 0 0 0 1px rgb(var(--slate-200)); }
+.sa-tile b { font-weight: 500; }
+.sa-tile span { font-size: .86em; color: rgb(var(--slate-500)); }
+.sa-pick { animation: sa-press 6s var(--ease-out) infinite; }
+.sa-pick::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px rgb(var(--slate-900)); animation: sa-ring 6s var(--ease-out) infinite; }
+@keyframes sa-press { 0%, 12% { transform: none; } 15% { transform: scale(.97); } 20%, 100% { transform: none; } }
+@keyframes sa-ring { 0%, 13% { opacity: 0; transform: scale(1.04); } 20%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.sa-qs { display: flex; flex-wrap: wrap; gap: .45em; margin-top: 1.1em; }
+.sa-qs span { padding: .35em .75em; border-radius: 999px; background: rgb(var(--slate-100)); animation: sa-q 6s var(--ease-out) infinite both; }
+.sa-qs span:nth-child(2) { animation-delay: 120ms; } .sa-qs span:nth-child(3) { animation-delay: 210ms; } .sa-qs span:nth-child(4) { animation-delay: 270ms; }
+@keyframes sa-q { 0%, 28% { opacity: 0; transform: translateY(.5em); } 36%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* Upload the sheet (6.5 s): the file drops in, the rows arrive, the do-not-call row is struck out. */
+.ss-drop { display: flex; align-items: center; gap: .6em; padding: .65em .9em; border: 1.5px dashed rgb(var(--slate-300)); border-radius: .7em; font-weight: 500; }
+.ss-file { width: 1.9em; height: 1.9em; animation: ss-drop 6.5s var(--ease-out) infinite; }
+@keyframes ss-drop { 0% { opacity: 0; transform: translateY(-1.2em) rotate(-8deg); } 12%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.ss-rows { margin-top: .7em; }
+.ss-rows li { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: .8em; padding: .45em .2em; border-bottom: 1px solid rgb(var(--slate-100)); animation: ss-row 6.5s var(--ease-out) infinite both; }
+.ss-rows li:nth-child(2) { animation-delay: 80ms; } .ss-rows li:nth-child(3) { animation-delay: 150ms; } .ss-rows li:nth-child(4) { animation-delay: 210ms; } .ss-rows li:nth-child(5) { animation-delay: 260ms; }
+@keyframes ss-row { 0%, 16% { opacity: 0; transform: translateY(.4em); } 24%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.ss-ph { font-variant-numeric: tabular-nums; color: rgb(var(--slate-500)); }
+.ss-dnc { grid-template-columns: 1fr auto auto !important; color: rgb(var(--slate-500)); }
+.ss-dnc::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgb(var(--slate-500)); transform-origin: left; animation: ss-strike 6.5s var(--ease-move) infinite; }
+@keyframes ss-strike { 0%, 40% { transform: scaleX(0); } 50%, 100% { transform: scaleX(1); } }
+.ss-dnc em { font-style: normal; font-size: .82em; padding: .15em .55em; border-radius: 999px; background: rgb(var(--slate-100)); color: rgb(var(--slate-700)); animation: ss-flag 6.5s var(--ease-out) infinite; }
+@keyframes ss-flag { 0%, 46% { opacity: 0; transform: scale(.9); } 52%, 100% { opacity: 1; transform: none; } }
+
+/* The agent calls (7 s): each row rings, is answered, and its answers fill in coral. */
+.sc-head, .sc-rows li { display: grid; grid-template-columns: 1.3fr 1fr .9fr .8fr; column-gap: .6em; align-items: center; }
+.sc-head { padding-bottom: .5em; border-bottom: 1px solid rgb(var(--slate-200)); font-size: .86em; color: rgb(var(--slate-500)); }
+.sc-rows li { padding: .6em 0; border-bottom: 1px solid rgb(var(--slate-100)); }
+.sc-st { display: grid; }
+.sc-st i { grid-area: 1 / 1; font-style: normal; }
+.sc-ring { color: rgb(var(--slate-500)); opacity: 0; animation: sc-ring 7s step-end infinite both; }
+.sc-done { color: rgb(var(--green-700)); animation: sc-done 7s step-end infinite both; }
+.sc-ans { color: rgb(var(--coral-700)); font-weight: 500; animation: sc-ans 7s var(--ease-out) infinite both; }
+.sc-rows li:nth-child(2) > * { animation-delay: 500ms; } .sc-rows li:nth-child(3) > * { animation-delay: 850ms; } .sc-rows li:nth-child(4) > * { animation-delay: 1100ms; }
+.sc-rows li:nth-child(2) .sc-st i { animation-delay: 500ms; } .sc-rows li:nth-child(3) .sc-st i { animation-delay: 850ms; } .sc-rows li:nth-child(4) .sc-st i { animation-delay: 1100ms; }
+@keyframes sc-ring { 0%, 21% { opacity: 1; } 22%, 93% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes sc-done { 0%, 21% { opacity: 0; } 22%, 93% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes sc-ans { 0%, 25% { opacity: 0; transform: translateY(.3em); } 31%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* ---------- 3. The answers (9 s): the table folds into its chart, a chart is asked for, the branch bars grow ---------- */
+.ans-stage { display: grid; }
+.ans-stage > * { grid-area: 1 / 1; }
+.ans-table { opacity: 0; animation: ans-table 9s var(--ease-out) infinite; }
+.ans-table li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-bottom: 1px solid rgb(var(--slate-100)); font-size: .95rem; }
+.ans-table li span:last-child { font-weight: 500; }
+@keyframes ans-table { 0%, 28% { opacity: 1; transform: none; } 34%, 94% { opacity: 0; transform: scale(.98); } 100% { opacity: 1; transform: none; } }
+.ans-chart { animation: ans-chart 9s var(--ease-out) infinite; }
+@keyframes ans-chart { 0%, 30% { opacity: 0; } 36%, 94% { opacity: 1; } 100% { opacity: 0; } }
+.ans-bars { display: flex; gap: .6rem; height: 8rem; margin: 1rem 0 1.6rem; }
+@media (min-width: 1024px) { .ans-bars { height: 9.5rem; } .ans-table li { padding: .6rem 0; } }
+.ans-col { position: relative; flex: 1; }
+.ans-bar { position: absolute; inset: auto 0 0; border-radius: 6px 6px 2px 2px; background: rgb(var(--slate-300)); transform-origin: bottom; animation: ans-bar 9s var(--ease-out) infinite both; }
+.ans-col:nth-child(5) .ans-bar { background: rgb(var(--coral-500)); }
+.ans-col:nth-child(2) .ans-bar { animation-delay: 60ms; } .ans-col:nth-child(3) .ans-bar { animation-delay: 110ms; } .ans-col:nth-child(4) .ans-bar { animation-delay: 150ms; }
+.ans-col:nth-child(5) .ans-bar { animation-delay: 180ms; } .ans-col:nth-child(6) .ans-bar { animation-delay: 200ms; }
+@keyframes ans-bar { 0%, 32% { transform: scaleY(0); } 44%, 100% { transform: none; } }
+.ans-day { position: absolute; top: calc(100% + .35rem); left: 0; right: 0; text-align: center; font-size: .8rem; color: rgb(var(--slate-500)); }
+.ans-ask { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem; border-radius: 14px; box-shadow: inset 0 0 0 1px rgb(var(--slate-200)); font-size: .95rem; }
+.ans-type { white-space: nowrap; overflow: hidden; animation: ans-type 9s infinite; }
+@keyframes ans-type { 0%, 50% { clip-path: inset(0 100% 0 0); animation-timing-function: steps(29, end); } 66%, 96% { clip-path: inset(0 0 0 0); } 100% { clip-path: inset(0 100% 0 0); } }
+.ans-branch li { display: flex; align-items: center; gap: .75rem; padding: .3rem 0; }
+.ans-track { flex: 1; height: .6rem; overflow: hidden; border-radius: 999px; background: rgb(var(--slate-100)); }
+.ans-fill { display: block; height: 100%; border-radius: inherit; background: rgb(var(--slate-700)); transform-origin: left; animation: ans-fill 9s var(--ease-out) infinite both; }
+.ans-branch li:nth-child(2) .ans-fill { animation-delay: 90ms; } .ans-branch li:nth-child(3) .ans-fill { animation-delay: 150ms; }
+@keyframes ans-fill { 0%, 68% { transform: scaleX(0); } 80%, 96% { transform: none; } 100% { transform: scaleX(0); } }
+
+/* ---------- 4. The channels: bricks; the agent settles into each in turn (8 s, 2 s a brick) ---------- */
+.brick { position: relative; display: flex; flex-direction: column; min-height: 9rem; padding: 1.25rem 1.5rem; border-radius: 22px; }
+.brick-main { min-height: 15rem; }
+.dark .brick-live { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); }
+.brick-soon { border: 1.5px dashed rgb(var(--slate-300)); background: rgb(var(--white)); transition: border-color 200ms ease; }
+.brick-agent { display: none; }
+@media (min-width: 1024px) {
+  .brick-agent { position: absolute; top: 1.5rem; left: 50%; display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .75rem .35rem .45rem; border-radius: 999px;
+    background: rgb(var(--white)); color: rgb(var(--slate-900)); box-shadow: 0 0 0 1px rgb(var(--slate-200)), 0 10px 24px -16px rgb(15 23 42 / .5); font-size: .85rem; font-weight: 500; white-space: nowrap;
+    opacity: 0; transform: translateX(-50%); animation: brick-agent 8s var(--ease-out) infinite both; animation-delay: calc(var(--n, 0) * 2s); }
+  .brick-live .brick-agent { opacity: 1; }
+}
+@keyframes brick-agent { 0% { opacity: 0; transform: translate(-50%, -.5rem); } 5%, 21% { opacity: 1; transform: translateX(-50%); } 25%, 100% { opacity: 0; transform: translateX(-50%); } }
+
+/* ---------- 6. Questions: the plus turns into a cross ---------- */
+.faq-plus { display: inline-block; transition: transform 300ms var(--ease-out); }
+details[open] .faq-plus { transform: rotate(45deg); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
-  .pulse { display: none; }
 }
