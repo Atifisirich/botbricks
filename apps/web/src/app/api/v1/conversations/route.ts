@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db";
 import { ApiError, dateParam, list, paging, uuidParam, withApi } from "@/lib/api/v1";
+import { branchCond } from "@/lib/auth/branch";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -8,7 +9,8 @@ const STATUSES = ["queued", "in_progress", "completed", "failed", "no_answer", "
 
 export const GET = (req: Request) => withApi(req, async (auth, r) => {
   const url = new URL(r.url), p = paging(url);
-  const where = ["v.tenant_id=$1"]; const params: unknown[] = [auth.tenantId];
+  const params: unknown[] = [auth.tenantId];
+  const where = ["v.tenant_id=$1", branchCond(auth.branchIds, "coalesce(v.branch_id, (select a2.branch_id from agents a2 where a2.id=v.agent_id))", params)];
   const add = (sql: string, v: unknown) => { params.push(v); where.push(sql.replace("?", `$${params.length}`)); };
   const agent = uuidParam(url, "agent_id"); if (agent) add("v.agent_id=?", agent);
   const camp = uuidParam(url, "campaign_id"); if (camp) add("v.campaign_id=?", camp);

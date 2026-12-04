@@ -50,7 +50,7 @@ export async function ingestVoiceEvent(pool: Pool, e: VoiceEventInput, now = new
   if (!e.result) return { status: "unknown" };
 
   const out = await processResult(pool, conv.id, e.result, now);
-  if (e.doNotContact && conv.contact_id) await addToDnc(pool, tenantId, conv.contact_id, conv.campaign_contact_id, "opted out on call");
+  if (e.doNotContact && conv.contact_id) await addToDnc(pool, tenantId, conv.contact_id, conv.campaign_contact_id, "opted out on call", conv.id);
   if (!out.processed) return { status: "duplicate", tenantId };
 
   const data = await conversationEventData(pool, tenantId, conv.id);
@@ -59,9 +59,10 @@ export async function ingestVoiceEvent(pool: Pool, e: VoiceEventInput, now = new
   return { status: "processed", tenantId, chargedPaise: out.chargedPaise };
 }
 
-async function addToDnc(pool: Pool, tenantId: string, contactId: string, campaignContactId: string | null, reason: string) {
+/** The entry records the call's branch (for who may SEE it); blocking stays tenant-wide. */
+async function addToDnc(pool: Pool, tenantId: string, contactId: string, campaignContactId: string | null, reason: string, conversationId: string) {
   const ph = (await pool.query("select phone from contacts where id=$1 and tenant_id=$2", [contactId, tenantId])).rows[0]?.phone;
   if (!ph) return;
-  await pool.query("insert into dnc_entries(tenant_id,phone,reason) values ($1,$2,$3) on conflict do nothing", [tenantId, ph, reason]);
+  await pool.query("insert into dnc_entries(tenant_id,phone,reason,branch_id) values ($1,$2,$3,(select coalesce(v.branch_id, a.branch_id) from conversations v left join agents a on a.id=v.agent_id where v.id=$4)) on conflict do nothing", [tenantId, ph, reason, conversationId]);
   if (campaignContactId) await pool.query("update campaign_contacts set status='skipped_dnc', last_outcome='do_not_contact', next_attempt_at=null, locked_until=null where id=$1 and tenant_id=$2 and status in ('retry','pending')", [campaignContactId, tenantId]);
 }

@@ -10,7 +10,7 @@ export async function createCampaignAction(f: FormData) {
   return guarded("/campaigns/new", async () => {
     const { ctx, db } = await requireCtx();
     const r = await createCampaign(db, ctx, {
-      name: s(f, "name"), agentId: s(f, "agentId"), listId: s(f, "listId"), tag: s(f, "tag") || null,
+      name: s(f, "name"), agentId: s(f, "agentId"), listId: s(f, "listId"), tag: s(f, "tag") || null, branchId: s(f, "branchId") || null,
       windowStart: n(f, "windowStart"), windowEnd: n(f, "windowEnd"), days: f.getAll("days").map(Number),
       startsOn: s(f, "startsOn") || null, endsOn: s(f, "endsOn") || null,
       maxAttempts: n(f, "maxAttempts"), retryGapMinutes: n(f, "retryGapMinutes"), retryOutcomes: f.getAll("retryOutcomes").map(String), concurrency: n(f, "concurrency"),

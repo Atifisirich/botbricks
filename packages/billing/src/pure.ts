@@ -9,14 +9,8 @@ export const financialYearIst = (d: Date) => financialYear(new Date(d.getTime() 
 export const addYears = (d: Date, n: number) => { const x = new Date(d); x.setUTCFullYear(x.getUTCFullYear() + n); return x; };
 export const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
 
-/** Exact INR string for paise, e.g. 1234567 -> "12,345.67" (en-IN grouping); never goes through floats. */
-export function formatInr(paise: number, withSymbol = true): string {
-  const neg = paise < 0; const abs = Math.abs(Math.trunc(paise));
-  const rupees = Math.floor(abs / 100); const p = String(abs % 100).padStart(2, "0");
-  const s = String(rupees); const last3 = s.slice(-3); const rest = s.slice(0, -3);
-  const grouped = rest ? `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${last3}` : last3;
-  return `${neg ? "-" : ""}${withSymbol ? "₹" : ""}${grouped}.${p}`;
-}
+/** Exact INR string for paise with Indian grouping; one shared implementation lives in @botbricks/core. */
+export { formatInr } from "@botbricks/core";
 /** Plain decimal rupees for CSV ("1234.50"). */
 export const paiseToDecimal = (paise: number) => `${paise < 0 ? "-" : ""}${Math.floor(Math.abs(paise) / 100)}.${String(Math.abs(paise) % 100).padStart(2, "0")}`;
 

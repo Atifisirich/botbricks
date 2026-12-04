@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
+import { formatInr } from "@botbricks/core";
 import { createCampaignAction } from "./actions";
 
 interface Agent { id: string; name: string; status: string; hasVersion: boolean; currentVersion: number; expectedMinutes: number }
 interface ListOpt { id: string; name: string; contacts: number; segments: string[] }
 interface Estimate { contacts: number; blockedByDnc: number; billedMinutesEach: number; ratePaise: number; totalPaise: number; gstPaise: number; totalInclGstPaise: number; balancePaise: number; balanceAfterPaise: number; shortfallPaise: number; sufficient: boolean; rateSource: string }
 
-const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inr = (p: number | string) => formatInr(p);
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const RETRY = [["no_answer", "No answer"], ["busy", "Busy"], ["voicemail", "Voicemail"], ["failed", "Call failed"]] as const;
@@ -18,9 +19,12 @@ const btnGhost = "inline-flex items-center justify-center rounded-md border bord
 const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm";
 const lbl = "mb-1 block text-sm font-medium text-slate-700";
 
-export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise, today, initialListId }: {
+export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise, today, initialListId, branches = [], restricted = false }: {
   agents: Agent[]; lists: ListOpt[]; packMax: number; ratePaise: number; walletPaise: number; today: string; initialListId?: string;
+  /** Branches the member may file the campaign under (their own when restricted). */ branches?: { id: string; name: string }[]; restricted?: boolean;
 }) {
+  const [branchId, setBranchId] = useState("");
+  const showBranch = branches.length > 0 && !(restricted && branches.length === 1);
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [agentId, setAgentId] = useState(agents[0]?.id ?? "");
@@ -72,6 +76,11 @@ export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise,
           <div><label className={lbl} htmlFor="tag">Segment (optional tag)</label>
             <select id="tag" name="tag" className={inputCls} value={tag} onChange={e => setTag(e.target.value)}><option value="">Whole list</option>{(list?.segments ?? []).map(t => <option key={t} value={t}>{t}</option>)}</select></div>
         </div>
+        {showBranch && <div><label className={lbl} htmlFor="branchId">Branch</label>
+          <select id="branchId" name="branchId" className={inputCls} value={branchId} onChange={e => setBranchId(e.target.value)}>
+            <option value="">{restricted ? "Same as the contact list or agent" : "Same as the contact list or agent (or whole business)"}</option>
+            {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+          <p className="mt-1 text-xs text-slate-500">Decides who can see this campaign and its results.</p></div>}
       </section>
 
       <section className={`${card} ${show(1)}`}>
@@ -103,6 +112,7 @@ export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise,
         <h2 className="font-medium">Review</h2>
         <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           <Row k="Campaign" v={name || "—"} /><Row k="Agent" v={`${agent?.name ?? "—"} (v${agent?.currentVersion ?? "?"})`} /><Row k="List" v={`${list?.name ?? "—"}${tag ? ` · segment “${tag}”` : ""}`} />
+          {showBranch && <Row k="Branch" v={branches.find(b => b.id === branchId)?.name ?? "Same as the contact list or agent"} />}
           <Row k="Window" v={`${hourLabel(start)} – ${hourLabel(end)} IST, ${days.map(d => DAYS[d]).join(", ")}`} /><Row k="Dates" v={`${startsOn || "as soon as started"} to ${endsOn || "no end date"}`} />
           <Row k="Retries" v={attempts > 1 ? `up to ${attempts} attempts, ${gap} min apart` : "single attempt"} /><Row k="Concurrency" v={String(concurrency)} />
         </dl>

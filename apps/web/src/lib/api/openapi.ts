@@ -11,7 +11,7 @@ const common = { "401": err, "429": err };
 
 export const openApiDocument = {
   openapi: "3.1.0",
-  info: { title: "BotBricks REST API", version: "1.0.0", description: "Tenant-scoped API. Authenticate with `Authorization: Bearer <api key>` (create keys under Settings > Integrations). Rate limit: 120 requests/minute per key (headers X-RateLimit-*)." },
+  info: { title: "BotBricks REST API", version: "1.0.0", description: "Tenant-scoped API. Authenticate with `Authorization: Bearer <api key>` (create keys under Settings > Integrations). Rate limit: 120 requests/minute per key (headers X-RateLimit-*). A key can be limited to some branches: it then only sees and creates data in those branches." },
   servers: [{ url: "/api/v1" }],
   security: [{ bearer: [] }],
   paths: {
@@ -20,12 +20,12 @@ export const openApiDocument = {
     "/conversations/{id}": { get: { summary: "One conversation with transcript, extracted values and a short-lived recording URL", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }], responses: { "200": one("ConversationDetail"), "404": err, ...common } } },
     "/results": { get: { summary: "Extracted results (fields collected on each call)", parameters: [...page, q("agent_id", "uuid"), q("campaign_id", "uuid"), q("from", "date-time"), q("to", "date-time")], responses: { "200": listOf("Result"), "400": err, ...common } } },
     "/calls": { post: { summary: "Place one on-demand call (a one-contact campaign: calling window 9-21 IST, DNC and wallet rules apply)",
-      requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["agent_id", "phone"], properties: { agent_id: { type: "string", format: "uuid" }, phone: { type: "string", example: "+919876543210" }, name: { type: "string" } } } } } },
+      requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["agent_id", "phone"], properties: { agent_id: { type: "string", format: "uuid" }, phone: { type: "string", example: "+919876543210" }, name: { type: "string" }, branch_id: { type: "string", format: "uuid", description: "Branch for the call when the key covers several branches" } } } } } },
       responses: { "202": one("CallAccepted", "Accepted: status is `scheduled` when queued for the next calling window"), "400": err, "422": err, ...common } } },
     "/contacts": {
       get: { summary: "List contacts", parameters: [...page, q("list_id", "uuid"), q("phone")], responses: { "200": listOf("Contact"), "400": err, ...common } },
       post: { summary: "Create or update a contact (by phone within the list)", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["name", "phone"], properties: {
-        name: { type: "string" }, phone: { type: "string" }, list_id: { type: "string", format: "uuid" }, list_name: { type: "string", description: "Used when list_id is omitted; created if missing. Default: API contacts" },
+        name: { type: "string" }, phone: { type: "string" }, list_id: { type: "string", format: "uuid" }, list_name: { type: "string", description: "Used when list_id is omitted; created if missing. Default: API contacts" }, branch_id: { type: "string", format: "uuid", description: "Branch of the list found or created by list_name. Required when the key covers several branches and no list_id is sent." },
         tags: { type: "array", items: { type: "string" } }, custom: { type: "object", additionalProperties: { type: ["string", "number", "boolean"] } } } } } } },
         responses: { "201": one("Contact", "Created"), "200": one("Contact", "Updated"), "400": err, "409": err, "422": err, ...common } } },
   },

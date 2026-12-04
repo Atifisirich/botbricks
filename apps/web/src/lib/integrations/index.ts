@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { validateWebhookUrl as validateUrl } from "@botbricks/jobs";
 import { UserError, assertAdmin, audit, isUuid, type Ctx, type Db } from "../campaigns/common";
+import { isRestricted } from "../auth/branch";
 
 /* ---------- API keys: only a sha256 hash + display prefix are stored ---------- */
 
@@ -13,35 +14,50 @@ export function generateApiKey(): { key: string; prefix: string; hash: string } 
   return { key, prefix: key.slice(0, 12), hash: hashApiKey(key) };
 }
 
-export interface ApiKeyRow { id: string; name: string; prefix: string; created_at: Date; revoked_at: Date | null }
+export interface ApiKeyRow { id: string; name: string; prefix: string; created_at: Date; revoked_at: Date | null; branch_ids: string[] }
 
-export async function listApiKeys(db: Db, tenantId: string): Promise<ApiKeyRow[]> {
-  return (await db.query("select id,name,prefix,created_at,revoked_at from api_keys where tenant_id=$1 order by created_at desc", [tenantId])).rows;
+/** A branch-restricted admin sees only keys that sit wholly inside their branches. */
+export async function listApiKeys(db: Db, tenantId: string, branchIds?: readonly string[]): Promise<ApiKeyRow[]> {
+  if (isRestricted(branchIds)) return (await db.query("select id,name,prefix,created_at,revoked_at,branch_ids from api_keys where tenant_id=$1 and cardinality(branch_ids) > 0 and branch_ids <@ $2::uuid[] order by created_at desc", [tenantId, [...branchIds]])).rows;
+  return (await db.query("select id,name,prefix,created_at,revoked_at,branch_ids from api_keys where tenant_id=$1 order by created_at desc", [tenantId])).rows;
 }
 
-/** Tenant admin only. The plaintext key is returned once and never stored. */
-export async function createApiKey(db: Db, ctx: Ctx, name: string): Promise<{ id: string; key: string; prefix: string }> {
+/**
+ * Tenant admin only. The plaintext key is returned once and never stored.
+ * `branchIds` limits the key to those branches (empty = all). A branch-restricted admin can only create keys inside their own branches,
+ * and never an unrestricted key.
+ */
+export async function createApiKey(db: Db, ctx: Ctx, name: string, branchIds: string[] = []): Promise<{ id: string; key: string; prefix: string }> {
   assertAdmin(ctx);
   const n = name.trim();
   if (!n) throw new UserError("Give the key a name so you can recognise it later, e.g. “AutoEd sync”.");
+  let scope = [...new Set(branchIds.filter(isUuid))];
+  if (isRestricted(ctx.branchIds)) {
+    if (scope.some(b => !ctx.branchIds!.includes(b))) throw new UserError("You do not have access to that branch.");
+    if (!scope.length) scope = [...ctx.branchIds];
+  }
+  if (scope.length && (await db.query("select count(*)::int n from branches where tenant_id=$1 and id = any($2::uuid[])", [ctx.tenantId, scope])).rows[0].n !== scope.length)
+    throw new UserError("That branch was not found.");
   const g = generateApiKey();
-  const r = await db.query("insert into api_keys(tenant_id,name,key_hash,prefix,created_by) values ($1,$2,$3,$4,$5) returning id", [ctx.tenantId, n.slice(0, 80), g.hash, g.prefix, ctx.userId]);
-  await audit(db, ctx, "api_key.create", "api_key", r.rows[0].id, { prefix: g.prefix });
+  const r = await db.query("insert into api_keys(tenant_id,name,key_hash,prefix,created_by,branch_ids) values ($1,$2,$3,$4,$5,$6) returning id", [ctx.tenantId, n.slice(0, 80), g.hash, g.prefix, ctx.userId, scope]);
+  await audit(db, ctx, "api_key.create", "api_key", r.rows[0].id, { prefix: g.prefix, branchIds: scope });
   return { id: r.rows[0].id, key: g.key, prefix: g.prefix };
 }
 
 export async function revokeApiKey(db: Db, ctx: Ctx, id: string): Promise<void> {
   assertAdmin(ctx);
-  const r = await db.query("update api_keys set revoked_at=now() where id=$1 and tenant_id=$2 and revoked_at is null", [id, ctx.tenantId]);
+  // A restricted admin may only revoke keys that sit wholly inside their branches (never a tenant-wide key).
+  const cond = isRestricted(ctx.branchIds) ? " and cardinality(branch_ids) > 0 and branch_ids <@ $3::uuid[]" : "";
+  const r = await db.query(`update api_keys set revoked_at=now() where id=$1 and tenant_id=$2 and revoked_at is null${cond}`, isRestricted(ctx.branchIds) ? [id, ctx.tenantId, ctx.branchIds] : [id, ctx.tenantId]);
   if (!r.rowCount) throw new UserError("That key was not found or is already revoked.");
   await audit(db, ctx, "api_key.revoke", "api_key", id);
 }
 
 /** For the REST API: resolve a presented key to its tenant. Returns null for unknown or revoked keys. */
-export async function verifyApiKey(db: Db, presented: string): Promise<{ tenantId: string; keyId: string } | null> {
+export async function verifyApiKey(db: Db, presented: string): Promise<{ tenantId: string; keyId: string; branchIds: string[] } | null> {
   if (!presented.startsWith(API_KEY_PREFIX) || presented.length > 200) return null;
-  const r = (await db.query("select k.id, k.tenant_id from api_keys k join tenants t on t.id=k.tenant_id where k.key_hash=$1 and k.revoked_at is null and t.status <> 'suspended'", [hashApiKey(presented)])).rows[0];
-  return r ? { tenantId: r.tenant_id, keyId: r.id } : null;
+  const r = (await db.query("select k.id, k.tenant_id, k.branch_ids from api_keys k join tenants t on t.id=k.tenant_id where k.key_hash=$1 and k.revoked_at is null and t.status <> 'suspended'", [hashApiKey(presented)])).rows[0];
+  return r ? { tenantId: r.tenant_id, keyId: r.id, branchIds: r.branch_ids ?? [] } : null;
 }
 
 /* ---------- outgoing webhooks ---------- */

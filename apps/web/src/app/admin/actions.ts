@@ -1,4 +1,5 @@
 "use server";
+import { formatInr } from "@botbricks/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { pool } from "@/lib/db";
@@ -28,7 +29,7 @@ export async function adjustWalletAction(f: FormData) {
     const paise = admin.rupeesToPaise(str(f, "amount"), "Amount");
     if (paise <= 0) throw new UserError("Enter a positive amount and choose credit or debit.");
     const r = await admin.adjustWallet(pool, actor, id, sign * paise, str(f, "reason"));
-    return back(to, `Wallet adjusted. New balance: Rs ${(r.balancePaise / 100).toFixed(2)}.`);
+    return back(to, `Wallet adjusted. New balance: ${formatInr(r.balancePaise)}.`);
   });
 }
 

@@ -1,11 +1,12 @@
 import { requirePlatformAdminSession } from "@/lib/session";
+import { formatInr } from "@botbricks/core";
 import Link from "next/link";
 import { pool } from "@/lib/db";
 import { listTenants } from "@/lib/auth/admin";
 import { Page, btn, cardCls, inputCls, one, th, type SP } from "@/lib/auth/ui";
 
 export const dynamic = "force-dynamic";
-const inr = (p: number) => `Rs ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+const inr = (p: number | string) => formatInr(p);
 
 export default async function TenantsPage({ searchParams }: { searchParams: SP }) {
   await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself

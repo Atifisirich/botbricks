@@ -3,7 +3,8 @@ import { UserError, isUuid } from "@/lib/campaigns/common";
 import { verifyApiKey } from "@/lib/integrations";
 
 /** Public REST API v1 helpers: API-key auth (tenant comes ONLY from the key), per-key rate limit, uniform errors and paging. */
-export interface ApiAuth { tenantId: string; keyId: string }
+/** `branchIds` comes only from the key itself (empty = every branch), never from the request. */
+export interface ApiAuth { tenantId: string; keyId: string; branchIds: string[] }
 export class ApiError extends Error { constructor(readonly status: number, readonly code: string, message: string, readonly headers?: Record<string, string>) { super(message); } }
 
 export const apiError = (status: number, code: string, message: string, headers?: Record<string, string>) =>

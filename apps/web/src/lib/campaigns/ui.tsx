@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatInr } from "@botbricks/core";
 import type { ReactNode } from "react";
 
 /** Small presentational helpers shared by the contacts / campaigns / results / integrations pages. Server-component safe. */
@@ -57,7 +58,7 @@ export function StatusBadge({ status }: { status: string }) {
 
 /** Money in INR with GST clearly marked. */
 export function Inr({ paise, gst = "excl" }: { paise: number; gst?: "excl" | "incl" | "none" }) {
-  const v = `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const v = formatInr(paise);
   return <span className="whitespace-nowrap">{v}{gst !== "none" && <span className="ml-1 text-xs text-slate-500">({gst === "excl" ? "excl." : "incl."} GST)</span>}</span>;
 }
 

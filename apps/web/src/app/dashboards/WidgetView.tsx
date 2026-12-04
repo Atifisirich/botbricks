@@ -1,5 +1,6 @@
 "use client";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { formatInr } from "@botbricks/core";
 import type { WidgetConfig } from "@botbricks/core";
 import type { WidgetResult } from "@botbricks/dashboards";
 
@@ -101,7 +102,7 @@ function Meter({ result }: { result: WidgetResult }) {
   const r = (result.rows[0] ?? {}) as { balance_paise: number; low_threshold_paise: number; bundled_minutes_remaining: number; minutes_used: number; low: boolean };
   const pct = r.low_threshold_paise > 0 ? Math.min(100, (r.balance_paise / (r.low_threshold_paise * 4)) * 100) : 100;
   return <div className="space-y-2 text-sm">
-    <div className="flex justify-between"><span>Wallet balance</span><span className={`font-semibold ${r.low ? "text-red-700" : ""}`}>Rs {(r.balance_paise / 100).toFixed(2)}</span></div>
+    <div className="flex justify-between"><span>Wallet balance</span><span className={`font-semibold ${r.low ? "text-red-700" : ""}`}>{formatInr(r.balance_paise)}</span></div>
     <div className="h-2 rounded bg-slate-100"><div className={`h-2 rounded ${r.low ? "bg-red-600" : "bg-green-600"}`} style={{ width: `${pct}%` }} /></div>
     {r.low && <p className="text-xs text-red-700">Low balance: top up so calls do not stop.</p>}
     <div className="flex justify-between"><span>Minutes used</span><span className="tabular-nums">{r.minutes_used}</span></div>

@@ -65,5 +65,5 @@ export function estimateCost(o: { contacts: number; expectedMinutes: number; rat
     balancePaise: o.balancePaise, balanceAfterPaise: balanceAfter, shortfallPaise: Math.max(0, -balanceAfter), sufficient: balanceAfter >= 0 };
 }
 
-export const formatInr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export { formatInr } from "@botbricks/core";
 export const GST_EXCL = "excl. GST";

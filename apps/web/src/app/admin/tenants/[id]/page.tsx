@@ -1,4 +1,5 @@
 import { requirePlatformAdminSession } from "@/lib/session";
+import { formatInr } from "@botbricks/core";
 import { notFound } from "next/navigation";
 import { pool } from "@/lib/db";
 import { getTenantDetail } from "@/lib/auth/admin";
@@ -6,7 +7,7 @@ import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one
 import { adjustWalletAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
-const inr = (p: number | string) => `Rs ${(Number(p) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+const inr = (p: number | string) => formatInr(p);
 const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 
 export default async function TenantDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {

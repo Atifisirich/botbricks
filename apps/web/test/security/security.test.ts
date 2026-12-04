@@ -34,7 +34,7 @@ afterAll(async () => { U.setUserResolver(null); await pool.end(); });
 const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
 
 describe("super-admin gating is per page/route/action, not only the layout", () => {
-  const files = walk(adminDir).filter(f => /\/(page|route)\.tsx?$/.test(f) && !f.endsWith("layout.tsx"));
+  const files = walk(adminDir).filter(f => /[\\/](page|route)\.tsx?$/.test(f) && !f.endsWith("layout.tsx"));
   it("every admin page and route handler checks for a platform admin itself", () => {
     expect(files.length).toBeGreaterThan(8);
     for (const f of files) expect(readFileSync(f, "utf8"), f).toMatch(/requirePlatformAdmin(Session)?\(|isPlatformAdmin/);

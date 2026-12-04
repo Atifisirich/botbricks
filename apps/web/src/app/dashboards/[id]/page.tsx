@@ -6,10 +6,11 @@ import { getDashboard, listBranches, listSavedViews, validBranch } from "@/lib/d
 import { loadEditorMeta } from "@/lib/dashboards/meta";
 import { loadWidgetData } from "@/lib/dashboards/service";
 import DashboardClient from "../DashboardClient";
+import ScheduledReports from "./ScheduledReports";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ branch?: string }> }) {
+export default async function DashboardPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ branch?: string; ok?: string; error?: string }> }) {
   const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
   const found = await getDashboard(pool, s.tenantId, id, s.branchIds);
   if (!found) notFound();
@@ -28,5 +29,6 @@ export default async function DashboardPage({ params, searchParams }: { params: 
       widgets={widgets.map(w => ({ id: w.id, config: w.config, layout: { x: w.layout.x, y: w.layout.y, w: w.layout.w, h: w.layout.h }, data: data[w.id] ?? { error: "No data" } }))}
       canEdit={s.role !== "viewer"} meta={meta} branches={branches} branchId={branchId}
       views={views.map(v => ({ id: v.id, name: v.name, branchId: v.state.branchId ?? null }))} showAi={dashboard.agent_id === null} /></div>
+    <ScheduledReports tenantId={s.tenantId} dashboardId={dashboard.id} canEdit={s.role !== "viewer"} flash={{ ok: typeof sp.ok === "string" ? sp.ok : undefined, error: typeof sp.error === "string" ? sp.error : undefined }} />
   </main>;
 }

@@ -21,9 +21,10 @@ Owner: school principal and COO of Sloka Group (3 CBSE branches: Manneguda, Tukk
 
 ## 4. How the database works (important)
 - Migrations are written unqualified and wrapped into schema `botbricks` by `bash scripts/build-botbricks-schema.sh`. RLS policies use `current_schema()`, so they can never touch `public`.
-- Applied so far to Supabase (as named migrations): `botbricks_schema_v1` (0001-0003), `v2_webhooks_invites` (0004, 0020), `v3_interest` (0005), `v4_security_hardening` (0021). Starter catalogue is loaded (4 products, 4 packs, 9 categories, 25 templates).
+- Applied so far to Supabase (as named migrations): `botbricks_schema_v1` (0001-0003), `v2_webhooks_invites` (0004, 0020), `v3_interest` (0005), `v4_security_hardening` (0021), `v5_branch_scope` (0022). Starter catalogue is loaded (4 products, 4 packs, 9 categories, 25 templates).
 - **Any new migration must be applied to Supabase by hand** (copy it with `set search_path = botbricks, public;` on top) and the generated deploy file regenerated.
 - The app talks to Postgres directly with `pg` (service role), so every query must filter by `tenant_id`. The app sets `search_path` from the env var `BOTBRICKS_DB_SCHEMA=botbricks`.
+- On Windows without Postgres: the portable binaries from npm `@embedded-postgres/windows-x64@16.16.0-beta.19` work (`initdb`, `pg_ctl start`); `scripts/db-reset.sh` needs a `psql` on PATH. `apps/web` tests also need `bash scripts/db-reset.sh botbricks_agents_test` first.
 - Local tests use plain Postgres 16 with a shim: `service postgresql start; export PGPASSWORD=postgres; bash scripts/db-reset.sh <dbname>`; each feature suite uses its own database name.
 
 ## 5. Environment variables
@@ -44,8 +45,9 @@ Real Sarvam test call to +916305655342 worked.
 
 ## 8. What is left
 **Queued work (do one at a time, agents are expensive on usage):**
-- ~~Branch-level access + knowledge base~~ DONE and merged (web tests 163). Remaining branch gaps: public API, scheduled PDF reports and DNC list are not branch-scoped; no branch picker for on-demand calls or the campaign wizard; wallet widgets stay tenant-wide.
-- PDF fonts so Hindi/Telugu invoices don't print "?"; scheduled-report management screen; one shared ₹ formatter with Indian digit grouping.
+- ~~Branch-level access + knowledge base~~ DONE.
+- ~~Remaining branch gaps~~ DONE (DECISIONS 40-44): API keys can be limited to branches and every `/api/v1` route honours them; DNC entries record a branch (visibility only, blocking stays tenant-wide); scheduled reports only go to people who can see the dashboard, one PDF per branch set; branch picker in the campaign wizard and on-demand call. Wallet stays tenant-wide by decision.
+- ~~PDF fonts, scheduled-report screen, ₹ formatter~~ DONE (DECISIONS 45-46): `@botbricks/pdf-text` (Noto Sans; Hindi/Telugu shaped and drawn as outlines), "Email this dashboard" section on each dashboard page, `formatInr` in `@botbricks/core` (₹12,34,567.89).
 - Own pipeline readiness: make `VOICE_PROVIDER=vobiz` selectable, transfer-to-human, voicemail detection, deploy config (needs Vobiz docs; docs.vobiz.ai was unreachable from the sandbox, so every Vobiz detail is marked TODO(verify-against-docs)).
 **Decided but not built:**
 - **Voice choice per agent:** today all customers share one Sarvam agent, so the voice is fixed (Simran). Plan: create several Sarvam agent copies (female/male x English/Hindi/Telugu), store a voice → Sarvam app id/version table in BotBricks, show it in the builder. Own pipeline later makes voice a plain per-agent setting.

@@ -48,7 +48,7 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
     const optedOut = /do[_ ]not[_ ]contact|opt[_ -]?out/i.test(r.outcome ?? "") || r.turns.some(t => t.role === "user" && isOptOut(t.text));
     if (optedOut && conv.contact_id) {
       const ph = (await client.query("select phone from contacts where id=$1", [conv.contact_id])).rows[0]?.phone;
-      if (ph) await client.query("insert into dnc_entries(tenant_id,phone,reason) values ($1,$2,'opted out on call') on conflict do nothing", [conv.tenant_id, ph]);
+      if (ph) await client.query("insert into dnc_entries(tenant_id,phone,reason,branch_id) values ($1,$2,'opted out on call',(select coalesce(v.branch_id, a.branch_id) from conversations v left join agents a on a.id=v.agent_id where v.id=$3::uuid)) on conflict do nothing", [conv.tenant_id, ph, conversationId]);
     }
     await client.query("commit");
     return { processed: true, chargedPaise: ch.amountPaise };

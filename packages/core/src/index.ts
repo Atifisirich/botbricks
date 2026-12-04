@@ -5,3 +5,4 @@ export * from "./calling-window";
 export * from "./dnc";
 export * from "./scheduler";
 export * from "./widget";
+export * from "./money";

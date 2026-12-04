@@ -14,7 +14,7 @@ async function run(fn: () => Promise<FormState>): Promise<FormState> {
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 
 export async function createApiKeyAction(_p: FormState, f: FormData): Promise<FormState> {
-  return run(async () => { const { ctx, db } = await requireCtx(); const k = await createApiKey(db, ctx, str(f, "name")); return { ok: "API key created.", secret: { label: "API key", value: k.key } }; });
+  return run(async () => { const { ctx, db } = await requireCtx(); const k = await createApiKey(db, ctx, str(f, "name"), f.getAll("branchIds").map(String)); return { ok: "API key created.", secret: { label: "API key", value: k.key } }; });
 }
 export async function revokeApiKeyAction(_p: FormState, f: FormData): Promise<FormState> {
   return run(async () => { const { ctx, db } = await requireCtx(); await revokeApiKey(db, ctx, str(f, "id")); return { ok: "Key revoked. It stops working immediately." }; });

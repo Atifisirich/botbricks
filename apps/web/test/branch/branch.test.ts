@@ -10,6 +10,16 @@ import { createCampaign, createOnDemandCall, getCampaign, getProgress, listCampa
 import type { Ctx } from "../../src/lib/campaigns/common";
 import { exportResults, getCallDetail, getResults, resolveScope, updateFollowUp } from "../../src/lib/results/queries";
 import { getDashboard, listDashboards, listBranches, validBranch, createDashboard, assertVisible } from "../../src/lib/dashboards/store";
+import { createApiKey, listApiKeys, revokeApiKey, verifyApiKey } from "../../src/lib/integrations";
+import { addDnc, listTenantDnc, removeDnc } from "../../src/lib/contacts/dnc";
+import { loadDncSets } from "../../src/lib/contacts/import";
+import { createReport, deleteReport, eligibleRecipients, listReports } from "../../src/lib/dashboards/reports";
+import { selectDueReports, canSeeDashboard } from "@botbricks/dashboards";
+import { GET as apiAgents } from "../../src/app/api/v1/agents/route";
+import { GET as apiConversations } from "../../src/app/api/v1/conversations/route";
+import { GET as apiConversation } from "../../src/app/api/v1/conversations/[id]/route";
+import { GET as apiResults } from "../../src/app/api/v1/results/route";
+import { GET as apiContacts, POST as apiAddContact } from "../../src/app/api/v1/contacts/route";
 
 const userId = randomUUID();
 let tenant: string, A: string, B: string, C: string;
@@ -213,5 +223,110 @@ describe("dashboards", () => {
     expect(await validBranch(pool, tenant, A, [A])).toBe(A);
     await expect(createDashboard(pool, tenant, userId, { name: "x", branchId: B }, [A])).rejects.toThrow(/not found/);
     await expect(createDashboard(pool, tenant, userId, { name: "x", agentId: agentB }, [A])).rejects.toThrow(/not found/);
+  });
+});
+
+describe("public API keys", () => {
+  const call = (h: (r: Request, c?: any) => Promise<Response>, key: string, path: string, init: RequestInit = {}, c?: any) =>
+    h(new Request(`http://x/api/v1/${path}`, { ...init, headers: { authorization: `Bearer ${key}`, "content-type": "application/json" } }), c);
+  let keyAll: string, keyA: string;
+  beforeAll(async () => {
+    keyAll = (await createApiKey(pool, admin(), "all")).key;
+    keyA = (await createApiKey(pool, admin(), "A only", [A])).key;
+  });
+  it("keys remember their branches; restricted admins cannot make wider keys", async () => {
+    expect((await verifyApiKey(pool, keyAll))!.branchIds).toEqual([]);
+    expect((await verifyApiKey(pool, keyA))!.branchIds).toEqual([A]);
+    await expect(createApiKey(pool, only(A), "x", [B])).rejects.toThrow(/access to that branch/);
+    const k = await createApiKey(pool, only(A, B), "mine");
+    expect((await verifyApiKey(pool, k.key))!.branchIds.sort()).toEqual([A, B].sort());
+    await expect(createApiKey(pool, admin(), "bad", [randomUUID()])).rejects.toThrow(/branch was not found/);
+    const seenByA = (await listApiKeys(pool, tenant, [A])).map(x => x.name);
+    expect(seenByA).toContain("A only"); expect(seenByA).not.toContain("all"); expect(seenByA).not.toContain("mine");
+    const allKeyId = (await verifyApiKey(pool, keyAll))!.keyId;
+    await expect(revokeApiKey(pool, only(A), allKeyId)).rejects.toThrow(/not found/);
+  });
+  it("agents, conversations, results and contacts are filtered by the key's branches", async () => {
+    const ids = async (h: any, key: string, path: string, f = "id") => ((await (await call(h, key, path)).json()).data as any[]).map(x => x[f]);
+    const ag = await ids(apiAgents, keyA, "agents");
+    expect(ag).toContain(agentA); expect(ag).not.toContain(agentB); expect(ag).not.toContain(agentNone);
+    expect(await ids(apiAgents, keyAll, "agents")).toContain(agentNone);
+    const cv = await ids(apiConversations, keyA, "conversations");
+    expect(cv).toContain(convA); expect(cv).not.toContain(convB);
+    expect(await ids(apiConversations, keyAll, "conversations")).toContain(convB);
+    expect((await call(apiConversation, keyA, `conversations/${convB}`, {}, { params: Promise.resolve({ id: convB }) })).status).toBe(404);
+    expect((await call(apiConversation, keyA, `conversations/${convA}`, {}, { params: Promise.resolve({ id: convA }) })).status).toBe(200);
+    await pool.query("insert into extracted_results(tenant_id,conversation_id,agent_id,\"values\") values ($1,$2,$3,'{}'),($1,$4,$5,'{}') on conflict do nothing", [tenant, convA, agentA, convB, agentB]);
+    const rs = await ids(apiResults, keyA, "results", "conversation_id");
+    expect(rs).toContain(convA); expect(rs).not.toContain(convB);
+    const ct = ((await (await call(apiContacts, keyA, "contacts")).json()).data as any[]).map(x => x.list_id);
+    expect(ct.length).toBeGreaterThan(0); expect(ct.every((l: string) => l !== listB)).toBe(true);
+  });
+  it("contacts created through a restricted key land in its branch", async () => {
+    const post = (key: string, body: object) => call(apiAddContact, key, "contacts", { method: "POST", body: JSON.stringify(body) });
+    expect((await post(keyA, { name: "X", phone: "9811100031", list_id: listB })).status).toBe(404);
+    const ok = await post(keyA, { name: "Y", phone: "9811100032", list_name: "From API" });
+    expect(ok.status).toBe(201);
+    const listId = (await ok.json()).data.list_id;
+    expect((await pool.query("select branch_id from contact_lists where id=$1", [listId])).rows[0].branch_id).toBe(A);
+    const k2 = (await createApiKey(pool, admin(), "A and B", [A, B])).key;
+    expect((await post(k2, { name: "Z", phone: "9811100033" })).status).toBe(422);
+    expect((await post(k2, { name: "Z", phone: "9811100033", branch_id: C })).status).toBe(422);
+    expect((await post(k2, { name: "Z", phone: "9811100033", branch_id: B })).status).toBe(201);
+  });
+});
+
+describe("do-not-contact list", () => {
+  it("restricted members see and remove only their branches' entries, but blocking stays tenant-wide", async () => {
+    await addDnc(pool, only(A), "9811100041");
+    await addDnc(pool, only(B), "9811100042");
+    await addDnc(pool, admin(), "9811100043");
+    await expect(addDnc(pool, only(A, B), "9811100044")).rejects.toThrow(/Choose which/);
+    await expect(addDnc(pool, only(A), "9811100044", "", B)).rejects.toThrow(/access to that branch/);
+    const seenA = (await listTenantDnc(pool, tenant, { branchIds: [A] })).rows.map(r => r.phone);
+    expect(seenA).toEqual(["+919811100041"]);
+    expect((await listTenantDnc(pool, tenant, { branchIds: [] })).total).toBeGreaterThanOrEqual(3);
+    const entryB = (await pool.query("select id from dnc_entries where tenant_id=$1 and phone='+919811100042'", [tenant])).rows[0].id;
+    await expect(removeDnc(pool, only(A), entryB)).rejects.toThrow(/not found/);
+    const dnc = await loadDncSets(pool, tenant);
+    for (const p of ["+919811100041", "+919811100042", "+919811100043"]) expect(dnc.tenant.has(p)).toBe(true);
+    await expect(createOnDemandCall(pool, only(A), { agentId: agentA, name: "X", phone: "9811100042" })).rejects.toThrow(/do-not-contact/);
+  });
+});
+
+describe("scheduled reports", () => {
+  const memberA = randomUUID(), memberAll = randomUUID(), memberB = randomUUID();
+  beforeAll(async () => {
+    for (const [id, branches, email] of [[memberA, [A], "a@x.in"], [memberAll, [], "all@x.in"], [memberB, [B], "b@x.in"]] as const) {
+      await pool.query("insert into profiles(user_id,email,full_name) values ($1,$2,$2)", [id, email]);
+      await pool.query("insert into memberships(tenant_id,user_id,role,branch_ids) values ($1,$2,'agent_manager',$3)", [tenant, id, branches]);
+    }
+  });
+  it("visibility rule matches the dashboard list", () => {
+    expect(canSeeDashboard([], B, null, false)).toBe(true);
+    expect(canSeeDashboard([A], null, null, false)).toBe(true);
+    expect(canSeeDashboard([A], B, null, false)).toBe(false);
+    expect(canSeeDashboard([A], null, B, true)).toBe(false);
+  });
+  it("only members who can see the dashboard can be recipients", async () => {
+    const forA = (await eligibleRecipients(pool, tenant, dashA)).map(r => r.userId);
+    expect(forA).toContain(memberA); expect(forA).toContain(memberAll); expect(forA).not.toContain(memberB);
+    await expect(createReport(pool, admin(), dashA, "weekly", [memberB])).rejects.toThrow(/cannot see/);
+    await expect(createReport(pool, only(A), dashB, "weekly", [memberA])).rejects.toThrow(/not found/);
+    await expect(createReport(pool, admin(), dashA, "hourly", [memberA])).rejects.toThrow(/daily or weekly/);
+    await expect(createReport(pool, { ...admin(), role: "viewer" }, dashA, "weekly", [memberA])).rejects.toThrow(/read-only/);
+    const id = await createReport(pool, admin(), dashAll, "daily", [memberA, memberAll, memberB]);
+    expect((await listReports(pool, tenant, dashAll))[0]!.recipients).toHaveLength(3);
+    const due = (await selectDueReports(pool, new Date("2026-12-04T06:00:00Z"))).find(r => r.reportId === id)!;
+    expect(due.recipients.find(r => r.userId === memberA)!.branchIds).toEqual([A]);
+    await expect(deleteReport(pool, only(B), (await createReport(pool, admin(), dashA, "weekly", [memberA])))).rejects.toThrow(/not found/);
+    await deleteReport(pool, admin(), id);
+    expect(await listReports(pool, tenant, dashAll)).toHaveLength(0);
+  });
+  it("a recipient whose access no longer covers the dashboard is dropped at send time", async () => {
+    const id = await createReport(pool, admin(), dashA, "daily", [memberA]);
+    await pool.query("update memberships set branch_ids=$1 where tenant_id=$2 and user_id=$3", [[B], tenant, memberA]);
+    const due = (await selectDueReports(pool, new Date("2026-12-04T06:00:00Z"))).find(r => r.reportId === id)!;
+    expect(due.recipients).toHaveLength(0);
   });
 });

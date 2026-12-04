@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
+import { formatInr } from "@botbricks/core";
 
 export interface ProgressData {
   status: string; total: number; pending: number; retry: number; dialing: number; done: number; skippedDnc: number;
   callsPlaced: number; answered: number; spentPaise: number; percent: number;
 }
-const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inr = (p: number | string) => formatInr(p);
 
 /** Polls the progress endpoint every 5 s while the campaign is active. */
 export default function LiveProgress({ id, initial }: { id: string; initial: ProgressData }) {

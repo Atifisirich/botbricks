@@ -142,7 +142,7 @@ describe("API keys and webhooks", () => {
     expect(JSON.stringify(row)).not.toContain(k.key);
     expect(JSON.stringify(await listApiKeys(pool, s.t))).not.toContain(k.key);
     expect(JSON.stringify(await listApiKeys(pool, s.t))).not.toContain("key_hash");
-    expect(await verifyApiKey(pool, k.key)).toEqual({ tenantId: s.t, keyId: k.id });
+    expect(await verifyApiKey(pool, k.key)).toEqual({ tenantId: s.t, keyId: k.id, branchIds: [] });
     expect(await verifyApiKey(pool, k.key + "x")).toBeNull(); expect(await verifyApiKey(pool, "nope")).toBeNull();
     expect((await createApiKey(pool, s.admin, "second")).key).not.toBe(k.key);
     await expect(revokeApiKey(pool, (await mkTenant()).admin, k.id)).rejects.toThrow(/not found/);   // other tenant cannot revoke

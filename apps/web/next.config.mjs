@@ -8,7 +8,7 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 export default {
-  transpilePackages: ["@botbricks/config", "@botbricks/core", "@botbricks/channels", "@botbricks/billing", "@botbricks/dashboards", "@botbricks/jobs"],
+  transpilePackages: ["@botbricks/config", "@botbricks/core", "@botbricks/channels", "@botbricks/billing", "@botbricks/dashboards", "@botbricks/jobs", "@botbricks/pdf-text"],
   poweredByHeader: false,
   async headers() { return [{ source: "/:path*", headers: securityHeaders }]; },
 };

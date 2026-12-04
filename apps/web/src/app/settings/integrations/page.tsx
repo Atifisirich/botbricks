@@ -1,6 +1,7 @@
 import { Shell, Empty, StatusBadge, btn, btnDanger, btnGhost, card, input, label, istDateTime } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
 import { WEBHOOK_EVENTS, listApiKeys, listWebhookDeliveries, listWebhooks } from "@/lib/integrations";
+import { allowedBranches, isRestricted } from "@/lib/auth/branch";
 import ActionForm from "./ActionForm";
 import { createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, rotateWebhookAction, toggleWebhookAction } from "./actions";
 
@@ -11,7 +12,10 @@ export default async function IntegrationsPage() {
   if (ctx.role !== "tenant_admin") {
     return <Shell title="Integrations"><Empty title="Only a tenant admin can manage integrations">API keys and webhooks give access to your data, so they are limited to admins. Ask your admin if you need one.</Empty></Shell>;
   }
-  const [keys, hooks, deliveries] = await Promise.all([listApiKeys(db, ctx.tenantId), listWebhooks(db, ctx.tenantId), listWebhookDeliveries(db, ctx.tenantId)]);
+  const [keys, hooks, deliveries, branches] = await Promise.all([listApiKeys(db, ctx.tenantId, ctx.branchIds), listWebhooks(db, ctx.tenantId), listWebhookDeliveries(db, ctx.tenantId), allowedBranches(db, ctx.tenantId, ctx.branchIds)]);
+  const branchName = new Map(branches.map(b => [b.id, b.name]));
+  const restricted = isRestricted(ctx.branchIds);
+  const scopeLabel = (ids: string[]) => ids.length === 0 ? "All branches" : ids.map(id => branchName.get(id) ?? "another branch").join(", ");
   return (
     <Shell title="Integrations" subtitle="Send call results to your CRM or ERP (for example AutoEd) with webhooks, or pull them with the REST API.">
       <section aria-labelledby="wh" className="mb-10">
@@ -55,16 +59,21 @@ export default async function IntegrationsPage() {
         <p className="mb-3 text-sm text-slate-600">Send a key as <code>Authorization: Bearer &lt;key&gt;</code>. Keys can read this business&apos;s data only. We store a one-way fingerprint, so a lost key cannot be recovered; create a new one instead.</p>
         {keys.length === 0 ? <Empty title="No API keys yet" /> : (
           <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white"><table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">Name</th><th className="p-3">Key</th><th className="p-3">Created</th><th className="p-3">Status</th><th className="p-3" /></tr></thead>
+            <thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">Name</th><th className="p-3">Key</th><th className="p-3">Branches</th><th className="p-3">Created</th><th className="p-3">Status</th><th className="p-3" /></tr></thead>
             <tbody>{keys.map(k => (
               <tr key={k.id} className="border-t border-slate-100">
-                <td className="p-3">{k.name}</td><td className="p-3 font-mono text-xs">{k.prefix}…</td><td className="p-3 text-slate-600">{istDateTime(k.created_at)}</td>
+                <td className="p-3">{k.name}</td><td className="p-3 font-mono text-xs">{k.prefix}…</td><td className="p-3 text-slate-600">{scopeLabel(k.branch_ids)}</td><td className="p-3 text-slate-600">{istDateTime(k.created_at)}</td>
                 <td className="p-3">{k.revoked_at ? <StatusBadge status="stopped" /> : <StatusBadge status="running" />}</td>
                 <td className="p-3 text-right">{!k.revoked_at && <ActionForm action={revokeApiKeyAction} confirm="Revoke this key? Anything using it will stop working immediately."><input type="hidden" name="id" value={k.id} /><button className="text-red-700 hover:underline">Revoke</button></ActionForm>}</td>
               </tr>))}</tbody></table></div>)}
         <ActionForm action={createApiKeyAction} className={`${card} mt-4`}>
           <h3 className="mb-2 font-medium">Create an API key</h3>
           <label className={label} htmlFor="kn">Name</label><input id="kn" name="name" required maxLength={80} className={input} placeholder="e.g. AutoEd sync" />
+          {branches.length > 0 && (
+            <fieldset className="mt-3"><legend className={label}>Branches this key can see</legend>
+              <p className="mb-1 text-xs text-slate-500">{restricted ? "Leave all unticked to cover every branch you have access to." : "Leave all unticked for every branch."} The key only reads and creates data in these branches.</p>
+              {branches.map(b => <label key={b.id} className="mr-4 inline-flex items-center gap-2 text-sm"><input type="checkbox" name="branchIds" value={b.id} />{b.name}</label>)}
+            </fieldset>)}
           <button className={`${btn} mt-3`}>Create key</button>
         </ActionForm>
       </section>

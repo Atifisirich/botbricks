@@ -249,6 +249,9 @@ export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string;
       const pick = chooseBranch(ctx.branchIds, o.branchId ?? agent.branch_id);
       if ("error" in pick) throw new UserError(pick.error);
       branchId = pick.branchId;
+    } else if (o.branchId) {
+      if (!(await c.query("select 1 from branches where id=$1 and tenant_id=$2", [o.branchId, ctx.tenantId])).rowCount) throw new UserError("That branch was not found.");
+      branchId = o.branchId;
     }
     let list = (await c.query("select id from contact_lists where tenant_id=$1 and name='On-demand calls' and branch_id is not distinct from $2::uuid", [ctx.tenantId, branchId])).rows[0];
     if (!list) list = (await c.query("insert into contact_lists(tenant_id,name,tags,branch_id) values ($1,'On-demand calls','{}',$2) returning id", [ctx.tenantId, branchId])).rows[0];
