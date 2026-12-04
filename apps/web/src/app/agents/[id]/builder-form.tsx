@@ -1,0 +1,158 @@
+"use client";
+import { useRef, useState, useTransition } from "react";
+import { FIELD_TYPES, FIELD_TYPE_LABELS, LANGUAGES, MAX_DURATION_MAX, MAX_DURATION_MIN, VOICEMAIL_LABELS, VOICEMAIL_MODES, slugifyKey, type FieldType, type VoicemailMode } from "@/lib/agents/constants";
+import { saveAgentAction, type SaveResult } from "../actions";
+
+export interface FieldRow { key: string; label: string; type: FieldType; options?: string[]; required: boolean; keyTouched?: boolean }
+export interface BuilderInitial {
+  name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; knowledgeText: string;
+  fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
+}
+export interface VoiceOption { id: string; name: string; languages: string[]; sampleUrl?: string }
+
+const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:bg-slate-100";
+const label = "block text-sm font-medium text-slate-700";
+const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
+
+export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName }:
+  { agentId: string; initial: BuilderInitial; voices: VoiceOption[]; providerLanguages: string[]; readOnly: boolean; isLive: boolean; businessName: string }) {
+  const [v, setV] = useState<BuilderInitial>(initial);
+  const [res, setRes] = useState<SaveResult | null>(null);
+  const [pending, start] = useTransition();
+  const audio = useRef<HTMLAudioElement>(null);
+  const set = <K extends keyof BuilderInitial>(k: K, val: BuilderInitial[K]) => { setV(p => ({ ...p, [k]: val })); setRes(null); };
+  const voice = voices.find(x => x.id === v.voiceId);
+  const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant/i.test(v.openingLine);
+
+  const setField = (i: number, patch: Partial<FieldRow>) => set("fields", v.fields.map((f, j) => j === i ? { ...f, ...patch } : f));
+  const save = () => start(async () => {
+    const r = await saveAgentAction(agentId, {
+      name: v.name, job: v.job, description: v.description, voiceId: v.voiceId, languages: v.languages as never, openingLine: v.openingLine, instructions: v.instructions,
+      knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
+      fields: v.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.type === "choice" ? (f.options ?? []).filter(o => o.trim()) : undefined, required: f.required })),
+    });
+    setRes(r);
+    if (r.ok && r.openingLine) setV(p => ({ ...p, openingLine: r.openingLine! }));
+  });
+
+  return (
+    <form onSubmit={e => { e.preventDefault(); if (!readOnly) save(); }} className="space-y-6">
+      <fieldset disabled={readOnly || pending} className="space-y-6">
+        <section className={card}>
+          <h2 className="text-lg font-medium">Basics</h2>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <div><label className={label} htmlFor="name">Agent name</label><input id="name" className={input} value={v.name} onChange={e => set("name", e.target.value)} maxLength={120} required /></div>
+            <div><label className={label} htmlFor="job">Job</label><input id="job" className={input} value={v.job} onChange={e => set("job", e.target.value)} placeholder="e.g. Fee reminder calls" maxLength={200} /></div>
+          </div>
+          <div className="mt-4"><label className={label} htmlFor="desc">Description</label><textarea id="desc" className={input} rows={2} value={v.description} onChange={e => set("description", e.target.value)} maxLength={1000} /></div>
+        </section>
+
+        <section className={card}>
+          <h2 className="text-lg font-medium">Voice and languages</h2>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className={label} htmlFor="voice">Voice</label>
+              <div className="flex gap-2">
+                <select id="voice" className={input} value={v.voiceId} onChange={e => set("voiceId", e.target.value)}>
+                  <option value="">Choose a voice…</option>
+                  {voices.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+                {voice?.sampleUrl && <button type="button" className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50" onClick={() => { if (audio.current) { audio.current.src = voice.sampleUrl!; void audio.current.play(); } }}>Play sample</button>}
+              </div>
+              {voice && !voice.sampleUrl && <p className="mt-1 text-xs text-slate-500">This provider does not offer voice samples. Use the test call below to hear how the agent flows.</p>}
+              <audio ref={audio} className="hidden" />
+            </div>
+            <div>
+              <span className={label}>Languages</span>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                {LANGUAGES.map(l => {
+                  const supported = providerLanguages.includes(l.code) || l.code !== "ur";
+                  return (
+                    <label key={l.code} className={`flex items-center gap-1.5 text-sm ${supported ? "" : "text-slate-400"}`} title={supported ? undefined : "Not supported by the current voice provider"}>
+                      <input type="checkbox" disabled={!supported} checked={v.languages.includes(l.code)} onChange={e => set("languages", e.target.checked ? [...v.languages, l.code] : v.languages.filter(x => x !== l.code))} />
+                      {l.label}{!supported && " (unavailable)"}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className={card}>
+          <h2 className="text-lg font-medium">What the agent says</h2>
+          <div className="mt-3">
+            <label className={label} htmlFor="open">Opening line</label>
+            <textarea id="open" className={input} rows={3} value={v.openingLine} onChange={e => set("openingLine", e.target.value)} maxLength={500} />
+            <p className={`mt-1 text-xs ${disclosed ? "text-green-700" : "text-amber-700"}`}>
+              {disclosed ? "Includes the required AI disclosure." : `Calls must say they are from an automated assistant. We will add "this is an automated assistant calling on behalf of ${businessName || "your business"}" when you save.`}
+            </p>
+          </div>
+          <div className="mt-4">
+            <label className={label} htmlFor="ins">Instructions / script</label>
+            <textarea id="ins" className={input} rows={8} value={v.instructions} onChange={e => set("instructions", e.target.value)} maxLength={8000} placeholder="Describe the goal, what to ask, how to handle common answers. Use {{name}} style placeholders for contact details." />
+            <p className="mt-1 text-xs text-slate-500">{v.instructions.length}/8000</p>
+          </div>
+        </section>
+
+        <section className={card}>
+          <h2 className="text-lg font-medium">Knowledge base</h2>
+          <p className="mt-1 text-sm text-slate-600">Paste facts the agent may use (fees, timings, FAQs). To upload a PDF or Word file, use the upload box under the form.</p>
+          <textarea className={input + " mt-3"} rows={6} value={v.knowledgeText} onChange={e => set("knowledgeText", e.target.value)} aria-label="Knowledge base text" maxLength={200000} />
+        </section>
+
+        <section className={card}>
+          <div className="flex items-center justify-between"><h2 className="text-lg font-medium">Data to collect</h2>
+            <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50" onClick={() => set("fields", [...v.fields, { key: "", label: "", type: "text", required: false }])}>Add field</button></div>
+          <p className="mt-1 text-sm text-slate-600">After each call the agent fills these in. They appear in your dashboards and exports.</p>
+          {v.fields.length === 0 && <p className="mt-3 text-sm text-slate-500">No fields yet.</p>}
+          <ul className="mt-3 space-y-3">
+            {v.fields.map((f, i) => (
+              <li key={i} className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                <div className="grid gap-3 sm:grid-cols-[1.4fr_1.2fr_1fr_auto]">
+                  <div><label className="text-xs text-slate-600">Label</label><input className={input} value={f.label} onChange={e => setField(i, { label: e.target.value, ...(f.keyTouched || f.key && initial.fields.some(x => x.key === f.key) ? {} : { key: slugifyKey(e.target.value) }) })} placeholder="Preferred visit date" aria-label={`Field ${i + 1} label`} /></div>
+                  <div><label className="text-xs text-slate-600">Key</label><input className={input + " font-mono"} value={f.key} onChange={e => setField(i, { key: e.target.value, keyTouched: true })} aria-label={`Field ${i + 1} key`} /></div>
+                  <div><label className="text-xs text-slate-600">Type</label>
+                    <select className={input} value={f.type} onChange={e => setField(i, { type: e.target.value as FieldType })} aria-label={`Field ${i + 1} type`}>{FIELD_TYPES.map(t => <option key={t} value={t}>{FIELD_TYPE_LABELS[t]}</option>)}</select></div>
+                  <div className="flex items-end gap-3 pb-2"><label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.required} onChange={e => setField(i, { required: e.target.checked })} />Required</label>
+                    <button type="button" className="text-sm text-red-700 hover:underline" onClick={() => set("fields", v.fields.filter((_, j) => j !== i))}>Remove</button></div>
+                </div>
+                {f.type === "choice" && <div className="mt-2"><label className="text-xs text-slate-600">Options (one per line, at least two)</label>
+                  <textarea className={input} rows={3} value={(f.options ?? []).join("\n")} onChange={e => setField(i, { options: e.target.value.split("\n") })} /></div>}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-slate-500">Keys use lowercase letters, numbers and underscores, and must start with a letter or underscore.</p>
+        </section>
+
+        <section className={card}>
+          <h2 className="text-lg font-medium">Outcomes</h2>
+          <p className="mt-1 text-sm text-slate-600">How a finished call can be classified. One per line.</p>
+          <textarea className={input + " mt-3"} rows={5} value={v.outcomes.join("\n")} onChange={e => set("outcomes", e.target.value.split("\n"))} aria-label="Outcomes" />
+        </section>
+
+        <section className={card}>
+          <h2 className="text-lg font-medium">Call handling</h2>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            <div><label className={label} htmlFor="xfer">Transfer to a human</label><input id="xfer" className={input} inputMode="tel" value={v.transferNumber} onChange={e => set("transferNumber", e.target.value)} placeholder="+91 98765 43210" />
+              <p className="mt-1 text-xs text-slate-500">Optional. Indian mobile number.</p></div>
+            <div><label className={label} htmlFor="vm">If voicemail answers</label>
+              <select id="vm" className={input} value={v.voicemail} onChange={e => set("voicemail", e.target.value as VoicemailMode)}>{VOICEMAIL_MODES.map(m => <option key={m} value={m}>{VOICEMAIL_LABELS[m]}</option>)}</select></div>
+            <div><label className={label} htmlFor="dur">Max call length (seconds)</label><input id="dur" type="number" className={input} min={MAX_DURATION_MIN} max={MAX_DURATION_MAX} value={v.maxDurationSec} onChange={e => set("maxDurationSec", Number(e.target.value))} /></div>
+          </div>
+        </section>
+      </fieldset>
+
+      <div className="sticky bottom-0 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+        {res && !res.ok && <div role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{res.message}{res.details && res.details.length > 1 && <ul className="mt-1 list-disc pl-5">{res.details.slice(1).map((d, i) => <li key={i}>{d}</li>)}</ul>}</div>}
+        {res?.ok && <div role="status" className="mb-2 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{res.message}</div>}
+        {readOnly ? <p className="text-sm text-slate-600">You have read-only access to this agent.</p> : (
+          <div className="flex items-center gap-3">
+            <button disabled={pending} className="rounded-md bg-brand px-5 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">{pending ? "Saving…" : isLive ? "Save as new version" : "Save"}</button>
+            {isLive && <span className="text-xs text-slate-500">This agent is live. Saving creates a new version; running campaigns keep the version they started with.</span>}
+          </div>
+        )}
+      </div>
+    </form>
+  );
+}

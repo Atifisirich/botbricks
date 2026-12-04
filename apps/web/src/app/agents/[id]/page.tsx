@@ -1,0 +1,62 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getSession } from "@/lib/session";
+import { getAgent, listVoices, providerLanguages } from "@/lib/agents/store";
+import { query } from "@/lib/db";
+import { removeKnowledgeAction, setStatusAction, uploadKnowledgeAction } from "../actions";
+import { Banner } from "../ui";
+import BuilderForm, { type BuilderInitial } from "./builder-form";
+import TestPanel from "./test-panel";
+
+export const dynamic = "force-dynamic";
+
+export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; error?: string }> }) {
+  const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
+  const agent = await getAgent(s.tenantId, id); // tenant-scoped: another tenant's id is simply "not found"
+  if (!agent) notFound();
+  const [voices, langs, tenant] = await Promise.all([listVoices(), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId])]);
+  const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
+  const c = agent.config;
+  const initial: BuilderInitial = {
+    name: agent.name, job: c.job, description: agent.description ?? "", voiceId: c.voiceId ?? "", languages: c.languages, openingLine: c.openingLine, instructions: c.instructions,
+    knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
+  };
+  const badge = agent.status === "active" ? "bg-green-100 text-green-800" : agent.status === "paused" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
+  return (
+    <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
+      <div>
+        <Link href="/agents" className="text-sm text-brand">← Calling Agents</Link>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold">{agent.name} <span className={`ml-2 rounded px-2 py-0.5 align-middle text-xs font-normal ${badge}`}>{agent.status}</span>
+            <span className="ml-2 align-middle text-xs font-normal text-slate-500">version {agent.currentVersion}</span></h1>
+          {!readOnly && agent.status !== "archived" && (
+            <form action={setStatusAction}><input type="hidden" name="agentId" value={agent.id} /><input type="hidden" name="back" value="detail" /><input type="hidden" name="to" value={agent.status === "active" ? "paused" : "active"} />
+              <button className={`rounded-md px-4 py-2 text-sm font-medium ${agent.status === "active" ? "border border-amber-400 text-amber-800 hover:bg-amber-50" : "bg-green-600 text-white hover:bg-green-700"}`}>{agent.status === "active" ? "Pause agent" : "Activate agent"}</button></form>
+          )}
+        </div>
+        <Banner msg={sp.msg} error={sp.error} />
+      </div>
+
+      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} />
+
+      <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <h2 className="text-lg font-medium">Uploaded documents</h2>
+        <p className="mt-1 text-sm text-slate-600">PDF, DOCX or TXT up to 5 MB. We read the text on our servers and add it to the knowledge base straight away.</p>
+        {agent.knowledgeDocs.length > 0 && <ul className="mt-3 divide-y divide-slate-100 text-sm">{agent.knowledgeDocs.map(d => (
+          <li key={d.id} className="flex items-center justify-between gap-3 py-2"><span>{d.title} <span className="text-xs text-slate-500">({d.chars.toLocaleString()} characters)</span></span>
+            {!readOnly && <form action={removeKnowledgeAction}><input type="hidden" name="agentId" value={agent.id} /><input type="hidden" name="docId" value={d.id} /><button className="text-red-700 hover:underline">Remove</button></form>}</li>))}</ul>}
+        {!readOnly && <form action={uploadKnowledgeAction} className="mt-3 flex flex-wrap items-center gap-3">
+          <input type="hidden" name="agentId" value={agent.id} />
+          <input type="file" name="file" accept=".pdf,.docx,.txt" required className="text-sm" aria-label="Knowledge document" />
+          <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Upload</button></form>}
+      </section>
+
+      <TestPanel agentId={agent.id} disabled={readOnly} />
+
+      <section className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm sm:p-5">
+        <h2 className="text-lg font-medium">Version history</h2>
+        <ul className="mt-2 space-y-1 text-slate-600">{agent.versions.map(v => <li key={v.version}>Version {v.version} · {new Date(v.createdAt).toLocaleString("en-IN")}{v.version === agent.currentVersion ? " (current)" : ""}</li>)}</ul>
+      </section>
+    </main>
+  );
+}

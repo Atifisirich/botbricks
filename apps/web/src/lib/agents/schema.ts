@@ -1,0 +1,113 @@
+import { z } from "zod";
+import { toE164IN } from "@botbricks/core";
+import { enforceDisclosure, hasDisclosure } from "@botbricks/channels";
+
+/** Plain-English error that is safe to show to end users. */
+export class AppError extends Error {
+  constructor(message: string, readonly code: "validation" | "forbidden" | "not_found" | "limit" = "validation", readonly details: string[] = []) { super(message); this.name = "AppError"; }
+}
+
+import { LANGUAGES, FIELD_KEY_RE, FIELD_TYPES, VOICEMAIL_MODES, MAX_DURATION_MIN, MAX_DURATION_MAX, type LanguageCode } from "./constants";
+export * from "./constants";
+const LANG_CODES = LANGUAGES.map(l => l.code) as [LanguageCode, ...LanguageCode[]];
+
+export const fieldSchema = z.object({
+  key: z.string().regex(FIELD_KEY_RE, "must start with a lowercase letter or underscore and use only lowercase letters, numbers and underscores (max 64 characters)"),
+  label: z.string().trim().min(1, "needs a label").max(80, "label is too long (max 80 characters)"),
+  type: z.enum(FIELD_TYPES, { errorMap: () => ({ message: "pick a valid type" }) }),
+  options: z.array(z.string().trim().min(1).max(60)).max(20, "too many options (max 20)").optional(),
+  required: z.boolean().default(false),
+});
+export type FieldInput = z.infer<typeof fieldSchema>;
+
+const optionalText = (max: number, what: string) => z.string().trim().max(max, `${what} is too long (max ${max} characters)`).default("");
+
+export const agentInputSchema = z.object({
+  name: z.string().trim().min(1, "Give the agent a name").max(120, "Name is too long (max 120 characters)"),
+  job: optionalText(200, "Job"),
+  description: optionalText(1000, "Description"),
+  voiceId: z.string().trim().max(120).optional().transform(v => v || undefined),
+  languages: z.array(z.enum(LANG_CODES, { errorMap: () => ({ message: "Unsupported language" }) })).min(1, "Pick at least one language"),
+  openingLine: optionalText(500, "Opening line"),
+  instructions: optionalText(8000, "Instructions"),
+  knowledgeText: optionalText(200_000, "Knowledge base text"),
+  fields: z.array(fieldSchema).max(30, "Too many fields (max 30)").default([]),
+  outcomes: z.array(z.string().trim().min(1).max(60, "Outcome is too long (max 60 characters)")).max(20, "Too many outcomes (max 20)").default([]),
+  transferNumber: z.string().trim().optional().transform(v => v || undefined),
+  voicemail: z.enum(VOICEMAIL_MODES, { errorMap: () => ({ message: "Pick a voicemail behaviour" }) }).default("hangup"),
+  maxDurationSec: z.coerce.number({ invalid_type_error: "Max call length must be a number" }).int("Max call length must be a whole number")
+    .min(MAX_DURATION_MIN, `Max call length must be at least ${MAX_DURATION_MIN} seconds`).max(MAX_DURATION_MAX, `Max call length can be at most ${MAX_DURATION_MAX / 60} minutes`).default(300),
+});
+export type AgentInput = z.input<typeof agentInputSchema>;
+
+/** What is stored in agent_versions.config (camelCase keys are what the worker's snapshot loader reads). */
+export interface AgentConfig {
+  job: string; voiceId?: string; languages: LanguageCode[]; openingLine: string; instructions: string;
+  outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
+  fields: FieldInput[];
+}
+export interface NormalizedAgent { name: string; description: string; knowledgeText: string; config: AgentConfig }
+
+export interface NormalizeCtx { businessName: string; recording?: boolean; /** Language codes the voice provider can speak; Urdu only allowed if listed. */ providerLanguages?: string[] }
+
+/** Looser than hasDisclosure(): also accepts the "automated AI assistant" wording our templates use, so we do not double-disclose. */
+export function isDisclosed(line: string) { return hasDisclosure(line) || /\bautomated\s+(ai\s+)?(voice\s+)?assistant\b/i.test(line); }
+/** Always returns an opening line that contains the AI disclosure (and recording notice). */
+export function ensureDisclosure(opening: string, businessName: string, recording = true): string {
+  if (isDisclosed(opening)) {
+    let line = opening.trim();
+    if (recording && !/record/i.test(line)) line += " This call may be recorded.";
+    return line;
+  }
+  return enforceDisclosure(opening, businessName, recording);
+}
+
+function fieldProblems(fields: FieldInput[]): string[] {
+  const out: string[] = [], seen = new Set<string>();
+  for (const f of fields) {
+    if (seen.has(f.key)) out.push(`Two fields use the key "${f.key}". Each field needs its own key.`);
+    seen.add(f.key);
+    if (f.type === "choice" && (!f.options || f.options.length < 2)) out.push(`Field "${f.label}" is a choice, so it needs at least two options.`);
+  }
+  return out;
+}
+
+const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "fields"]);
+function describeIssue(path: (string | number)[], message: string): string {
+  const [a, i, b] = path;
+  if (a === "fields" && typeof i === "number") return `Field ${i + 1}${b ? ` (${String(b)})` : ""}: ${message}`;
+  return TOP_LEVEL.has(String(a)) || a === undefined ? message : `${String(a)}: ${message}`;
+}
+
+/** Validate raw form input and produce the stored shape. Throws AppError with plain-English messages. */
+export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): NormalizedAgent {
+  const parsed = agentInputSchema.safeParse(raw);
+  if (!parsed.success) {
+    const details = parsed.error.issues.map(i => describeIssue(i.path, i.message));
+    throw new AppError(details[0] ?? "Please check the form.", "validation", details);
+  }
+  const d = parsed.data;
+  const problems = fieldProblems(d.fields);
+  if (d.languages.includes("ur") && !(ctx.providerLanguages ?? []).includes("ur")) problems.push("Urdu is not supported by the current voice provider. Remove Urdu or switch provider.");
+  let transferNumber: string | undefined;
+  if (d.transferNumber) {
+    transferNumber = toE164IN(d.transferNumber) ?? undefined;
+    if (!transferNumber) problems.push("The transfer number is not valid. Enter an Indian mobile number, for example 98765 43210 or +91 98765 43210.");
+  }
+  if (problems.length) throw new AppError(problems[0]!, "validation", problems);
+  const outcomes = [...new Set(d.outcomes)];
+  const fields = d.fields.map(f => ({ ...f, options: f.type === "choice" ? [...new Set(f.options ?? [])] : undefined }));
+  return {
+    name: d.name, description: d.description, knowledgeText: d.knowledgeText,
+    config: {
+      job: d.job, voiceId: d.voiceId, languages: [...new Set(d.languages)], openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true),
+      instructions: d.instructions, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields,
+    },
+  };
+}
+
+export type Role = "tenant_admin" | "agent_manager" | "viewer";
+export function assertCanWrite(role: Role) { if (role === "viewer") throw new AppError("Your role is read-only. Ask an admin or agent manager to make this change.", "forbidden"); }
+
+/** Fill {{business_name}} in template text. Other {{vars}} are per-contact and stay as-is. */
+export const fillBusinessName = (s: string, name: string) => s.replaceAll("{{business_name}}", name);
