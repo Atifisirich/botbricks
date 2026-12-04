@@ -16,7 +16,7 @@ const fmt = (v: unknown): string => v === null || v === undefined ? "-" : typeof
 /** Simulate a call for the SAVED agent on the mock provider. Nothing is stored or billed. */
 export async function simulateCall(ctx: Ctx, agentId: string): Promise<SimulationResult> {
   assertCanWrite(ctx.role); // test calls are an editing tool; viewers are read-only
-  const a = await getAgent(ctx.tenantId, agentId);
+  const a = await getAgent(ctx.tenantId, agentId, ctx.branchIds);
   if (!a) throw new AppError("We could not find that agent.", "not_found");
   const snapshot: AgentSnapshot = {
     agentId: a.id, version: a.currentVersion, name: a.name, openingLine: a.config.openingLine, instructions: a.config.instructions, languages: a.config.languages,

@@ -2,14 +2,16 @@ import type { PoolClient } from "pg";
 import { canActivateAgent, type Entitlement } from "@botbricks/core";
 import { MockVoiceProvider, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
 import { pool } from "../db";
+import { assembleKnowledge, type KnowledgeBudget } from "./knowledge";
+import { branchAllowed, branchCond, chooseBranch, type BranchIds } from "../auth/branch";
 import { AppError, assertCanWrite, fillBusinessName, normalizeAgentInput, ensureDisclosure, type AgentConfig, type AgentInput, type FieldInput, type Role } from "./schema";
 
 /** Who is acting. Always built from the session, never from request input. */
-export interface Ctx { tenantId: string; userId: string; role: Role }
+export interface Ctx { tenantId: string; userId: string; role: Role; /** memberships.branch_ids; empty/undefined = all branches */ branchIds?: string[] }
 
 export type AgentStatus = "draft" | "active" | "paused" | "archived";
 export interface AgentRow { id: string; name: string; description: string | null; status: AgentStatus; currentVersion: number; templateId: string | null; createdAt: string }
-export interface AgentDetail extends AgentRow { config: AgentConfig; fields: FieldInput[]; knowledgeText: string; knowledgeDocs: { id: string; title: string; source: string | null; chars: number }[]; versions: { version: number; createdAt: string }[] }
+export interface AgentDetail extends AgentRow { config: AgentConfig; fields: FieldInput[]; knowledgeText: string; knowledgeDocs: { id: string; title: string; source: string | null; chars: number }[]; versions: { version: number; createdAt: string }[]; knowledgeBudget: KnowledgeBudget }
 
 /** One shared provider instance for the app (mock for now; swap by config later). */
 const g = globalThis as unknown as { __bbVoice?: VoiceProvider };
@@ -39,6 +41,30 @@ async function audit(c: PoolClient, ctx: Ctx, action: string, agentId: string, m
   await c.query("insert into audit_logs(tenant_id,actor_id,action,target_type,target_id,meta) values ($1,$2,$3,'agent',$4,$5)", [ctx.tenantId, ctx.userId, action, agentId, JSON.stringify(meta)]);
 }
 
+async function knowledgeBudget(c: PoolClient | typeof pool, tenantId: string, agentId: string): Promise<KnowledgeBudget> {
+  const docs = await q<{ title: string; content: string; source: string | null }>(c,
+    "select title, content, source from knowledge_docs where tenant_id=$1 and (agent_id=$2 or agent_id is null) order by created_at, id", [tenantId, agentId]);
+  return assembleKnowledge(docs);
+}
+/**
+ * Re-pin the knowledge snapshot after a document change. Draft agents are updated in place; active/paused agents get a NEW version
+ * (copy of the current config + new knowledge) so campaigns pinned to the earlier version keep their knowledge unchanged.
+ * Caller must hold the agents row lock. Returns the version that now carries the knowledge.
+ */
+async function repinKnowledge(c: PoolClient, ctx: Ctx, a: { id: string; status: string; current_version: number }): Promise<number> {
+  const cur = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [a.id, ctx.tenantId, a.current_version]))[0];
+  const knowledge = (await knowledgeBudget(c, ctx.tenantId, a.id)).parts;
+  const config = { ...(cur?.config ?? {}), knowledge };
+  if (a.status === "active" || a.status === "paused") {
+    const version = a.current_version + 1;
+    await c.query("insert into agent_versions(tenant_id,agent_id,version,config,created_by) values ($1,$2,$3,$4,$5)", [ctx.tenantId, a.id, version, JSON.stringify(config), ctx.userId]);
+    await c.query("update agents set current_version=$3 where id=$1 and tenant_id=$2", [a.id, ctx.tenantId, version]);
+    return version;
+  }
+  await c.query("update agent_versions set config=$4 where agent_id=$1 and tenant_id=$2 and version=$3", [a.id, ctx.tenantId, a.current_version, JSON.stringify(config)]);
+  return a.current_version;
+}
+
 // ---------- reads ----------
 export async function getEntitlement(tenantId: string): Promise<(Entitlement & { found: boolean })> {
   const r = (await q<{ max_active_agents: number; max_users: number; max_concurrent: number; expires_at: Date | null }>(pool,
@@ -49,16 +75,18 @@ export async function getEntitlement(tenantId: string): Promise<(Entitlement & {
 
 const mapAgent = (r: any): AgentRow => ({ id: r.id, name: r.name, description: r.description, status: r.status, currentVersion: r.current_version, templateId: r.template_id, createdAt: new Date(r.created_at).toISOString() });
 
-export async function listAgents(tenantId: string): Promise<{ agents: AgentRow[]; activeCount: number; maxActive: number; hasEntitlement: boolean; expired: boolean }> {
-  const rows = await q(pool, "select a.* from agents a join products p on p.id=a.product_id where a.tenant_id=$1 and p.slug='calling' and a.status<>'archived' order by a.created_at desc", [tenantId]);
+export async function listAgents(tenantId: string, branchIds?: BranchIds): Promise<{ agents: AgentRow[]; activeCount: number; maxActive: number; hasEntitlement: boolean; expired: boolean }> {
+  const params: unknown[] = [tenantId];
+  const bc = branchCond(branchIds, "a.branch_id", params);
+  const rows = await q(pool, `select a.* from agents a join products p on p.id=a.product_id where a.tenant_id=$1 and p.slug='calling' and a.status<>'archived' and ${bc} order by a.created_at desc`, params);
   const agents = rows.map(mapAgent), e = await getEntitlement(tenantId);
   return { agents, activeCount: agents.filter(a => a.status === "active").length, maxActive: e.maxActiveAgents, hasEntitlement: e.found, expired: !!e.expiresAt && e.expiresAt <= new Date() };
 }
 
-export async function getAgent(tenantId: string, agentId: string): Promise<AgentDetail | null> {
+export async function getAgent(tenantId: string, agentId: string, branchIds?: BranchIds): Promise<AgentDetail | null> {
   if (!/^[0-9a-f-]{36}$/i.test(agentId)) return null;
   const a = (await q(pool, "select * from agents where id=$1 and tenant_id=$2", [agentId, tenantId]))[0];
-  if (!a) return null;
+  if (!a || !branchAllowed(branchIds, a.branch_id)) return null;
   const v = (await q<{ config: AgentConfig }>(pool, "select config from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, tenantId, a.current_version]))[0];
   const fields = await q<any>(pool, "select key,label,type,options,required from collect_fields where agent_id=$1 and tenant_id=$2 order by sort_order", [agentId, tenantId]);
   const docs = await q<any>(pool, "select id,title,source,content from knowledge_docs where agent_id=$1 and tenant_id=$2 order by created_at", [agentId, tenantId]);
@@ -73,6 +101,7 @@ export async function getAgent(tenantId: string, agentId: string): Promise<Agent
     knowledgeText: typed?.content ?? "",
     knowledgeDocs: docs.filter(d => d.source !== "typed").map(d => ({ id: d.id, title: d.title, source: d.source, chars: (d.content as string).length })),
     versions: versions.map(x => ({ version: x.version, createdAt: new Date(x.created_at).toISOString() })),
+    knowledgeBudget: await knowledgeBudget(pool, tenantId, agentId),
   };
 }
 
@@ -92,9 +121,12 @@ export async function listTemplates(tenantId: string): Promise<{ mine: TemplateR
 const DEFAULT_OUTCOMES = ["Interested", "Not interested", "Call back later", "Wrong number"];
 
 /** Create a draft agent from a template (any category) or blank. */
-export async function createAgent(ctx: Ctx, opts: { templateId?: string; name?: string }): Promise<string> {
+export async function createAgent(ctx: Ctx, opts: { templateId?: string; name?: string; branchId?: string | null }): Promise<string> {
   assertCanWrite(ctx.role);
+  const pick = chooseBranch(ctx.branchIds, opts.branchId);
+  if ("error" in pick) throw new AppError(pick.error, "forbidden");
   return tx(async c => {
+    if (pick.branchId && !(/^[0-9a-f-]{36}$/i.test(pick.branchId) && (await q(c, "select 1 from branches where id=$1 and tenant_id=$2", [pick.branchId, ctx.tenantId]))[0])) throw new AppError("That branch was not found.", "not_found");
     const biz = await businessName(c, ctx.tenantId), productId = await callingProductId(c);
     let name = opts.name?.trim() || "Untitled agent", description = "", knowledgeText = "";
     let config: AgentConfig = { job: "", languages: ["en"], openingLine: ensureDisclosure("How can we help you today?", biz), instructions: "", outcomes: DEFAULT_OUTCOMES, voicemail: "hangup", maxDurationSec: 300, fields: [] };
@@ -112,8 +144,8 @@ export async function createAgent(ctx: Ctx, opts: { templateId?: string; name?: 
       };
       knowledgeText = "";
     }
-    const a = (await q<{ id: string }>(c, "insert into agents(tenant_id,product_id,name,description,status,current_version,template_id,created_by) values ($1,$2,$3,$4,'draft',1,$5,$6) returning id",
-      [ctx.tenantId, productId, name, description, templateId, ctx.userId]))[0]!;
+    const a = (await q<{ id: string }>(c, "insert into agents(tenant_id,product_id,name,description,status,current_version,template_id,created_by,branch_id) values ($1,$2,$3,$4,'draft',1,$5,$6,$7) returning id",
+      [ctx.tenantId, productId, name, description, templateId, ctx.userId, pick.branchId]))[0]!;
     await c.query("insert into agent_versions(tenant_id,agent_id,version,config,created_by) values ($1,$2,1,$3,$4)", [ctx.tenantId, a.id, JSON.stringify(config), ctx.userId]);
     await replaceFields(c, ctx.tenantId, a.id, config.fields);
     if (knowledgeText) await c.query("insert into knowledge_docs(tenant_id,agent_id,title,content,source) values ($1,$2,'Knowledge base',$3,'typed')", [ctx.tenantId, a.id, knowledgeText]);
@@ -138,34 +170,44 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
   const langs = await providerLanguages();
   return tx(async c => {
     const a = (await q<any>(c, "select * from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
-    if (!a) throw new AppError("We could not find that agent.", "not_found");
+    if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
     const bump = a.status === "active" || a.status === "paused";
     const version = bump ? a.current_version + 1 : a.current_version;
+    await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);
+    if (n.knowledgeText) await c.query("insert into knowledge_docs(tenant_id,agent_id,title,content,source) values ($1,$2,'Knowledge base',$3,'typed')", [ctx.tenantId, agentId, n.knowledgeText]);
+    // Pin the knowledge into THIS version's config so running campaigns never read it live.
+    n.config.knowledge = (await knowledgeBudget(c, ctx.tenantId, agentId)).parts;
     if (bump) await c.query("insert into agent_versions(tenant_id,agent_id,version,config,created_by) values ($1,$2,$3,$4,$5)", [ctx.tenantId, agentId, version, JSON.stringify(n.config), ctx.userId]);
     else await c.query("update agent_versions set config=$4 where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, version, JSON.stringify(n.config)]);
     await c.query("update agents set name=$3, description=$4, current_version=$5 where id=$1 and tenant_id=$2", [agentId, ctx.tenantId, n.name, n.description, version]);
     await replaceFields(c, ctx.tenantId, agentId, n.config.fields);
-    await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);
-    if (n.knowledgeText) await c.query("insert into knowledge_docs(tenant_id,agent_id,title,content,source) values ($1,$2,'Knowledge base',$3,'typed')", [ctx.tenantId, agentId, n.knowledgeText]);
     await audit(c, ctx, bump ? "agent.new_version" : "agent.update", agentId, { version });
     return { version, newVersion: bump, openingLine: n.config.openingLine };
   });
 }
 
-export async function addKnowledgeDoc(ctx: Ctx, agentId: string, title: string, content: string): Promise<void> {
+export async function addKnowledgeDoc(ctx: Ctx, agentId: string, title: string, content: string): Promise<{ version: number; newVersion: boolean }> {
   assertCanWrite(ctx.role);
-  await tx(async c => {
-    const a = (await q(c, "select id from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
-    if (!a) throw new AppError("We could not find that agent.", "not_found");
+  return tx(async c => {
+    const a = (await q<any>(c, "select * from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
+    if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
+    if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     await c.query("insert into knowledge_docs(tenant_id,agent_id,title,content,source) values ($1,$2,$3,$4,$5)", [ctx.tenantId, agentId, title.slice(0, 200), content, "upload"]);
-    await audit(c, ctx, "agent.knowledge_upload", agentId, { title });
+    const version = await repinKnowledge(c, ctx, a);
+    await audit(c, ctx, "agent.knowledge_upload", agentId, { title, version });
+    return { version, newVersion: version !== a.current_version };
   });
 }
 export async function removeKnowledgeDoc(ctx: Ctx, agentId: string, docId: string): Promise<void> {
   assertCanWrite(ctx.role);
-  await pool.query("delete from knowledge_docs where id=$1 and agent_id=$2 and tenant_id=$3 and source<>'typed'", [docId, agentId, ctx.tenantId]);
+  await tx(async c => {
+    const a = (await q<any>(c, "select * from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
+    if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
+    const r = await c.query("delete from knowledge_docs where id=$1 and agent_id=$2 and tenant_id=$3 and source<>'typed'", [docId, agentId, ctx.tenantId]);
+    if (r.rowCount) { const version = await repinKnowledge(c, ctx, a); await audit(c, ctx, "agent.knowledge_remove", agentId, { docId, version }); }
+  });
 }
 
 /** Readiness check shown before activation. */
@@ -182,7 +224,7 @@ export async function activateAgent(ctx: Ctx, agentId: string): Promise<void> {
   assertCanWrite(ctx.role);
   await tx(async c => {
     const a = (await q<any>(c, "select * from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
-    if (!a) throw new AppError("We could not find that agent.", "not_found");
+    if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     if (a.status === "active") return;
     if (a.status === "archived") throw new AppError("Archived agents cannot be activated.");
     const v = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and version=$2", [agentId, a.current_version]))[0];
@@ -193,6 +235,11 @@ export async function activateAgent(ctx: Ctx, agentId: string): Promise<void> {
     const active = Number((await q<any>(c, "select count(*)::int n from agents where tenant_id=$1 and status='active' and product_id=$2", [ctx.tenantId, a.product_id]))[0]!.n);
     const verdict = canActivateAgent({ maxActiveAgents: ent.max_active_agents, maxUsers: ent.max_users, maxConcurrentCalls: ent.max_concurrent, expiresAt: ent.expires_at }, active);
     if (!verdict.ok) throw new AppError(verdict.reason ?? "Your plan does not allow another active agent.", "limit");
+    // Publish = pin knowledge into the version being activated (in place; it has no running campaigns yet) unless it was already pinned.
+    if (!Array.isArray((v?.config as AgentConfig | undefined)?.knowledge)) {
+      const knowledge = (await knowledgeBudget(c, ctx.tenantId, agentId)).parts;
+      await c.query("update agent_versions set config = config || $4::jsonb where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, a.current_version, JSON.stringify({ knowledge })]);
+    }
     await c.query("update agents set status='active' where id=$1 and tenant_id=$2", [agentId, ctx.tenantId]);
     await audit(c, ctx, "agent.activate", agentId);
   });
@@ -201,10 +248,12 @@ export async function activateAgent(ctx: Ctx, agentId: string): Promise<void> {
 export async function pauseAgent(ctx: Ctx, agentId: string): Promise<void> {
   assertCanWrite(ctx.role);
   await tx(async c => {
+    const own = (await q<any>(c, "select branch_id from agents where id=$1 and tenant_id=$2", [agentId, ctx.tenantId]))[0];
+    if (!own || !branchAllowed(ctx.branchIds, own.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     const r = await c.query("update agents set status='paused' where id=$1 and tenant_id=$2 and status='active'", [agentId, ctx.tenantId]);
     if (r.rowCount === 0) {
       const a = (await q(c, "select id from agents where id=$1 and tenant_id=$2", [agentId, ctx.tenantId]))[0];
-      if (!a) throw new AppError("We could not find that agent.", "not_found");
+      if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
       return; // already not active
     }
     await audit(c, ctx, "agent.pause", agentId);

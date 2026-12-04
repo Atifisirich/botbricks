@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function CampaignsPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const { ctx, db } = await requireCtx();
-  const rows = await listCampaigns(db, ctx.tenantId);
+  const rows = await listCampaigns(db, ctx.tenantId, ctx.branchIds);
   const canWrite = ctx.role !== "viewer";
   return (
     <Shell title="Campaigns" subtitle="Bulk calling: pick an agent and a list, set the schedule, then start." flash={{ error: first(sp.error), ok: first(sp.ok) }}

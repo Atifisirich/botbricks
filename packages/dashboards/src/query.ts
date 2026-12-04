@@ -16,6 +16,8 @@ export interface QueryOptions {
   now?: Date;
   /** Dashboard-level scope: per-agent dashboard / branch filter. Validated against the tenant. */
   scope?: { agentId?: string; branchId?: string };
+  /** Branch-level access of the viewing member (memberships.branch_ids). Non-empty = only rows of these branches; ALWAYS applied server-side, parameterized. */
+  branchIds?: readonly string[];
 }
 export type Unit = "count" | "minutes" | "seconds" | "rupees" | "score" | "percent" | "number";
 export interface WidgetResult {
@@ -126,7 +128,10 @@ async function plan(db: Queryable, tenantId: string, cfg: WidgetConfig, opts: Qu
     if (!(await ownedBy(db, "agents", tenantId, opts.scope.agentId))) throw new WidgetQueryError("Agent not found for this tenant");
     where.push(`c.agent_id = ${params.add(opts.scope.agentId)}::uuid`); agentScope = opts.scope.agentId;
   }
+  const restricted = opts.branchIds && opts.branchIds.length > 0 ? opts.branchIds : null;
+  if (restricted) where.push(`coalesce(c.branch_id, a.branch_id) = any(${params.add([...restricted])}::uuid[])`);
   if (opts.scope?.branchId) {
+    if (restricted && !restricted.includes(opts.scope.branchId)) throw new WidgetQueryError("Branch not found for this tenant");
     if (!(await ownedBy(db, "branches", tenantId, opts.scope.branchId))) throw new WidgetQueryError("Branch not found for this tenant");
     where.push(`coalesce(c.branch_id, a.branch_id) = ${params.add(opts.scope.branchId)}::uuid`);
   }

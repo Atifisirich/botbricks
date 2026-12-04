@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function CallDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const { id } = await params; const sp = await searchParams;
   const { ctx, db } = await requireCtx();
-  const d = await getCallDetail(db, ctx.tenantId, id);
+  const d = await getCallDetail(db, ctx.tenantId, id, ctx.branchIds);
   if (!d) notFound();
   const assignees = await listAssignees(db, ctx.tenantId);
   const rec = d.recordingPath ? `/api/recordings/${id}` : null; // signed/redirected server-side (works for storage objects and http(s) URLs)

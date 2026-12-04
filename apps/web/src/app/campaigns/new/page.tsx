@@ -14,7 +14,7 @@ export default async function NewCampaignPage({ searchParams }: { searchParams: 
   const { ctx, db } = await requireCtx();
   if (ctx.role === "viewer") redirect("/campaigns?error=" + encodeURIComponent("Your role is read-only, so you cannot create campaigns."));
   const [agents, lists, segments, packMax, rate, wallet] = await Promise.all([
-    listCampaignAgents(db, ctx.tenantId), listsWithCounts(db, ctx.tenantId), segmentsByList(db, ctx.tenantId),
+    listCampaignAgents(db, ctx.tenantId, ctx.branchIds), listsWithCounts(db, ctx.tenantId, ctx.branchIds), segmentsByList(db, ctx.tenantId, ctx.branchIds),
     getPackMaxConcurrent(db, ctx.tenantId), getTenantRate(db, ctx.tenantId), getWallet(db, ctx.tenantId)]);
   const blocked = agents.length === 0 ? "You need an active calling agent first." : lists.length === 0 ? "You need a contact list first." : null;
   return (

@@ -40,7 +40,7 @@ export async function POST(req: Request) {
     }
     if (intent === "import") {
       const listId = String(form.get("listId") ?? "") || undefined;
-      const r = await importContacts(db, ctx, { listId, newListName: String(form.get("newListName") ?? ""), listTags: normalizeTags(String(form.get("listTags") ?? "")), contactTags: normalizeTags(String(form.get("contactTags") ?? "")), rows });
+      const r = await importContacts(db, ctx, { listId, branchId: String(form.get("branchId") ?? "") || null, newListName: String(form.get("newListName") ?? ""), listTags: normalizeTags(String(form.get("listTags") ?? "")), contactTags: normalizeTags(String(form.get("contactTags") ?? "")), rows });
       return NextResponse.json({ listId: r.listId, imported: r.imported, alreadyInList: r.alreadyInList, invalid: r.invalid.length, duplicates: r.duplicates.length, dnc: r.dncBlocked.length,
         problems: [...r.invalid, ...r.duplicates].sort((a, b) => a.row - b.row).slice(0, LIMIT) });
     }

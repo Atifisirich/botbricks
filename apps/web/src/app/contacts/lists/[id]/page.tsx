@@ -11,10 +11,10 @@ const PAGE = 50;
 export default async function ListPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const { id } = await params; const sp = await searchParams;
   const { ctx, db } = await requireCtx();
-  const list = await getList(db, ctx.tenantId, id);
+  const list = await getList(db, ctx.tenantId, id, ctx.branchIds);
   if (!list) notFound();
   const q = first(sp.q), tag = first(sp.tag), page = pageParam(sp.page);
-  const [{ rows, total }, segments] = await Promise.all([listContacts(db, ctx.tenantId, { listId: id, q, tag, page, pageSize: PAGE }), listSegments(db, ctx.tenantId, id)]);
+  const [{ rows, total }, segments] = await Promise.all([listContacts(db, ctx.tenantId, { listId: id, q, tag, page, pageSize: PAGE }, ctx.branchIds), listSegments(db, ctx.tenantId, id, ctx.branchIds)]);
   const canWrite = ctx.role !== "viewer";
   const customKeys = [...new Set(rows.flatMap(r => Object.keys(r.custom ?? {})))].slice(0, 6);
   return (

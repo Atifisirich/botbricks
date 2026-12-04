@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function ContactsPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const { ctx, db } = await requireCtx();
-  const lists = await listsWithCounts(db, ctx.tenantId);
+  const lists = await listsWithCounts(db, ctx.tenantId, ctx.branchIds);
   const canWrite = ctx.role !== "viewer";
   return (
     <Shell title="Contacts" subtitle="Lists you can call. Numbers on a do-not-contact list are never dialled." flash={{ error: first(sp.error), ok: first(sp.ok) }}

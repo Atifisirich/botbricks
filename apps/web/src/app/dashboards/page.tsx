@@ -10,8 +10,8 @@ export default async function Dashboards() {
   const s = await getSession();
   const canEdit = s.role !== "viewer";
   const [list, homeId, agents] = await Promise.all([
-    listDashboards(pool, s.tenantId), resolveHomeDashboardId(pool, s.tenantId, s.role),
-    pool.query("select id, name from agents where tenant_id = $1 and status <> 'archived' order by name", [s.tenantId]).then(r => r.rows as { id: string; name: string }[]),
+    listDashboards(pool, s.tenantId, s.branchIds), resolveHomeDashboardId(pool, s.tenantId, s.role, s.branchIds),
+    pool.query("select id, name from agents where tenant_id = $1 and status <> 'archived' and ($2::uuid[] is null or branch_id = any($2::uuid[])) order by name", [s.tenantId, s.branchIds.length ? s.branchIds : null]).then(r => r.rows as { id: string; name: string }[]),
   ]);
   const withDash = new Set(list.filter(d => d.agent_id).map(d => d.agent_id));
   return <main className="mx-auto max-w-6xl p-6">

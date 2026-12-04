@@ -20,25 +20,52 @@ const UUID = z.string().uuid();
 export const SavedViewState = z.object({ branchId: UUID.optional() }).strict();
 export type SavedViewState = z.infer<typeof SavedViewState>;
 
+import { branchAllowed, branchCond, isRestricted, type BranchIds } from "../auth/branch";
+
 export class StoreError extends Error { constructor(m: string) { super(m); this.name = "StoreError"; } }
 
 const COLS = "id, name, agent_id, branch_id, is_home, shared, share_token, owner_id";
 
-export async function listDashboards(db: Db, tenantId: string): Promise<DashboardRow[]> {
-  return (await db.query(`select ${COLS} from dashboards where tenant_id = $1 order by is_home desc, agent_id nulls first, created_at`, [tenantId])).rows as DashboardRow[];
+/**
+ * Dashboards a branch-restricted member may open: those pinned to one of their branches, or tenant-wide ones (no branch) whose DATA is
+ * filtered to their branches by runWidgetQuery. Dashboards of another branch, or of an agent outside their branches, are hidden.
+ */
+function visibleSql(branchIds: BranchIds, params: unknown[], alias = "dashboards"): string {
+  if (!isRestricted(branchIds)) return "true";
+  params.push([...branchIds]);
+  const n = params.length;
+  return `(${alias}.branch_id is null or ${alias}.branch_id = any($${n}::uuid[])) and (${alias}.agent_id is null or exists (select 1 from agents ag where ag.id = ${alias}.agent_id and ag.branch_id = any($${n}::uuid[])))`;
 }
 
-export async function getDashboard(db: Db, tenantId: string, id: string): Promise<{ dashboard: DashboardRow; widgets: WidgetRow[] } | null> {
+export async function listDashboards(db: Db, tenantId: string, branchIds?: BranchIds): Promise<DashboardRow[]> {
+  const params: unknown[] = [tenantId];
+  const v = visibleSql(branchIds, params);
+  return (await db.query(`select ${COLS} from dashboards where tenant_id = $1 and ${v} order by is_home desc, agent_id nulls first, created_at`, params)).rows as DashboardRow[];
+}
+
+/** Throws StoreError("Dashboard not found") unless the dashboard exists in the tenant and is visible to the member. Used by every id-based action. */
+export async function assertVisible(db: Db, tenantId: string, id: string, branchIds?: BranchIds): Promise<void> {
+  if (!UUID.safeParse(id).success) throw new StoreError("Dashboard not found");
+  const params: unknown[] = [id, tenantId];
+  const v = visibleSql(branchIds, params);
+  if (!(await db.query(`select 1 from dashboards where id = $1 and tenant_id = $2 and ${v}`, params)).rows.length) throw new StoreError("Dashboard not found");
+}
+
+export async function getDashboard(db: Db, tenantId: string, id: string, branchIds?: BranchIds): Promise<{ dashboard: DashboardRow; widgets: WidgetRow[] } | null> {
   if (!UUID.safeParse(id).success) return null;
-  const d = (await db.query(`select ${COLS} from dashboards where id = $1 and tenant_id = $2`, [id, tenantId])).rows[0] as DashboardRow | undefined;
+  const params: unknown[] = [id, tenantId];
+  const v = visibleSql(branchIds, params);
+  const d = (await db.query(`select ${COLS} from dashboards where id = $1 and tenant_id = $2 and ${v}`, params)).rows[0] as DashboardRow | undefined;
   if (!d) return null;
   return { dashboard: d, widgets: await listWidgets(db, tenantId, id) };
 }
 
 /** Read-only share link: only resolves inside the tenant that owns the dashboard. */
-export async function getSharedDashboard(db: Db, tenantId: string, token: string) {
+export async function getSharedDashboard(db: Db, tenantId: string, token: string, branchIds?: BranchIds) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
-  const d = (await db.query(`select ${COLS} from dashboards where share_token = $1 and shared = true and tenant_id = $2`, [token, tenantId])).rows[0] as DashboardRow | undefined;
+  const params: unknown[] = [token, tenantId];
+  const v = visibleSql(branchIds, params);
+  const d = (await db.query(`select ${COLS} from dashboards where share_token = $1 and shared = true and tenant_id = $2 and ${v}`, params)).rows[0] as DashboardRow | undefined;
   return d ? { dashboard: d, widgets: await listWidgets(db, tenantId, d.id) } : null;
 }
 
@@ -51,12 +78,14 @@ async function listWidgets(db: Db, tenantId: string, dashboardId: string): Promi
 }
 
 /** Home resolution: saved default for the viewer's role, then the tenant home flag, then the first dashboard. */
-export async function resolveHomeDashboardId(db: Db, tenantId: string, role: Role): Promise<string | null> {
+export async function resolveHomeDashboardId(db: Db, tenantId: string, role: Role, branchIds?: BranchIds): Promise<string | null> {
+  const params: unknown[] = [tenantId, role];
+  const v = visibleSql(branchIds, params, "d");
   const r = (await db.query(
     `select coalesce(
-       (select sv.dashboard_id from saved_views sv join dashboards d on d.id = sv.dashboard_id and d.tenant_id = sv.tenant_id where sv.tenant_id = $1 and sv.role_default = $2::member_role limit 1),
-       (select id from dashboards where tenant_id = $1 and is_home and agent_id is null order by created_at limit 1),
-       (select id from dashboards where tenant_id = $1 order by created_at limit 1)) as id`, [tenantId, role])).rows[0];
+       (select sv.dashboard_id from saved_views sv join dashboards d on d.id = sv.dashboard_id and d.tenant_id = sv.tenant_id where sv.tenant_id = $1 and sv.role_default = $2::member_role and ${v} limit 1),
+       (select d.id from dashboards d where d.tenant_id = $1 and d.is_home and d.agent_id is null and ${v} order by d.created_at limit 1),
+       (select d.id from dashboards d where d.tenant_id = $1 and ${v} order by d.created_at limit 1)) as id`, params)).rows[0];
   return r?.id ?? null;
 }
 
@@ -67,10 +96,16 @@ async function assertOwned(db: Db, table: "agents" | "branches", tenantId: strin
 
 const Name = z.string().trim().min(1).max(120);
 
-export async function createDashboard(db: Db, tenantId: string, ownerId: string, input: { name: string; agentId?: string | null; branchId?: string | null }): Promise<string> {
+export async function createDashboard(db: Db, tenantId: string, ownerId: string, input: { name: string; agentId?: string | null; branchId?: string | null }, branchIds?: BranchIds): Promise<string> {
   const name = Name.parse(input.name);
-  if (input.agentId) await assertOwned(db, "agents", tenantId, input.agentId);
-  if (input.branchId) await assertOwned(db, "branches", tenantId, input.branchId);
+  if (input.agentId) {
+    await assertOwned(db, "agents", tenantId, input.agentId);
+    if (isRestricted(branchIds) && !branchAllowed(branchIds, (await db.query("select branch_id from agents where id = $1", [input.agentId])).rows[0]?.branch_id)) throw new StoreError("agent not found");
+  }
+  if (input.branchId) {
+    await assertOwned(db, "branches", tenantId, input.branchId);
+    if (!branchAllowed(branchIds, input.branchId)) throw new StoreError("branch not found");
+  }
   return (await db.query("insert into dashboards (tenant_id, agent_id, branch_id, name, owner_id) values ($1, $2, $3, $4, $5) returning id",
     [tenantId, input.agentId ?? null, input.branchId ?? null, name, ownerId])).rows[0].id;
 }
@@ -149,8 +184,9 @@ export async function setRoleDefault(db: Db, tenantId: string, dashboardId: stri
 export async function listSavedViews(db: Db, tenantId: string, dashboardId: string): Promise<SavedViewRow[]> {
   return (await db.query("select id, name, role_default, dashboard_id, state from saved_views where tenant_id = $1 and dashboard_id = $2 and role_default is null order by name", [tenantId, dashboardId])).rows as SavedViewRow[];
 }
-export async function saveView(db: Db, tenantId: string, dashboardId: string, name: string, state: unknown) {
+export async function saveView(db: Db, tenantId: string, dashboardId: string, name: string, state: unknown, branchIds?: BranchIds) {
   const s = SavedViewState.parse(state);
+  if (s.branchId && !branchAllowed(branchIds, s.branchId)) throw new StoreError("branch not found");
   if (s.branchId) await assertOwned(db, "branches", tenantId, s.branchId);
   if (!(await db.query("select 1 from dashboards where id = $1 and tenant_id = $2", [dashboardId, tenantId])).rows.length) throw new StoreError("Dashboard not found");
   await db.query("insert into saved_views (tenant_id, dashboard_id, name, state) values ($1, $2, $3, $4::jsonb)", [tenantId, dashboardId, Name.parse(name), JSON.stringify(s)]);
@@ -159,11 +195,15 @@ export async function deleteView(db: Db, tenantId: string, viewId: string) {
   await db.query("delete from saved_views where id = $1 and tenant_id = $2 and role_default is null", [viewId, tenantId]);
 }
 
-export async function listBranches(db: Db, tenantId: string) {
-  return (await db.query("select id, name from branches where tenant_id = $1 order by name", [tenantId])).rows as { id: string; name: string }[];
+/** Branches the member may pick in the selector: all of the tenant's, or only their own. */
+export async function listBranches(db: Db, tenantId: string, branchIds?: BranchIds) {
+  const params: unknown[] = [tenantId];
+  const bc = branchCond(branchIds, "id", params);
+  return (await db.query(`select id, name from branches where tenant_id = $1 and ${bc} order by name`, params)).rows as { id: string; name: string }[];
 }
-/** Branch id from a query string: ignored unless it belongs to the tenant. */
-export async function validBranch(db: Db, tenantId: string, raw: string | undefined): Promise<string | undefined> {
+/** Branch id from a query string: ignored unless it belongs to the tenant AND the member may access it. */
+export async function validBranch(db: Db, tenantId: string, raw: string | undefined, branchIds?: BranchIds): Promise<string | undefined> {
   if (!raw || !UUID.safeParse(raw).success) return undefined;
+  if (!branchAllowed(branchIds, raw)) return undefined;
   return (await db.query("select 1 from branches where id = $1 and tenant_id = $2", [raw, tenantId])).rows.length ? raw : undefined;
 }

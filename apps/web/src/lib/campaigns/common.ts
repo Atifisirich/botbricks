@@ -5,7 +5,7 @@ export type Db = Pool;
 export type Q = Pool | PoolClient;
 export type Role = "tenant_admin" | "agent_manager" | "viewer";
 /** Tenant scope. Always built from the session on the server — never from request input. */
-export interface Ctx { tenantId: string; userId: string; role: Role; /** Set from the session for expired subscriptions: reads only. */ readOnly?: boolean }
+export interface Ctx { tenantId: string; userId: string; role: Role; /** Set from the session for expired subscriptions: reads only. */ readOnly?: boolean; /** memberships.branch_ids from the session; empty/undefined = all branches. */ branchIds?: string[] }
 
 /** An error whose message is safe and meant to be shown to the user as-is. */
 export class UserError extends Error {

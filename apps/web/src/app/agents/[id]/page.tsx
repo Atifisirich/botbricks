@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; error?: string }> }) {
   const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
-  const agent = await getAgent(s.tenantId, id); // tenant-scoped: another tenant's id is simply "not found"
+  const agent = await getAgent(s.tenantId, id, s.branchIds); // tenant-scoped: another tenant's id is simply "not found"
   if (!agent) notFound();
   const [voices, langs, tenant] = await Promise.all([listVoices(), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId])]);
   const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
@@ -41,7 +41,8 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Uploaded documents</h2>
-        <p className="mt-1 text-sm text-slate-600">PDF, DOCX or TXT up to 5 MB. We read the text on our servers and add it to the knowledge base straight away.</p>
+        <p className="mt-1 text-sm text-slate-600">PDF, DOCX or TXT up to 5 MB. We read the text on our servers and add it to the knowledge base straight away. The agent can use at most 12,000 characters in total: your pasted text comes first, then documents in the order added. On a live agent, each change creates a new version; running campaigns keep the knowledge they started with.</p>
+        <KnowledgeMeter budget={agent.knowledgeBudget} />
         {agent.knowledgeDocs.length > 0 && <ul className="mt-3 divide-y divide-slate-100 text-sm">{agent.knowledgeDocs.map(d => (
           <li key={d.id} className="flex items-center justify-between gap-3 py-2"><span>{d.title} <span className="text-xs text-slate-500">({d.chars.toLocaleString()} characters)</span></span>
             {!readOnly && <form action={removeKnowledgeAction}><input type="hidden" name="agentId" value={agent.id} /><input type="hidden" name="docId" value={d.id} /><button className="text-red-700 hover:underline">Remove</button></form>}</li>))}</ul>}
@@ -59,4 +60,17 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       </section>
     </main>
   );
+}
+
+function KnowledgeMeter({ budget }: { budget: import("@/lib/agents/knowledge").KnowledgeBudget }) {
+  const limit = 12_000, pct = Math.min(100, Math.round((budget.usedChars / limit) * 100));
+  return (
+    <div className="mt-3 text-sm" role="status">
+      <div className="h-2 w-full overflow-hidden rounded bg-slate-100"><div className={`h-2 ${budget.truncated ? "bg-amber-500" : "bg-green-600"}`} style={{ width: `${pct}%` }} /></div>
+      <p className="mt-1 text-xs text-slate-600">{budget.usedChars.toLocaleString()} of {limit.toLocaleString()} characters used by the agent ({budget.totalChars.toLocaleString()} added in total).</p>
+      {budget.truncated && <div className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900">
+        <p className="font-medium">Too much knowledge: the agent can only use the first 12,000 characters.</p>
+        <ul className="mt-1 list-disc pl-5 text-xs">{budget.items.filter(i => i.status !== "full").map((i, n) => <li key={n}>{i.title}: {i.status === "dropped" ? "not used at all" : `only the first ${i.kept.toLocaleString()} of ${i.chars.toLocaleString()} characters are used`}</li>)}</ul>
+        <p className="mt-1 text-xs">Shorten your text or remove a document to keep everything.</p></div>}
+    </div>);
 }

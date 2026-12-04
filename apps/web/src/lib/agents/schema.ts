@@ -45,6 +45,8 @@ export interface AgentConfig {
   job: string; voiceId?: string; languages: LanguageCode[]; openingLine: string; instructions: string;
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
+  /** Knowledge pinned into this version (prioritised, <= 12000 chars joined). Campaigns pinned to the version keep exactly this. */
+  knowledge?: string[];
 }
 export interface NormalizedAgent { name: string; description: string; knowledgeText: string; config: AgentConfig }
 

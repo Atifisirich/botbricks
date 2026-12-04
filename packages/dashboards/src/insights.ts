@@ -19,11 +19,11 @@ export interface WeeklyInsights { summary: string; actions: InsightAction[]; fac
 const kpi = (metric: WidgetConfig["metric"], dateRange: WidgetConfig["dateRange"]) =>
   ({ type: "kpi", title: "insight", source: { kind: "tenant" }, metric, groupBy: "none", filters: [], dateRange });
 
-export async function computeInsightFacts(db: Queryable, tenantId: string, now: Date = new Date()): Promise<InsightFacts> {
+export async function computeInsightFacts(db: Queryable, tenantId: string, now: Date = new Date(), branchIds?: readonly string[]): Promise<InsightFacts> {
   const today = istDayStart(istParts(now));
   const prev = { preset: "custom" as const, from: istDateString(new Date(today.getTime() - 13 * DAY)), to: istDateString(new Date(today.getTime() - 7 * DAY)) };
   const week = { preset: "7d" as const };
-  const o: QueryOptions = { now };
+  const o: QueryOptions = { now, branchIds };
   const val = async (metric: WidgetConfig["metric"], r: WidgetConfig["dateRange"]) => (await runWidgetQuery(db, tenantId, kpi(metric, r), o)).value ?? 0;
   const outcomes = await runWidgetQuery(db, tenantId, { ...kpi("count_calls", week), type: "outcome_breakdown" }, o);
   const wallet = await runWidgetQuery(db, tenantId, { type: "wallet_meter", title: "wallet", source: { kind: "tenant" }, dateRange: week }, o);
@@ -60,8 +60,8 @@ export function fallbackSummary(f: InsightFacts): string {
 const numbersIn = (s: string) => new Set(s.match(/\d+(?:\.\d+)?/g) ?? []);
 const PhrasedSchema = z.object({ summary: z.string().min(1).max(800), actions: z.array(z.object({ id: z.string(), text: z.string().min(1).max(300) }).strict()).max(8) }).strict();
 
-export async function weeklyInsights(db: Queryable, llm: LlmClient | null, tenantId: string, now: Date = new Date()): Promise<WeeklyInsights> {
-  const facts = await computeInsightFacts(db, tenantId, now);
+export async function weeklyInsights(db: Queryable, llm: LlmClient | null, tenantId: string, now: Date = new Date(), branchIds?: readonly string[]): Promise<WeeklyInsights> {
+  const facts = await computeInsightFacts(db, tenantId, now, branchIds);
   const actions = deriveActions(facts);
   const fallback: WeeklyInsights = { summary: fallbackSummary(facts), actions, facts, source: "fallback" };
   if (!llm) return fallback;

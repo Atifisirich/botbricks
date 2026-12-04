@@ -204,8 +204,8 @@ describe("templates, knowledge, simulation", () => {
     expect(await extractDocumentText(new TextEncoder().encode("Hello\r\n\r\n\r\n\r\nWorld"), "a.txt")).toBe("Hello\n\nWorld");
     await expect(extractDocumentText(new Uint8Array(), "a.txt")).rejects.toThrow(/empty/);
     await expect(extractDocumentText(new TextEncoder().encode("x"), "a.exe")).rejects.toThrow(/Only PDF/);
-    await expect(extractDocumentText(new TextEncoder().encode("not a pdf"), "a.pdf")).rejects.toThrow(/could not read/);
-    await expect(extractDocumentText(new TextEncoder().encode("not a docx"), "a.docx")).rejects.toThrow(/could not read/);
+    await expect(extractDocumentText(new TextEncoder().encode("not a pdf"), "a.pdf")).rejects.toThrow(/not a valid PDF/);
+    await expect(extractDocumentText(new TextEncoder().encode("not a docx"), "a.docx")).rejects.toThrow(/not a valid DOCX/);
   });
   it("simulates a call on the mock provider with a transcript and extracted fields", async () => {
     const id = await createAgent(ctx(tenantA), {});

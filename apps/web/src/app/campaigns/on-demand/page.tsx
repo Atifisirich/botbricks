@@ -18,7 +18,7 @@ export default async function OnDemandPage({ searchParams }: { searchParams: Sea
   const sp = await searchParams;
   const { ctx, db } = await requireCtx();
   if (ctx.role === "viewer") redirect("/campaigns?error=" + encodeURIComponent("Your role is read-only, so you cannot place calls."));
-  const [agents, rate, wallet] = await Promise.all([listCampaignAgents(db, ctx.tenantId), getTenantRate(db, ctx.tenantId), getWallet(db, ctx.tenantId)]);
+  const [agents, rate, wallet] = await Promise.all([listCampaignAgents(db, ctx.tenantId, ctx.branchIds), getTenantRate(db, ctx.tenantId), getWallet(db, ctx.tenantId)]);
   return (
     <Shell title="Call one number" back={{ href: "/campaigns", label: "Campaigns" }} flash={{ error: first(sp.error) }}
       subtitle={`One call to one person, using the agent's current version. Billed per started minute at ₹${(rate.ratePaise / 100).toFixed(2)} (excl. GST). Wallet: ₹${(wallet.balancePaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}.`}>

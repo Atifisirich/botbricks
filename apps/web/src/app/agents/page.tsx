@@ -9,7 +9,7 @@ const BADGE: Record<AgentStatus, string> = { draft: "bg-slate-200 text-slate-700
 
 export default async function Agents({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
   const sp = await searchParams, s = await getSession(), canWrite = s.role !== "viewer";
-  const { agents, activeCount, maxActive, hasEntitlement, expired } = await listAgents(s.tenantId);
+  const { agents, activeCount, maxActive, hasEntitlement, expired } = await listAgents(s.tenantId, s.branchIds);
   const full = activeCount >= maxActive;
   return (
     <main className="mx-auto max-w-6xl p-4 sm:p-6">

@@ -9,6 +9,11 @@ export async function extractDocumentText(data: Uint8Array, filename: string): P
   if (data.byteLength > MAX_UPLOAD_BYTES) throw new AppError("That file is too large. The limit is 5 MB.");
   const ext = filename.toLowerCase().split(".").pop() ?? "";
   let text = "";
+  // Trust the content, not just the extension: PDFs start with "%PDF", DOCX files are zip archives ("PK").
+  const head = String.fromCharCode(...data.subarray(0, 4));
+  if (ext === "pdf" && !head.startsWith("%PDF")) throw new AppError("That file is not a valid PDF.");
+  if (ext === "docx" && !head.startsWith("PK")) throw new AppError("That file is not a valid DOCX document.");
+  if ((ext === "txt" || ext === "md") && data.subarray(0, 4096).includes(0)) throw new AppError("That file is not a text file.");
   try {
     if (ext === "pdf") {
       const { extractText } = await import("unpdf");

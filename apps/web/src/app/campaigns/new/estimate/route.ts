@@ -11,7 +11,7 @@ export async function GET(req: Request) {
     const { ctx, db } = await requireCtx();
     const u = new URL(req.url);
     const minutes = Math.min(30, Math.max(0.5, Number(u.searchParams.get("minutes") ?? "2") || 2));
-    const est = await previewCost(db, ctx.tenantId, { listId: u.searchParams.get("listId") ?? "", tag: u.searchParams.get("tag") || null, expectedMinutes: minutes });
+    const est = await previewCost(db, ctx.tenantId, { listId: u.searchParams.get("listId") ?? "", tag: u.searchParams.get("tag") || null, expectedMinutes: minutes }, ctx.branchIds);
     return NextResponse.json(est);
   } catch (e) {
     if (!(e instanceof UserError)) console.error("estimate failed", e);

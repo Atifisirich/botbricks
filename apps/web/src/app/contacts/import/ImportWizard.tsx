@@ -13,13 +13,14 @@ const btn = "inline-flex items-center justify-center rounded-md bg-brand px-3 py
 const btnGhost = "inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50";
 const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm";
 
-export default function ImportWizard({ lists, initialListId }: { lists: { id: string; name: string }[]; initialListId?: string }) {
+export default function ImportWizard({ lists, initialListId, branches = [], restricted = false }: { lists: { id: string; name: string }[]; initialListId?: string; branches?: { id: string; name: string }[]; restricted?: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [target, setTarget] = useState<string>(initialListId && lists.some(l => l.id === initialListId) ? initialListId : "new");
+  const [branchId, setBranchId] = useState(restricted && branches.length === 1 ? branches[0]!.id : "");
   const [newName, setNewName] = useState(""); const [listTags, setListTags] = useState(""); const [contactTags, setContactTags] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
 
@@ -27,7 +28,7 @@ export default function ImportWizard({ lists, initialListId }: { lists: { id: st
     if (!file) throw new Error("Choose a file first.");
     const fd = new FormData(); fd.set("file", file); fd.set("intent", intent);
     if (mapping) fd.set("mapping", JSON.stringify(mapping));
-    if (intent === "import") { if (target !== "new") fd.set("listId", target); fd.set("newListName", newName); fd.set("listTags", listTags); fd.set("contactTags", contactTags); }
+    if (intent === "import") { if (target !== "new") fd.set("listId", target); fd.set("newListName", newName); if (branchId) fd.set("branchId", branchId); fd.set("listTags", listTags); fd.set("contactTags", contactTags); }
     const res = await fetch("/contacts/import/api", { method: "POST", body: fd });
     const body = await res.json().catch(() => ({ error: "We could not read the server's answer. Please try again." }));
     if (!res.ok) throw new Error(body.error ?? "Something went wrong. Please try again.");
@@ -101,10 +102,11 @@ export default function ImportWizard({ lists, initialListId }: { lists: { id: st
             <div><label className="mb-1 block text-sm font-medium" htmlFor="target">Add to</label>
               <select id="target" className={inputCls} value={target} onChange={e => setTarget(e.target.value)}><option value="new">A new list…</option>{lists.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
             {target === "new" && <div><label className="mb-1 block text-sm font-medium" htmlFor="nn">New list name *</label><input id="nn" className={inputCls} value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. Class 5 – fee reminders" /></div>}
+            {target === "new" && branches.length > 0 && <div><label className="mb-1 block text-sm font-medium" htmlFor="br">Branch{restricted ? " *" : " (optional)"}</label><select id="br" className={inputCls} value={branchId} onChange={e => setBranchId(e.target.value)}>{!restricted && <option value="">All branches</option>}{restricted && branches.length > 1 && <option value="">Choose a branch...</option>}{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>}
             {target === "new" && <div><label className="mb-1 block text-sm font-medium" htmlFor="lt">List tags (optional)</label><input id="lt" className={inputCls} value={listTags} onChange={e => setListTags(e.target.value)} placeholder="fees, 2026-27" /></div>}
             <div><label className="mb-1 block text-sm font-medium" htmlFor="ct">Tag every imported contact (optional)</label><input id="ct" className={inputCls} value={contactTags} onChange={e => setContactTags(e.target.value)} placeholder="class 5, hyderabad" /></div>
           </div>
-          <button className={`${btn} mt-4`} disabled={busy || preview.willImport === 0 || (target === "new" && !newName.trim())}
+          <button className={`${btn} mt-4`} disabled={busy || preview.willImport === 0 || (target === "new" && (!newName.trim() || (restricted && !branchId)))}
             onClick={() => run(async () => setDone(await call("import")))}>{busy ? "Importing…" : `Import ${preview.willImport.toLocaleString("en-IN")} contacts`}</button>
           {preview.willImport === 0 && <p className="mt-2 text-sm text-red-700">There is nothing valid to import. Check the column choices above.</p>}
         </section>)}

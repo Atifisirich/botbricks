@@ -1,6 +1,7 @@
 import { filterDnc, normalizeImport, toE164IN } from "@botbricks/core";
 import { UserError, assertWrite, audit, tx, type Ctx, type Db, type Q } from "../campaigns/common";
 import { normalizeTags, type MappedRow } from "./mapping";
+import { listAccessible, resolveListBranch } from "./lists";
 
 export interface SkippedRow { row: number; name: string; phone: string; reason: string }
 export interface ImportPlan {
@@ -46,7 +47,7 @@ export interface ImportSummary {
   listId: string; imported: number; alreadyInList: number;
   invalid: SkippedRow[]; duplicates: SkippedRow[]; dncBlocked: SkippedRow[];
 }
-export interface ImportInput { listId?: string; newListName?: string; listTags?: string[]; contactTags?: string[]; rows: MappedRow[] }
+export interface ImportInput { listId?: string; newListName?: string; branchId?: string | null; listTags?: string[]; contactTags?: string[]; rows: MappedRow[] }
 
 /** Split a mapped row into the stored `custom` object and its tags. */
 function customOf(r: MappedRow): Record<string, string> {
@@ -64,12 +65,12 @@ export async function importContacts(db: Db, ctx: Ctx, input: ImportInput): Prom
   return tx(db, async c => {
     let listId = input.listId;
     if (listId) {
-      const ok = (await c.query("select 1 from contact_lists where id=$1 and tenant_id=$2", [listId, ctx.tenantId])).rowCount;
-      if (!ok) throw new UserError("That contact list was not found.");
+      if (!(await listAccessible(c, ctx.tenantId, listId, ctx.branchIds))) throw new UserError("That contact list was not found.");
     } else {
       const name = (input.newListName ?? "").trim();
       if (!name) throw new UserError("Give the new list a name, or choose an existing list.");
-      listId = (await c.query("insert into contact_lists(tenant_id,name,tags) values ($1,$2,$3) returning id", [ctx.tenantId, name.slice(0, 120), normalizeTags(input.listTags)])).rows[0].id as string;
+      const branch = await resolveListBranch(c, ctx, input.branchId);
+      listId = (await c.query("insert into contact_lists(tenant_id,name,tags,branch_id) values ($1,$2,$3,$4) returning id", [ctx.tenantId, name.slice(0, 120), normalizeTags(input.listTags), branch])).rows[0].id as string;
     }
     let imported = 0;
     for (let i = 0; i < plan.valid.length; i += 1000) {
@@ -97,8 +98,7 @@ export async function addContact(db: Db, ctx: Ctx, listId: string, name: string,
   if (!phone) throw new UserError("That is not a valid Indian mobile number. Use 10 digits starting with 6-9, or +91 followed by 10 digits.");
   const dnc = await loadDncSets(db, ctx.tenantId);
   if (dnc.tenant.has(phone) || dnc.global.has(phone)) throw new UserError("This number is on a do-not-contact list and cannot be added.");
-  const ok = (await db.query("select 1 from contact_lists where id=$1 and tenant_id=$2", [listId, ctx.tenantId])).rowCount;
-  if (!ok) throw new UserError("That contact list was not found.");
+  if (!(await listAccessible(db, ctx.tenantId, listId, ctx.branchIds))) throw new UserError("That contact list was not found.");
   const r = await db.query("insert into contacts(tenant_id,list_id,name,phone,tags) values ($1,$2,$3,$4,$5) on conflict (list_id, phone) do nothing", [ctx.tenantId, listId, name.trim().slice(0, 200), phone, normalizeTags(tags)]);
   if (!r.rowCount) throw new UserError("This number is already in the list.");
 }

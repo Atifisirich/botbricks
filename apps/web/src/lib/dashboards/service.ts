@@ -25,10 +25,10 @@ export async function guard<T extends object>(fn: () => Promise<T>): Promise<Act
 export type WidgetData = { result: WidgetResult } | { error: string };
 
 /** Run every widget of a dashboard through the tenant-scoped layer; one bad widget never breaks the page. */
-export async function loadWidgetData(db: Db, tenantId: string, widgets: WidgetRow[], scope: { agentId?: string; branchId?: string }): Promise<Record<string, WidgetData>> {
+export async function loadWidgetData(db: Db, tenantId: string, widgets: WidgetRow[], scope: { agentId?: string; branchId?: string }, branchIds?: readonly string[]): Promise<Record<string, WidgetData>> {
   const now = new Date();
   const entries = await Promise.all(widgets.map(async (w): Promise<[string, WidgetData]> => {
-    try { return [w.id, { result: await runWidgetQuery(db, tenantId, w.config, { now, scope }) }]; }
+    try { return [w.id, { result: await runWidgetQuery(db, tenantId, w.config, { now, scope, branchIds }) }]; }
     catch (e) { return [w.id, { error: e instanceof WidgetQueryError ? e.message : "Could not load this widget" }]; }
   }));
   return Object.fromEntries(entries);
