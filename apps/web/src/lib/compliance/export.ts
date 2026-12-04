@@ -3,7 +3,7 @@ import { makeZip } from "./zip";
 
 type Q = Pick<Pool, "query">;
 /** Columns that are credentials, never exported (jsonb key removal per table). */
-export const SECRET_COLUMNS: Record<string, string[]> = { webhooks: ["secret"], api_keys: ["key_hash"] };
+export const SECRET_COLUMNS: Record<string, string[]> = { webhooks: ["secret"], api_keys: ["key_hash"], gbp_connections: ["refresh_token_enc", "access_token_enc"] };
 export const EXPORT_ROW_CAP = 200_000;
 
 export interface TenantExport {

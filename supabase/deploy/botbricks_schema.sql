@@ -446,3 +446,347 @@ create index dnc_entries_branch on dnc_entries (tenant_id, branch_id);
 -- 3. Scheduled reports: who set them up, and when (for the management screen).
 alter table scheduled_reports add column created_by uuid;
 alter table scheduled_reports add column created_at timestamptz not null default now();
+-- supabase/migrations/0030_whatsapp.sql
+-- WhatsApp Agents (additive). Unqualified names on purpose: scripts/build-botbricks-schema.sh runs this inside the `botbricks` schema,
+-- exactly like 0004/0020/0021/0022. Nothing here touches `public`.
+--
+-- Model:
+--   * A tenant's WhatsApp number is a row in the existing `channels` table (product 'whatsapp', provider 'whatsapp_cloud' or
+--     'whatsapp_mock', config {phone_number_id, waba_id, display_number, agent_id}). No secret is ever stored in `channels`.
+--   * Optional per-tenant access token: `whatsapp_credentials` (tenant_admin only, like webhooks/api_keys). Otherwise the
+--     platform token from env WHATSAPP_ACCESS_TOKEN is used.
+--   * Each chat session is a normal `conversations` row (channel 'whatsapp'); every message is a `conversation_events` row,
+--     so results, dashboards, exports and outbound webhooks work unchanged.
+--   * `whatsapp_threads` keeps per-contact state across sessions: 24-hour service window, open session, human handover.
+
+-- ---------- connections live in channels: one tenant per phone_number_id ----------
+create unique index if not exists channels_whatsapp_phone_number_id on channels ((config->>'phone_number_id'))
+  where provider in ('whatsapp_cloud','whatsapp_mock');
+
+-- ---------- per-tenant access token (optional; secret-ish: tenant_admin only) ----------
+create table whatsapp_credentials (
+  channel_id uuid primary key references channels on delete cascade,
+  tenant_id uuid not null references tenants on delete cascade,
+  access_token text not null check (char_length(access_token) between 20 and 1024),
+  updated_by uuid,
+  updated_at timestamptz not null default now()
+);
+alter table whatsapp_credentials enable row level security;
+create policy admin_all on whatsapp_credentials for all
+  using (has_role(tenant_id, '{tenant_admin}') or is_platform_admin())
+  with check (has_role(tenant_id, '{tenant_admin}') or is_platform_admin());
+
+-- ---------- approved message templates (synced from Meta or entered by hand) ----------
+create table whatsapp_templates (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references tenants on delete cascade,
+  channel_id uuid not null references channels on delete cascade,
+  name text not null check (name ~ '^[a-z0-9_]{1,512}$'),
+  language text not null check (language ~ '^[a-z]{2,3}(_[A-Z]{2})?$'),
+  category text,
+  status text not null default 'APPROVED',   -- Meta: APPROVED | PENDING | REJECTED | PAUSED | DISABLED
+  body text not null default '',
+  variable_count int not null default 0 check (variable_count between 0 and 20),
+  source text not null default 'manual' check (source in ('manual','synced')),
+  synced_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (channel_id, name, language)
+);
+create index whatsapp_templates_tenant on whatsapp_templates (tenant_id, name);
+alter table whatsapp_templates enable row level security;
+create policy member_read on whatsapp_templates for select using (is_member(tenant_id) or is_platform_admin());
+create policy manager_write on whatsapp_templates for all
+  using (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin())
+  with check (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin());
+
+-- ---------- agents switched on for the WhatsApp channel ----------
+create table whatsapp_agents (
+  agent_id uuid primary key references agents on delete cascade,
+  tenant_id uuid not null references tenants on delete cascade,
+  enabled boolean not null default true,
+  updated_by uuid,
+  updated_at timestamptz not null default now()
+);
+create index whatsapp_agents_tenant on whatsapp_agents (tenant_id);
+alter table whatsapp_agents enable row level security;
+create policy member_read on whatsapp_agents for select using (is_member(tenant_id) or is_platform_admin());
+create policy manager_write on whatsapp_agents for all
+  using (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin())
+  with check (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin());
+
+-- ---------- per-contact thread state ----------
+create table whatsapp_threads (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references tenants on delete cascade,
+  channel_id uuid not null references channels on delete cascade,
+  contact_phone text not null check (contact_phone ~ '^\+[1-9][0-9]{6,14}$'),
+  contact_id uuid references contacts on delete set null,
+  profile_name text,
+  last_inbound_at timestamptz,                -- 24-hour customer-service window starts here
+  last_activity_at timestamptz not null default now(),
+  open_conversation_id uuid references conversations on delete set null,
+  handover text not null default 'agent' check (handover in ('agent','human','requested')),
+  handover_by uuid,
+  handover_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (channel_id, contact_phone)
+);
+create index whatsapp_threads_tenant on whatsapp_threads (tenant_id, last_activity_at desc);
+alter table whatsapp_threads enable row level security;
+create policy member_read on whatsapp_threads for select using (is_member(tenant_id) or is_platform_admin());
+create policy manager_write on whatsapp_threads for all
+  using (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin())
+  with check (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin());
+
+-- ---------- which thread each WhatsApp conversation (session) belongs to ----------
+create table whatsapp_sessions (
+  conversation_id uuid primary key references conversations on delete cascade,
+  tenant_id uuid not null references tenants on delete cascade,
+  thread_id uuid not null references whatsapp_threads on delete cascade
+);
+create index whatsapp_sessions_thread on whatsapp_sessions (thread_id);
+alter table whatsapp_sessions enable row level security;
+create policy member_read on whatsapp_sessions for select using (is_member(tenant_id) or is_platform_admin());
+create policy platform_write on whatsapp_sessions for all using (is_platform_admin()) with check (is_platform_admin());
+
+-- ---------- exactly-once inbound processing across sessions (Meta retries webhooks) ----------
+create table whatsapp_message_ids (
+  wamid text primary key,
+  tenant_id uuid not null references tenants on delete cascade,
+  conversation_id uuid references conversations on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index whatsapp_message_ids_tenant on whatsapp_message_ids (tenant_id, created_at);
+alter table whatsapp_message_ids enable row level security;
+create policy member_read on whatsapp_message_ids for select using (is_member(tenant_id) or is_platform_admin());
+create policy platform_write on whatsapp_message_ids for all using (is_platform_admin()) with check (is_platform_admin());
+
+-- ---------- campaigns: reuse the campaigns table, marked by channel ----------
+alter table campaigns add column channel text not null default 'voice' check (channel in ('voice','whatsapp'));
+create table whatsapp_campaigns (
+  campaign_id uuid primary key references campaigns on delete cascade,
+  tenant_id uuid not null references tenants on delete cascade,
+  template_id uuid not null references whatsapp_templates,
+  variables jsonb not null default '[]',      -- ordered list: "contact_name", "custom:<key>" or "text:<literal>" for {{1}}, {{2}}, ...
+  created_at timestamptz not null default now()
+);
+alter table whatsapp_campaigns enable row level security;
+create policy member_read on whatsapp_campaigns for select using (is_member(tenant_id) or is_platform_admin());
+create policy manager_write on whatsapp_campaigns for all
+  using (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin())
+  with check (has_role(tenant_id, '{tenant_admin,agent_manager}') or is_platform_admin());
+
+-- ---------- billing: optional per-template-message charge on top of the per-conversation rate ----------
+alter table rate_cards add column if not exists message_rate_paise bigint not null default 0 check (message_rate_paise >= 0);
+
+-- PLACEHOLDER platform rate card for WhatsApp (tenant_id null = platform default). NOT a real price: the owner sets it in
+-- Admin -> Packs and prices. rate_paise = per conversation (one 30-minute session), message_rate_paise = per template message sent.
+insert into rate_cards(tenant_id, pack_id, product_id, rate_paise, floor_paise, pulse_seconds, charge_unanswered, message_rate_paise)
+select null, null, p.id, 100, 100, 60, false, 100 from products p
+where p.slug = 'whatsapp' and not exists (select 1 from rate_cards r where r.product_id = p.id and r.tenant_id is null and r.pack_id is null);
+-- supabase/migrations/0031_gbp.sql
+-- Google Business Profile agents (additive). Unqualified names on purpose: scripts/build-botbricks-schema.sh runs this inside `botbricks`.
+-- Every table carries tenant_id and has RLS (same helpers as 0002 / 0021). The app writes with the service role and scopes by tenant_id in code.
+-- OAuth tokens are stored ENCRYPTED (AES-256-GCM, key GBP_TOKEN_KEY in env, tenant id as associated data); plaintext tokens never touch the DB.
+
+-- ---------- one Google connection per tenant ----------
+create table gbp_connections (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null unique references tenants on delete cascade,
+  provider text not null check (provider in ('google','mock')),
+  status text not null default 'active' check (status in ('active','revoked','error')),
+  google_email text,
+  refresh_token_enc text,                      -- "v1:<base64(iv|tag|ciphertext)>"; null for the mock provider
+  access_token_enc text,
+  access_token_expires_at timestamptz,
+  scope text,
+  connected_by uuid,
+  connected_at timestamptz not null default now(),
+  last_sync_at timestamptz,
+  last_error text
+);
+
+-- ---------- listings (Business Profile locations), each mapped to a branch + the agent that drafts replies ----------
+create table gbp_locations (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references tenants on delete cascade,
+  connection_id uuid not null references gbp_connections on delete cascade,
+  account_name text not null,                  -- accounts/{accountId}
+  location_name text not null,                 -- locations/{locationId}
+  title text not null,
+  address text,
+  branch_id uuid references branches on delete set null,
+  agent_id uuid references agents on delete set null,
+  enabled boolean not null default false,      -- sync only after the tenant maps it
+  auto_publish_positive boolean not null default false,  -- publish AI replies to 4-5 star reviews without approval
+  last_synced_at timestamptz,
+  last_error text,
+  created_at timestamptz not null default now(),
+  unique (tenant_id, location_name)
+);
+create index gbp_locations_tenant on gbp_locations (tenant_id, enabled);
+
+-- ---------- reviews: one row per Google review, each linked to a conversation (channel 'gbp') ----------
+create table gbp_reviews (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references tenants on delete cascade,
+  location_id uuid not null references gbp_locations on delete cascade,
+  conversation_id uuid unique references conversations on delete set null,
+  branch_id uuid references branches on delete set null,
+  review_name text not null,                   -- accounts/*/locations/*/reviews/{reviewId}
+  review_id text not null,
+  rating int check (rating between 1 and 5),
+  comment text not null default '',
+  author_name text not null default '',
+  review_created_at timestamptz,
+  review_updated_at timestamptz,
+  external_reply text,                         -- a reply that already exists on Google (written outside BotBricks)
+  status text not null default 'new' check (status in ('new','draft','published','failed','replied_externally','skipped')),
+  draft_reply text,
+  draft_source text check (draft_source in ('ai','template','human')),
+  draft_edited boolean not null default false,
+  topic text,
+  sentiment text check (sentiment in ('positive','neutral','negative')),
+  needs_follow_up boolean not null default false,
+  approved_by uuid,
+  approved_at timestamptz,
+  auto_published boolean not null default false,
+  published_reply text,
+  published_at timestamptz,
+  publish_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (tenant_id, review_name)
+);
+create index gbp_reviews_queue on gbp_reviews (tenant_id, status, review_created_at desc);
+create index gbp_reviews_location on gbp_reviews (location_id, review_created_at desc);
+
+-- ---------- posts (updates / offers / events): AI-drafted from a brief, approved, then published (optionally scheduled) ----------
+create table gbp_posts (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references tenants on delete cascade,
+  location_id uuid not null references gbp_locations on delete cascade,
+  branch_id uuid references branches on delete set null,
+  topic_type text not null default 'STANDARD' check (topic_type in ('STANDARD','EVENT','OFFER')),
+  brief text,
+  summary text not null default '' check (char_length(summary) <= 1500),
+  event_title text,
+  event_start timestamptz,
+  event_end timestamptz,
+  offer_coupon text,
+  offer_terms text,
+  offer_url text,
+  cta_type text check (cta_type in ('BOOK','ORDER','SHOP','LEARN_MORE','SIGN_UP','CALL')),
+  cta_url text,
+  status text not null default 'draft' check (status in ('draft','approved','published','failed','cancelled')),
+  publish_at timestamptz,                      -- null = publish as soon as it is approved
+  provider_post_name text,
+  created_by uuid,
+  approved_by uuid,
+  approved_at timestamptz,
+  published_at timestamptz,
+  publish_error text,
+  attempts int not null default 0,
+  usage_record_id uuid,                        -- set once billed (idempotency for metering)
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index gbp_posts_due on gbp_posts (status, publish_at) where status = 'approved';
+create index gbp_posts_tenant on gbp_posts (tenant_id, created_at desc);
+
+-- ---------- RLS ----------
+-- Connection holds (encrypted) credentials: tenant admins may read it; only the platform (service role / super admin) writes.
+alter table gbp_connections enable row level security;
+create policy admin_read on gbp_connections for select using (has_role(tenant_id, '{tenant_admin}') or is_platform_admin());
+create policy platform_write on gbp_connections for all using (is_platform_admin()) with check (is_platform_admin());
+
+-- Location mapping: members read, tenant admins change.
+alter table gbp_locations enable row level security;
+create policy member_read on gbp_locations for select using (is_member(tenant_id) or is_platform_admin());
+create policy admin_write on gbp_locations for all using (has_role(tenant_id, '{tenant_admin}') or is_platform_admin())
+  with check (has_role(tenant_id, '{tenant_admin}') or is_platform_admin());
+
+-- Reviews and posts: members read; admins and agent managers write (viewers are read-only), same as other tenant tables.
+do $$ declare t text; begin
+  foreach t in array array['gbp_reviews','gbp_posts'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('create policy member_read on %I for select using (is_member(tenant_id) or is_platform_admin())', t);
+    execute format('create policy manager_write on %I for all using (has_role(tenant_id, ''{tenant_admin,agent_manager}'') or is_platform_admin()) with check (has_role(tenant_id, ''{tenant_admin,agent_manager}'') or is_platform_admin())', t);
+  end loop;
+end $$;
+
+-- ---------- catalogue: PLACEHOLDER pack + rate card for product 'gbp' (only when the product row exists; seed.sql repeats this) ----------
+-- PLACEHOLDER pricing, to be decided by the owner and editable by a super admin: Rs 2.00 (200 paise) per published reply or post.
+insert into packs(product_id,slug,name,price_paise,max_active_agents,max_users,max_concurrent,bundled_units,is_custom)
+  select id,'gbp_starter','GBP Starter (placeholder price)',1200000,3,5,1,100,false from products where slug='gbp'
+  on conflict (product_id, slug) do nothing;
+insert into rate_cards(product_id,rate_paise,floor_paise,pulse_seconds,charge_unanswered)
+  select p.id,200,200,60,false from products p where p.slug='gbp'
+    and not exists (select 1 from rate_cards r where r.product_id=p.id and r.tenant_id is null and r.pack_id is null);
+-- supabase/migrations/0032_workflows.sql
+-- AI Workflows runtime (additive). Unqualified names on purpose: scripts/build-botbricks-schema.sh runs this inside the `botbricks` schema.
+-- workflows / workflow_versions / workflow_runs already exist (0001) with member_read + manager_write RLS from 0002.
+
+-- 1. Workflows: denormalised trigger type (fast event matching), an unpublished draft, a cursor for polled triggers, authorship.
+alter table workflows add column description text;
+alter table workflows add column trigger_type text;                 -- copied from the published version's definition
+alter table workflows add column draft jsonb;                       -- builder state not yet published (may be invalid)
+alter table workflows add column trigger_cursor timestamptz;        -- contact.added / schedule: only events after this fire
+alter table workflows add column template_key text;
+alter table workflows add column created_by uuid;
+alter table workflows add column created_at timestamptz not null default now();
+alter table workflows add column updated_at timestamptz not null default now();
+create index workflows_tenant_trigger on workflows (tenant_id, trigger_type) where enabled;
+
+-- 2. Versions: who published what, when.
+alter table workflow_versions add column created_by uuid;
+alter table workflow_versions add column created_at timestamptz not null default now();
+
+-- 3. Runs: resumable state machine driven by the cron tick.
+alter table workflow_runs add column trigger_type text;
+alter table workflow_runs add column dedupe_key text;               -- e.g. conversation.completed:<conversation id>; one run per workflow + event
+alter table workflow_runs add column context jsonb not null default '{}';   -- the triggering event's facts
+alter table workflow_runs add column contact_id uuid references contacts on delete set null;
+alter table workflow_runs add column conversation_id uuid references conversations on delete set null;
+alter table workflow_runs add column next_run_at timestamptz;      -- due time (waits and retries)
+alter table workflow_runs add column locked_until timestamptz;     -- lease while a worker runs it
+alter table workflow_runs add column attempts int not null default 0;     -- executions (leases) so far
+alter table workflow_runs add column last_error text;
+alter table workflow_runs add column started_at timestamptz;
+alter table workflow_runs add column finished_at timestamptz;
+alter table workflow_runs add column updated_at timestamptz not null default now();
+alter table workflow_runs add column started_by uuid;              -- manual runs
+alter table workflow_runs add constraint workflow_runs_status_check
+  check (status in ('pending','running','waiting','completed','failed','cancelled'));
+create unique index workflow_runs_dedupe on workflow_runs (workflow_id, dedupe_key) where dedupe_key is not null;
+create index workflow_runs_due on workflow_runs (next_run_at) where status in ('pending','waiting','running');
+create index workflow_runs_tenant on workflow_runs (tenant_id, workflow_id, created_at desc);
+
+-- 4. Step log: one row per step attempt (done / skipped / waiting / retry / failed).
+create table workflow_run_steps (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references tenants on delete cascade,
+  run_id uuid not null references workflow_runs on delete cascade,
+  step_id text not null,
+  step_type text not null,
+  status text not null check (status in ('done','skipped','waiting','retry','failed','cancelled')),
+  attempt int not null default 1,
+  message text,
+  detail jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+create index workflow_run_steps_run on workflow_run_steps (run_id, created_at);
+create index workflow_run_steps_tenant on workflow_run_steps (tenant_id, created_at desc);
+
+-- 5. Metering: one usage row per run that sent something (idempotent per run).
+alter table usage_records add column workflow_run_id uuid references workflow_runs on delete set null;
+create unique index usage_records_workflow_run on usage_records (workflow_run_id, product_id) where workflow_run_id is not null;
+
+-- RLS. Runs and step logs are written only by the service role (the runner); members read their tenant's.
+-- (0002 gave workflow_runs manager_write; runs are system records, so replace it like webhook_deliveries in 0004.)
+drop policy manager_write on workflow_runs;
+create policy platform_write on workflow_runs for all using (is_platform_admin()) with check (is_platform_admin());
+
+alter table workflow_run_steps enable row level security;
+create policy member_read on workflow_run_steps for select using (is_member(tenant_id) or is_platform_admin());
+create policy platform_write on workflow_run_steps for all using (is_platform_admin()) with check (is_platform_admin());

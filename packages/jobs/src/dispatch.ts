@@ -20,7 +20,7 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
     from campaigns c join tenants t on t.id=c.tenant_id
     left join entitlements e on e.tenant_id=c.tenant_id and e.product_id=(select product_id from agents where id=c.agent_id)
     left join wallets w on w.tenant_id=c.tenant_id
-    where c.status='running' and t.status='active'
+    where c.status='running' and t.status='active' and c.channel='voice'
       and (c.starts_on is null or c.starts_on <= ($1 at time zone 'Asia/Kolkata')::date)
       and (c.ends_on is null or c.ends_on >= ($1 at time zone 'Asia/Kolkata')::date)`, [now])).rows;
 
@@ -28,7 +28,7 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
     && isWithinWindow(now, { startHour: c.window_start, endHour: c.window_end, days: c.days }));
   if (!usable.length) return res;
 
-  const active = (await pool.query("select tenant_id, count(*)::int n from conversations where status in ('queued','in_progress') group by 1")).rows;
+  const active = (await pool.query("select tenant_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' group by 1")).rows;
   const activeByTenant: Record<string, number> = Object.fromEntries(active.map(r => [r.tenant_id, r.n]));
   const activeTotal = active.reduce((s, r) => s + r.n, 0);
 

@@ -7,6 +7,7 @@ import { removeKnowledgeAction, setStatusAction, uploadKnowledgeAction } from ".
 import { Banner } from "../ui";
 import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
+import AgentWhatsAppToggle from "@/app/whatsapp/AgentWhatsAppToggle";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,8 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       </section>
 
       <TestPanel agentId={agent.id} disabled={readOnly} />
+
+      <AgentWhatsAppToggle tenantId={s.tenantId} agentId={agent.id} readOnly={readOnly || agent.status === "archived"} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Version history</h2>
