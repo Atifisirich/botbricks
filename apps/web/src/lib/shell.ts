@@ -1,0 +1,37 @@
+import { pool } from "@/lib/db";
+import { getSession, type Role } from "@/lib/session";
+
+/** What the global shell (sidebar + top bar) needs. null => no usable session (login pages, misconfigured env): render without the shell. */
+export interface ShellContext { tenantName: string; role: Role; isPlatformAdmin: boolean; walletPaise: number | null }
+
+/**
+ * The shell must never take a page down: any failure (no session yet, DB down) just hides the navigation.
+ * Pages still call getSession() themselves and surface their own errors.
+ */
+export async function getShellContext(): Promise<ShellContext | null> {
+  try {
+    const s = await getSession();
+    const r = await pool.query("select t.name, w.balance_paise from tenants t left join wallets w on w.tenant_id=t.id where t.id=$1", [s.tenantId]);
+    const row = r.rows[0];
+    return { tenantName: row?.name ?? "Your business", role: s.role, isPlatformAdmin: s.isPlatformAdmin, walletPaise: row?.balance_paise == null ? null : Number(row.balance_paise) };
+  } catch { return null; }
+}
+
+export interface NavItem { href: string; label: string; icon: string; adminOnly?: boolean }
+export const MAIN_NAV: NavItem[] = [
+  { href: "/", label: "Home", icon: "home" },
+  { href: "/agents", label: "Agents", icon: "agent" },
+  { href: "/contacts", label: "Contacts", icon: "contacts" },
+  { href: "/campaigns", label: "Campaigns", icon: "campaign" },
+  { href: "/results", label: "Results", icon: "results" },
+  { href: "/dashboards", label: "Dashboards", icon: "dashboard" },
+  { href: "/billing", label: "Billing", icon: "billing" },
+];
+export const SETTINGS_NAV: NavItem[] = [
+  { href: "/settings/integrations", label: "Integrations", icon: "plug" },
+  { href: "/data-privacy", label: "Data and privacy", icon: "shield" },
+];
+export const ADMIN_NAV: NavItem[] = [
+  { href: "/admin", label: "Super admin", icon: "admin" },
+  { href: "/admin/settings/billing", label: "Seller billing details", icon: "billing" },
+];
