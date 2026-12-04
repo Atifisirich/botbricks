@@ -1,6 +1,6 @@
 /**
  * One real test call through the Sarvam adapter.  Usage:
- *   set -a; . ./.env; set +a; SARVAM_API_KEY=proxy-injected TEST_TO=+91XXXXXXXXXX npx tsx scripts/test-sarvam-call.ts
+ *   set -a; . ./.env; set +a; SARVAM_API_KEY=proxy-injected TEST_TO=+91XXXXXXXXXX npx tsx scripts/test-sarvam-call.mts
  * (The key is injected by the sandbox proxy; locally put your real key in SARVAM_API_KEY.)
  * Result webhook goes to APP_BASE_URL, so until the app is deployed read the transcript in the Sarvam dashboard.
  */
