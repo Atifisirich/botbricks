@@ -64,6 +64,7 @@ Copy `.env.example`; it is the source of truth and is commented.
 | `CRON_SECRET` | cron | Bearer secret for scheduled routes |
 | `DEMO_TENANT_ID`, `DEMO_USER_ID`, `DEMO_ROLE` | until auth | Placeholder session |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | AI dashboards | OpenAI-compatible endpoint |
+| `GBP_ENABLED`, `GOOGLE_GBP_CLIENT_ID`, `GOOGLE_GBP_CLIENT_SECRET`, `GOOGLE_GBP_REDIRECT_URL`, `GBP_TOKEN_KEY` | Google Business Profile | Feature flag, OAuth client, 32-byte key encrypting per-tenant Google tokens (see DECISIONS GBP-1..10) |
 | `VOICE_PROVIDER_DEFAULT` | always | `mock`, `sarvam` or `vobiz_pipecat` |
 | `SARVAM_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`, `SARVAM_APP_VERSION`, `SARVAM_CONNECTION_ID`, `SARVAM_AGENT_NUMBER` | Sarvam | Managed agent app + telephony |
 | `VOBIZ_*`, `VOICE_SERVER_PUBLIC_URL`, `VOICE_STT_*`, `VOICE_TTS_*`, `VOICE_LLM_*`, `USD_INR`, `*_INR_*` | own pipeline | Vobiz telephony, voice server and cost meter |

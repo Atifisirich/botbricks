@@ -13,3 +13,4 @@ export * from "./maintenance";
 export * from "./reads";
 export * from "./finance";
 export * from "./metering";
+export * from "./usage";

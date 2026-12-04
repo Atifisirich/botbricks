@@ -1,9 +1,12 @@
 import { pool } from "@/lib/db";
 import { getSession, type Role } from "@/lib/session";
 import { whatsappAvailable } from "@botbricks/jobs";
+import { gbpAccess } from "@/lib/gbp";
 
 /** What the global shell (sidebar + top bar) needs. null => no usable session (login pages, misconfigured env): render without the shell. */
-export interface ShellContext { tenantName: string; role: Role; isPlatformAdmin: boolean; walletPaise: number | null; /** WhatsApp Agents on for this tenant (product launched or WHATSAPP_ENABLED=on, plus entitlement). */ whatsapp?: boolean }
+export interface ShellContext { tenantName: string; role: Role; isPlatformAdmin: boolean; walletPaise: number | null;
+  /** WhatsApp Agents on for this tenant (product launched or WHATSAPP_ENABLED=on, plus entitlement). */ whatsapp?: boolean;
+  /** Google Business Profile usable (launched or GBP_ENABLED=on, and entitled). */ gbpEnabled?: boolean }
 
 /**
  * The shell must never take a page down: any failure (no session yet, DB down) just hides the navigation.
@@ -15,7 +18,8 @@ export async function getShellContext(): Promise<ShellContext | null> {
     const r = await pool.query("select t.name, w.balance_paise from tenants t left join wallets w on w.tenant_id=t.id where t.id=$1", [s.tenantId]);
     const row = r.rows[0];
     const whatsapp = await whatsappAvailable(pool, s.tenantId).catch(() => false);
-    return { tenantName: row?.name ?? "Your business", role: s.role, isPlatformAdmin: s.isPlatformAdmin, walletPaise: row?.balance_paise == null ? null : Number(row.balance_paise), whatsapp };
+    const gbp = await gbpAccess(s.tenantId).catch(() => ({ ok: false }));
+    return { tenantName: row?.name ?? "Your business", role: s.role, isPlatformAdmin: s.isPlatformAdmin, walletPaise: row?.balance_paise == null ? null : Number(row.balance_paise), whatsapp, gbpEnabled: gbp.ok };
   } catch { return null; }
 }
 
@@ -31,6 +35,11 @@ export const MAIN_NAV: NavItem[] = [
 ];
 /** Shown after "Campaigns" only when WhatsApp Agents is available to the tenant. */
 export const WHATSAPP_NAV: NavItem = { href: "/whatsapp", label: "WhatsApp", icon: "chat" };
+/** Shown only when Google Business Profile is enabled for the tenant (see ShellContext.gbpEnabled). */
+export const GBP_NAV: NavItem[] = [
+  { href: "/gbp/reviews", label: "Google reviews", icon: "results" },
+  { href: "/gbp/posts", label: "Google posts", icon: "campaign" },
+];
 export const SETTINGS_NAV: NavItem[] = [
   { href: "/settings/integrations", label: "Integrations", icon: "plug" },
   { href: "/data-privacy", label: "Data and privacy", icon: "shield" },

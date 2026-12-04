@@ -65,6 +65,8 @@ export async function verifyApiKey(db: Db, presented: string): Promise<{ tenantI
 export const WEBHOOK_EVENTS = [
   { value: "conversation.completed", label: "A call finished (results ready)" },
   { value: "campaign.completed", label: "A campaign finished" },
+  { value: "gbp.review.received", label: "A new Google review arrived (Google Business Profile)" },
+  { value: "gbp.post.published", label: "A Google post was published (Google Business Profile)" },
 ] as const;
 
 /** Static SSRF guard shared with the sender (delivery additionally re-resolves DNS and requires public IPs). */

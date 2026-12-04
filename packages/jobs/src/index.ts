@@ -12,3 +12,4 @@ export * from "./storage";
 export * from "./daily";
 export * from "./provider";
 export * from "./whatsapp";
+export * from "./gbp";

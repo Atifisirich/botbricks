@@ -21,7 +21,7 @@ export async function purgeTenantData(db: Pool, tenantId: string, actorId: strin
     const recordingPaths = (await c.query("select recording_path from conversations where tenant_id=$1 and recording_path is not null", [tenantId])).rows.map(r => r.recording_path as string);
     const deleted: Record<string, number> = {};
     // Order matters: conversations reference campaigns and agents without cascading.
-    for (const table of ["conversations", "campaigns", "contacts", "contact_lists", "dashboards", "knowledge_docs", "workflows", "agents", "webhooks", "api_keys", "dnc_entries", "product_interest", "branches", "memberships"]) {
+    for (const table of ["gbp_posts", "gbp_reviews", "gbp_locations", "gbp_connections", "conversations", "campaigns", "contacts", "contact_lists", "dashboards", "knowledge_docs", "workflows", "agents", "webhooks", "api_keys", "dnc_entries", "product_interest", "branches", "memberships"]) {
       const r = await c.query(`delete from ${table} where tenant_id=$1`, [tenantId]);
       deleted[table] = r.rowCount ?? 0;
     }
