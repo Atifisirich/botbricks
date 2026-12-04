@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@botbricks/billing": "workspace:*",
     "@botbricks/channels": "workspace:*",
     "@botbricks/config": "workspace:*",
     "@botbricks/core": "workspace:*",
