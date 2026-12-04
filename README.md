@@ -1,31 +1,122 @@
 # BotBricks — Build AI agents for your business, brick by brick.
 
-Multi-tenant platform for no-code AI agents (Calling first; WhatsApp, Google Business Profile, Workflows later).
+Multi-tenant, no-code platform for AI agents. **Calling Agents** are live (outbound campaigns, inbound, on-demand calls, results, dashboards, wallet billing with GST invoices). WhatsApp, Google Business Profile and AI Workflows are architecture-ready and shown as "Coming soon" with a Notify-me capture.
 
 ## Status
-| Phase | State |
+| Area | State |
 |---|---|
-| 1 Foundation: schema + RLS + roles + packs/entitlements + audit | **Done** (DB layer, tested) |
-| 2 Agent builder, templates, mock provider | Core done (templates seeded, mock provider, disclosure); **UI pending** |
-| 3 Contacts/campaigns/dispatcher/results | Dispatcher + post-call processor done and tested against Postgres (window, DNC, wallet, fair concurrency, retries, idempotent billing); import/results UI pending |
-| 4 Dashboards | Validated widget schema done; editor/AI pending |
-| 5 Billing | Billing math done + tested (pulses, bundles, pro-rate, GST); Razorpay/invoices pending |
-| 6 Sarvam adapter | Adapter A ported from Edcruiter + tested with mocked HTTP; needs real keys for live calls |
-| 7 Own pipeline | STT/TTS/chat/VAD/audio ported to `packages/voice-engine`; Vobiz stream server pending |
-| 8 | Pending |
+| Schema, RLS, roles, packs/entitlements, audit | Done, tested against real Postgres |
+| Agent builder, templates, mock provider, AI disclosure | Done |
+| Contacts, DNC, campaigns, dispatcher, results, exports | Done |
+| Dashboards (validated widget schema, AI panels) | Done |
+| Billing (Razorpay, wallet, GST invoices) | Done; needs real keys |
+| App shell, home, product placeholders, compliance (export, retention, deletion request) | Done |
+| Sarvam adapter | Done and unit-tested; live calls need real keys |
+| Own voice pipeline (`apps/voice-server`) | In progress (see roadmap) |
+| Auth, team management, super-admin | Separate slice |
 
-## Local setup (plain Postgres 16)
+## Architecture
+```mermaid
+flowchart LR
+  U[Browser] --> W[apps/web<br/>Next.js on Vercel]
+  W -->|service role, tenant_id scoped| DB[(Postgres / Supabase<br/>schema botbricks + RLS)]
+  W --> RZP[Razorpay]
+  W --> LLM[OpenAI-compatible LLM]
+  CRON[Cron scheduler] -->|Bearer CRON_SECRET| W
+  WK[apps/worker<br/>dispatcher + post-call] --> DB
+  WK -->|VoiceProvider interface| P{Provider}
+  P --> M[mock]
+  P --> S[Sarvam managed agents]
+  P --> V[apps/voice-server<br/>Vobiz stream + STT/LLM/TTS]
+  S -->|signed webhook| W
+  V --> DB
+```
+Layout: `apps/web` UI and server actions · `apps/worker` dispatcher/post-call · `apps/voice-server` own pipeline · `packages/core` domain rules (phone, calling window, entitlements, widgets) · `packages/channels` provider interfaces + mock/Sarvam/Vobiz · `packages/billing` money, Razorpay, invoices · `packages/dashboards` queries and defaults · `packages/voice-engine` STT/TTS/VAD/audio · `packages/config` brand and platform constants · `supabase/` migrations + seed · `scripts/` ops scripts · `e2e/` Playwright smoke.
+
+Key rules: every tenant table has `tenant_id` + RLS; tenant scope comes only from the session, never request input; money is integer paise; calling window 9 am–9 pm IST is enforced in code and by a DB check. Details in [DECISIONS.md](DECISIONS.md).
+
+## Local setup
 ```bash
 pnpm install
+service postgresql start            # Postgres 16
 export PGPASSWORD=postgres
-pnpm db:reset            # builds DB `botbricks` from supabase/migrations + seed.sql
-pnpm test                # core + channels unit tests
-pnpm db:test             # RLS cross-tenant tests (creates DB botbricks_rls_test)
+pnpm db:reset                       # builds DB `botbricks`: migrations + catalogue seed
+pnpm seed:demo                      # optional: "Sloka Demo School" (prints DEMO_TENANT_ID)
+cp .env.example .env                # set DEMO_TENANT_ID from the seed output
+set -a; . ./.env; set +a
+pnpm --filter @botbricks/web dev    # http://localhost:3000
 ```
-With Supabase CLI: `supabase db reset` (applies `supabase/migrations`, `supabase/seed.sql`). Copy `.env.example` to `.env`.
+Until auth lands, the app reads `DEMO_TENANT_ID`, `DEMO_USER_ID`, `DEMO_ROLE` (see `apps/web/src/lib/session.ts`).
 
-## Layout
-`packages/core` domain logic · `packages/channels` adapter interfaces + mock provider · `packages/db` RLS tests · `supabase/` migrations+seed · see `DECISIONS.md`.
+Scripts: `pnpm seed:catalogue` (idempotent catalogue load, safe in production) · `pnpm seed:demo [-- --reset]` · `pnpm test` · `pnpm db:test` (RLS) · `pnpm e2e` (browser smoke) · `pnpm typecheck`.
 
-## Onboarding a tenant (current: SQL; super-admin UI pending)
-Insert `tenants`, `memberships` (role `tenant_admin`), `tenant_subscriptions` + `entitlements` for the chosen pack, and a `wallets` row.
+## Environment variables
+Copy `.env.example`; it is the source of truth and is commented.
+
+| Variable | Needed | Purpose |
+|---|---|---|
+| `DATABASE_URL` | always | Postgres connection string |
+| `BOTBRICKS_DB_SCHEMA` | shared Supabase | `botbricks` to use its own schema; empty otherwise; never `public` |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | auth/storage | Supabase client keys (service key is server only) |
+| `APP_BASE_URL` | always in prod | Public URL for webhook callbacks |
+| `WEBHOOK_SIGNING_SECRET` | Sarvam | Signs per-call webhook tokens |
+| `PII_ENCRYPTION_KEY` | reserved | AES-256-GCM key |
+| `CRON_SECRET` | cron | Bearer secret for scheduled routes |
+| `DEMO_TENANT_ID`, `DEMO_USER_ID`, `DEMO_ROLE` | until auth | Placeholder session |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | AI dashboards | OpenAI-compatible endpoint |
+| `VOICE_PROVIDER_DEFAULT` | always | `mock`, `sarvam` or `vobiz_pipecat` |
+| `SARVAM_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`, `SARVAM_APP_VERSION`, `SARVAM_CONNECTION_ID`, `SARVAM_AGENT_NUMBER` | Sarvam | Managed agent app + telephony |
+| `VOBIZ_*`, `VOICE_SERVER_PUBLIC_URL`, `VOICE_STT_*`, `VOICE_TTS_*`, `VOICE_LLM_*`, `USD_INR`, `*_INR_*` | own pipeline | Vobiz telephony, voice server and cost meter |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_ALLOW_TEST` | billing | Payments; test keys are refused in production unless allowed |
+| `RESEND_API_KEY`, `EMAIL_FROM`, `SENTRY_DSN` | reserved | Not read by code yet |
+
+Seller (GST invoice) details are **not** env vars: a super admin edits them at `/admin/settings/billing` (stored in `platform_settings`).
+
+## Deployment
+Full checklist: [DEPLOYMENT.md](DEPLOYMENT.md). Summary:
+
+**Supabase shared-schema install** (when BotBricks shares an existing project):
+1. `bash scripts/build-botbricks-schema.sh` regenerates `supabase/deploy/botbricks_schema.sql` (all migrations wrapped into schema `botbricks`; nothing touches `public`).
+2. Apply that file once (SQL editor or migration). Re-generate and apply only the new migration on upgrades.
+3. In the Supabase dashboard add `botbricks` to **API → Exposed schemas** only if you use PostgREST; the app itself connects with `DATABASE_URL` and `search_path=botbricks`.
+4. `BOTBRICKS_DB_SCHEMA=botbricks DATABASE_URL=… CONFIRM_SEED_CATALOGUE=1 pnpm seed:catalogue` loads products, packs and templates (safe to repeat).
+
+**Vercel:** import the repo, root directory `apps/web`, framework Next.js, install command `pnpm install --frozen-lockfile` at the repo root, build `pnpm --filter @botbricks/web build`. Set the env vars above for Production. Use the pooled (port 6543) connection string on serverless.
+
+**Cron** (Vercel Cron or any scheduler): call the cron routes with `Authorization: Bearer $CRON_SECRET`: campaign dispatch every minute, subscription/renewal/low-balance maintenance daily, retention enforcement daily (`enforceRetention()` in `apps/web/src/lib/compliance/retention.ts`). Vercel Hobby only allows daily crons, so use an external scheduler for the per-minute dispatcher.
+
+## Voice providers
+`VOICE_PROVIDER_DEFAULT` picks the provider behind the `VoiceProvider` interface; agents and campaigns do not change.
+* `mock`: simulated calls, no network, deterministic; default for dev, demos and tests.
+* `sarvam`: Sarvam managed voice agents (adapter A). One shared Sarvam app serves all tenants.
+* `vobiz_pipecat`: our own pipeline (Vobiz telephony into `apps/voice-server`).
+
+### Sarvam setup
+1. Create an app in the Sarvam Voice Agents dashboard and paste the instructions from [docs/sarvam-app-instructions.md](docs/sarvam-app-instructions.md).
+2. Declare **exactly** these agent variables on the app: `agent_name business_name language languages opening_line instructions knowledge data_to_collect outcomes max_minutes transfer_number`.
+3. Add a telephony connection and number; copy org, workspace, app, connection ids into the `SARVAM_*` vars; set `WEBHOOK_SIGNING_SECRET` and a public `APP_BASE_URL`.
+4. Smoke test one call: `TEST_TO=+91XXXXXXXXXX npx tsx scripts/test-sarvam-call.mts`.
+
+**Gotcha: "undeclared variable".** Sarvam rejects the whole call if we send any agent variable the app has not declared. Contact fields (`student_name`, `fee_due`, …) are therefore merged into `opening_line` and `instructions` and never sent as their own variables. If you add a variable to `agentVariables()`, declare it on the Sarvam app first (and bump `SARVAM_APP_VERSION`).
+
+## Security notes
+* Tenant isolation: RLS on every tenant table (tested in `packages/db`), plus `tenant_id` in every server query. The web server uses a privileged connection, so scoping in code matters as much as RLS.
+* Tenants cannot write money tables, even admins; credits arrive only from verified Razorpay webhooks.
+* Secrets only in env or the host's secret store; `provider_configs` holds none. Webhook secrets are shown once; API keys are stored as hashes.
+* Exports drop credentials. Deletion is a logged request executed by a super admin; invoices and payments are retained for tax law.
+* AI disclosure and recording notice are enforced on every opening line; the calling window and DNC list are checked at dispatch.
+* Scripts refuse non-local databases without an explicit `CONFIRM_*=1` and refuse `BOTBRICKS_DB_SCHEMA=public`.
+* Legal pages are placeholders marked for legal review.
+
+## Testing
+`pnpm test` (unit + real-Postgres integration, needs local Postgres), `pnpm db:test` (RLS), `pnpm typecheck`, `pnpm e2e` (builds the app, seeds DB `botbricks_shell_test`, walks pages with Playwright, writes `docs/screenshots`; Playwright and Chromium are expected to be pre-installed).
+
+## Roadmap
+1. Supabase auth, team invites, super-admin console.
+2. Runtime wiring: dispatcher + post-call in production, provider webhooks, cron routes.
+3. Own voice pipeline in production (Vobiz stream server).
+4. WhatsApp Business agents, then Google Business Profile agents, then Workflow builder.
+5. Email notifications (Resend), Sentry, recording storage and signed playback.
+
+## Onboarding a tenant
+Until the super-admin UI exists: insert `tenants`, a `tenant_admin` membership, and use `startTerm()` from `@botbricks/billing` (see `scripts/seed-demo.ts`) for subscription + entitlements, plus a `wallets` row.
