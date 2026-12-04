@@ -1,11 +1,77 @@
 /**
- * Current user/tenant. PLACEHOLDER until Supabase Auth lands: reads DEMO_TENANT_ID / DEMO_USER_ID / DEMO_ROLE from env.
- * Every page and server action must obtain tenant scope ONLY from here, never from request input.
+ * Current user/tenant from real Supabase Auth. Every page and server action must obtain tenant scope ONLY from here,
+ * never from request input. Interface kept from the placeholder: getSession() / requireWrite() / Session.
+ *
+ * - Unauthenticated -> redirect /login. Signed in without a business -> /onboarding.
+ * - Active tenant = cookie `bb_tenant` if it matches a membership, else the first membership.
+ * - A super admin can impersonate a tenant (cookie `bb_impersonate`); every mutating request made while impersonating is audited
+ *   with impersonating_admin_id.
  */
-export type Role = "tenant_admin" | "agent_manager" | "viewer";
-export interface Session { userId: string; tenantId: string; role: Role; isPlatformAdmin: boolean }
-export async function getSession(): Promise<Session> {
-  const tenantId = process.env.DEMO_TENANT_ID; if (!tenantId) throw new Error("DEMO_TENANT_ID not set (auth not wired yet)");
-  return { userId: process.env.DEMO_USER_ID ?? "00000000-0000-0000-0000-000000000001", tenantId, role: (process.env.DEMO_ROLE as Role) ?? "tenant_admin", isPlatformAdmin: false };
+import { cache } from "react";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { pool } from "@/lib/db";
+import { NIL_TENANT, writeAudit, type Role } from "@/lib/auth/common";
+import { loadSession, parseAdminEmails, writeBlockReason, type AuthUser, type Session } from "@/lib/auth/identity";
+import { currentUser, supabaseConfigured } from "@/lib/auth/user";
+
+export type { Role } from "@/lib/auth/common";
+export type { Session, TenantRef, Impersonation } from "@/lib/auth/identity";
+export const TENANT_COOKIE = "bb_tenant";
+export const IMPERSONATE_COOKIE = "bb_impersonate";
+
+const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** Local-dev fallback ONLY when Supabase is not configured and never in production. */
+function demoSession(): Session | null {
+  const tenantId = process.env.DEMO_TENANT_ID;
+  if (!tenantId || supabaseConfigured() || process.env.NODE_ENV === "production") return null;
+  return { userId: process.env.DEMO_USER_ID ?? "00000000-0000-0000-0000-000000000001", email: "demo@localhost", tenantId, role: (process.env.DEMO_ROLE as Role) ?? "tenant_admin",
+    isPlatformAdmin: false, branchIds: [], tenantName: "Demo", tenantStatus: "active", hasTenant: true, tenants: [] };
 }
-export function requireWrite(s: Session) { if (s.role === "viewer") throw new Error("Read-only role"); }
+
+interface Resolved { user: AuthUser | null; session: Session | null }
+const resolve = cache(async (): Promise<Resolved> => {
+  const demo = demoSession();
+  if (demo) return { user: { id: demo.userId, email: demo.email, emailConfirmed: true }, session: demo };
+  const user = await currentUser();
+  if (!user) return { user: null, session: null };
+  const jar = await cookies();
+  const session = await loadSession(pool, user, {
+    cookieTenant: jar.get(TENANT_COOKIE)?.value, impersonateTenant: jar.get(IMPERSONATE_COOKIE)?.value, adminEmails: parseAdminEmails(process.env.PLATFORM_ADMIN_EMAILS),
+  });
+  if (session?.impersonation) {
+    const h = await headers(); const method = (h.get("x-bb-method") ?? "GET").toUpperCase();
+    if (MUTATING.has(method)) {
+      await writeAudit(pool, { userId: user.id, tenantId: session.tenantId, impersonatingAdminId: user.id }, "impersonation.request", "request", null,
+        { method, path: h.get("x-bb-path") ?? null, server_action: h.get("next-action") ? true : false });
+    }
+  }
+  return { user, session };
+});
+
+/** The session if there is one, else null. Never redirects (login pages, the impersonation banner). */
+export async function getOptionalSession(): Promise<Session | null> { return (await resolve()).session; }
+/** The verified user even when they have no business yet (onboarding). */
+export async function getOptionalUser(): Promise<AuthUser | null> { return (await resolve()).user; }
+
+export async function getSession(): Promise<Session> {
+  const { user, session } = await resolve();
+  if (!user) redirect("/login");
+  if (!session) redirect("/onboarding");
+  if (session.hasTenant && session.tenantStatus === "suspended" && !session.impersonation && !session.isPlatformAdmin) redirect("/account-suspended");
+  return session;
+}
+
+/** Super-admin pages. Non-admins are sent home; tenantId may be the nil UUID (admin with no business). */
+export async function requirePlatformAdminSession(): Promise<Session> {
+  const s = await getSession();
+  if (!s.isPlatformAdmin) redirect("/");
+  return s;
+}
+
+export function requireWrite(s: Session) {
+  const why = writeBlockReason(s);
+  if (why) throw new Error(why);
+}
+export { NIL_TENANT };

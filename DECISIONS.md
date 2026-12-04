@@ -36,5 +36,14 @@
 ### Known gaps
 Webhook delivery and REST route for API keys not built; recording playback needs a signing route; branch-level result filtering; worker should mark campaigns `completed`; sentiment scale (mock emits >1).
 
+## Auth / tenancy / super admin
+30. Identity = Supabase Auth (`@supabase/ssr`, JWT verified with `auth.getUser()` in middleware and `getSession()`); DB access stays on `pg`. Session = user + active tenant (cookie `bb_tenant`, honoured only if it matches a membership) + role + branch_ids + isPlatformAdmin. Users with no tenant go to `/onboarding`; a super admin with no tenant gets the nil-UUID tenant (reads return nothing).
+31. Signup: sign in first with the given password; existing auth users (teachers) just get a new tenant. New users get `bb_signup` metadata and the tenant is provisioned on first confirmed callback (or immediately when confirmations are off). Only BotBricks tables are written.
+32. First super admin seeded from `PLATFORM_ADMIN_EMAILS`, only for a confirmed email.
+33. Team: invitations table (`0020_auth_tenancy.sql`), sha256-hashed token, 7-day expiry, bound to the invited confirmed email. Seats = members + open invites vs `entitlements.max_users` (max over unexpired); a tenant with no entitlement gets 1 seat. Last admin cannot be demoted/removed.
+34. Expired tenants are read-only (`requireWrite`); suspended tenants are redirected to `/account-suspended`.
+35. Impersonation: `bb_impersonate` cookie (2h, admin-only); start/stop audited; every mutating request while impersonating is audited with `impersonating_admin_id` (middleware tags `x-bb-method`/`x-bb-path`). Domain audit rows written by other slices do not carry the id automatically.
+36. Wallet adjustments by super admin: `wallet_transactions(kind='adjustment', ref_type='admin_adjustment')` + balance update + audit in one transaction, reason mandatory.
+
 ## Shared Supabase project
 29. BotBricks lives in its own `botbricks` schema inside the existing sloka-academics project (free tier: no second project). `scripts/build-botbricks-schema.sh` wraps the migrations; `0002_rls.sql` scopes to `current_schema()` so it can never touch `public`. Applied as migration `botbricks_schema_v1` (tables empty; seed catalogue not yet loaded). The app sets `search_path` via `BOTBRICKS_DB_SCHEMA=botbricks`. Teacher tables untouched; auth.users is shared, access is gated by `botbricks.memberships` + RLS.

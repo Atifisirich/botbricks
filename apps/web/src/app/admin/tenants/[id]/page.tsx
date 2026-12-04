@@ -1,0 +1,45 @@
+import { notFound } from "next/navigation";
+import { pool } from "@/lib/db";
+import { getTenantDetail } from "@/lib/auth/admin";
+import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
+import { adjustWalletAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
+
+export const dynamic = "force-dynamic";
+const inr = (p: number | string) => `Rs ${(Number(p) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
+
+export default async function TenantDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
+  const { id } = await params; const sp = await searchParams;
+  const d = await getTenantDetail(pool, id);
+  if (!d) notFound();
+  const t = d.tenant;
+  return (
+    <Page nav={false} title={t.name} subtitle={`${t.category_name ?? "No category"} · state ${t.state_code ?? "?"} · GSTIN ${t.gstin ?? "none"} · status ${t.status}`} flash={{ error: one(sp.error), ok: one(sp.ok) }}>
+      <div className="grid gap-4 md:grid-cols-2">
+        <section className={cardCls}><h2 className="mb-2 font-medium">Status</h2>
+          <div className="flex flex-wrap gap-2">{(["active", "suspended", "expired"] as const).filter(s => s !== t.status).map(s => (
+            <form key={s} action={setTenantStatusAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="status" value={s} /><button className={s === "active" ? btn : btnDanger}>Set {s}</button></form>))}</div>
+          <form action={startImpersonationAction} className="mt-3"><input type="hidden" name="tenantId" value={id} /><button className={btnGhost}>Impersonate this tenant</button></form>
+          <p className="mt-1 text-xs text-slate-500">You will act as a tenant admin. A banner stays on every page and each change is audited.</p></section>
+
+        <section className={cardCls}><h2 className="mb-2 font-medium">Wallet: {d.wallet ? inr(d.wallet.balance_paise) : "none"}</h2>
+          <form action={adjustWalletAction} className="space-y-2"><input type="hidden" name="tenantId" value={id} />
+            <div className="flex gap-2"><select name="direction" className={`${inputCls} !w-28`}><option value="credit">Credit</option><option value="debit">Debit</option></select><Field label="Amount (Rs)" name="amount" required placeholder="500.00" /></div>
+            <Field label="Reason (audited)" name="reason" required />
+            <button className={btn}>Apply adjustment</button></form></section>
+      </div>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-2 font-medium">Subscriptions and entitlements</h2>
+        <table className="w-full text-sm"><thead><tr><th className={th}>Product</th><th className={th}>Pack</th><th className={th}>Extra agents</th><th className={th}>Term</th><th className={th}>Status</th></tr></thead>
+          <tbody>{d.subscriptions.map(s => <tr key={s.id} className="border-t"><td className="py-1">{s.product}</td><td>{s.pack}</td><td>{s.extra_agents}</td><td>{day(s.starts_at)} to {day(s.ends_at)}</td><td>{s.status}</td></tr>)}
+            {d.subscriptions.length === 0 && <tr><td colSpan={5} className="py-2 text-slate-500">No subscriptions.</td></tr>}</tbody></table>
+        {d.entitlements.map(e => <p key={e.product} className="mt-2 text-xs text-slate-600">{e.product}: {e.max_active_agents} agents, {e.max_users} users, {e.max_concurrent} concurrent{e.expires_at ? `, expires ${day(e.expires_at)}` : ""}</p>)}</section>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <section className={cardCls}><h2 className="mb-2 font-medium">Members</h2><ul className="text-sm">{d.members.map(m => <li key={m.user_id} className="border-t py-1">{m.full_name || m.email || m.user_id} <span className="text-slate-500">({m.role})</span></li>)}</ul></section>
+        <section className={cardCls}><h2 className="mb-2 font-medium">Recent wallet activity</h2><ul className="text-sm">{d.transactions.map(x => <li key={x.id} className="border-t py-1">{day(x.created_at)} {x.kind} <b>{inr(x.amount_paise)}</b> <span className="text-slate-500">balance {x.balance_after_paise == null ? "" : inr(x.balance_after_paise)}</span></li>)}</ul></section>
+      </div>
+      <label className="hidden"><span className={labelCls}>.</span></label>
+    </Page>
+  );
+}
