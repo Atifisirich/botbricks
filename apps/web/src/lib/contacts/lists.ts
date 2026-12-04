@@ -60,6 +60,14 @@ export async function listSegments(db: Db, tenantId: string, listId: string): Pr
     where c.tenant_id=$1 and c.list_id=$2 group by t order by t`, [tenantId, listId])).rows;
 }
 
+/** Segments for every list at once: listId -> tags. Used by the campaign wizard. */
+export async function segmentsByList(db: Db, tenantId: string): Promise<Record<string, string[]>> {
+  const rows = (await db.query(`select c.list_id, t as tag from contacts c, unnest(c.tags) t where c.tenant_id=$1 group by c.list_id, t order by t`, [tenantId])).rows as { list_id: string; tag: string }[];
+  const out: Record<string, string[]> = {};
+  for (const r of rows) (out[r.list_id] ??= []).push(r.tag);
+  return out;
+}
+
 export async function setContactTags(db: Db, ctx: Ctx, contactId: string, tags: string[]): Promise<void> {
   assertWrite(ctx);
   const r = await db.query("update contacts set tags=$3 where id=$1 and tenant_id=$2", [contactId, ctx.tenantId, normalizeTags(tags)]);
