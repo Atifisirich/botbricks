@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import { MockVoiceProvider, type ConversationResult, type VoiceProvider } from "@botbricks/channels";
 import { dispatchTick, type DispatchOpts } from "./dispatch";
+import { gbpTick } from "./gbp";
 import { completeCampaignIfDone, ingestVoiceEvent } from "./ingest";
 import { campaignEventData, conversationEventData, deliverDueWebhooks, enqueueWebhookEvent } from "./outbound";
 import { processResult } from "./postcall";
@@ -63,7 +64,8 @@ export async function settleMockCalls(pool: Pool, now = new Date()): Promise<num
 }
 
 export interface TickOpts extends DispatchOpts { settleMock?: boolean; fetchImpl?: typeof fetch; staleMinutes?: number; deliverLimit?: number }
-export interface TickResult { placed: number; skippedDnc: number; failed: number; staleFailed: number; mockSettled: number; campaignsCompleted: number; webhooksDelivered: number; webhooksFailed: number }
+export interface TickResult { placed: number; skippedDnc: number; failed: number; staleFailed: number; mockSettled: number; campaignsCompleted: number; webhooksDelivered: number; webhooksFailed: number;
+  /** Google Business Profile step (0s when GBP is off). */ gbpReviewsCreated?: number; gbpAutoPublished?: number; gbpPostsPublished?: number; gbpErrors?: number }
 
 /**
  * One short idempotent tick for Vercel Cron (or the worker loop): close stale calls, dispatch, settle mock calls (demo), complete campaigns,
@@ -75,6 +77,7 @@ export async function runTick(pool: Pool, provider: VoiceProvider, o: TickOpts):
   const d = await dispatchTick(pool, provider, { ...o, now });
   const mockSettled = o.settleMock && provider.provider === "mock" ? await settleMockCalls(pool, now) : 0;
   const campaignsCompleted = await completeFinishedCampaigns(pool, now);
+  const gbp = await gbpTick(pool, { now, fetchImpl: o.fetchImpl, log: o.log });   // never throws; no-op unless GBP is launched or GBP_ENABLED=on
   const w = await deliverDueWebhooks(pool, { now, fetchImpl: o.fetchImpl, limit: o.deliverLimit, log: o.log });
-  return { ...d, staleFailed, mockSettled, campaignsCompleted, webhooksDelivered: w.delivered, webhooksFailed: w.failed };
+  return { ...d, staleFailed, mockSettled, campaignsCompleted, webhooksDelivered: w.delivered, webhooksFailed: w.failed, ...gbp };
 }

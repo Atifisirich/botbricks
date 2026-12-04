@@ -2,6 +2,7 @@ import { Shell, Empty, StatusBadge, btn, btnDanger, btnGhost, card, input, label
 import { requireCtx } from "@/lib/campaigns/action";
 import { WEBHOOK_EVENTS, listApiKeys, listWebhookDeliveries, listWebhooks } from "@/lib/integrations";
 import { allowedBranches, isRestricted } from "@/lib/auth/branch";
+import { gbpAccess } from "@/lib/gbp";
 import ActionForm from "./ActionForm";
 import { createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, rotateWebhookAction, toggleWebhookAction } from "./actions";
 
@@ -12,12 +13,17 @@ export default async function IntegrationsPage() {
   if (ctx.role !== "tenant_admin") {
     return <Shell title="Integrations"><Empty title="Only a tenant admin can manage integrations">API keys and webhooks give access to your data, so they are limited to admins. Ask your admin if you need one.</Empty></Shell>;
   }
-  const [keys, hooks, deliveries, branches] = await Promise.all([listApiKeys(db, ctx.tenantId, ctx.branchIds), listWebhooks(db, ctx.tenantId), listWebhookDeliveries(db, ctx.tenantId), allowedBranches(db, ctx.tenantId, ctx.branchIds)]);
+  const [keys, hooks, deliveries, branches, gbp] = await Promise.all([listApiKeys(db, ctx.tenantId, ctx.branchIds), listWebhooks(db, ctx.tenantId), listWebhookDeliveries(db, ctx.tenantId), allowedBranches(db, ctx.tenantId, ctx.branchIds), gbpAccess(ctx.tenantId)]);
   const branchName = new Map(branches.map(b => [b.id, b.name]));
   const restricted = isRestricted(ctx.branchIds);
   const scopeLabel = (ids: string[]) => ids.length === 0 ? "All branches" : ids.map(id => branchName.get(id) ?? "another branch").join(", ");
   return (
     <Shell title="Integrations" subtitle="Send call results to your CRM or ERP (for example AutoEd) with webhooks, or pull them with the REST API.">
+      {gbp.enabled && (
+        <section aria-labelledby="gbp" className={`${card} mb-8 flex flex-wrap items-center justify-between gap-3`}>
+          <div><h2 id="gbp" className="text-lg font-medium">Google Business Profile</h2><p className="text-sm text-slate-600">Connect your Google listings so your agent can draft review replies and posts for approval.</p></div>
+          <a className={btnGhost} href="/settings/integrations/google">Set up Google Business Profile</a>
+        </section>)}
       <section aria-labelledby="wh" className="mb-10">
         <h2 id="wh" className="mb-1 text-lg font-medium">Outgoing webhooks</h2>
         <p className="mb-3 text-sm text-slate-600">We send a signed JSON message to your address when something finishes. Each message carries an HMAC-SHA256 signature made with the signing secret.</p>

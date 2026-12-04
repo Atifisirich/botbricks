@@ -3,7 +3,7 @@ import { signedHeaders } from "@botbricks/channels";
 import { checkDeliveryTarget, type HostResolver, dnsResolve } from "./ssrf";
 
 type Q = Pool | PoolClient;
-export type WebhookEventType = "conversation.completed" | "campaign.completed";
+export type WebhookEventType = "conversation.completed" | "campaign.completed" | "gbp.review.received" | "gbp.post.published";
 
 /** Seconds-ish backoff after attempt n (1-based): 1m, 5m, 30m, 2h, 6h, 24h; the 7th failure is final. */
 export const BACKOFF_MINUTES = [1, 5, 30, 120, 360, 1440];
