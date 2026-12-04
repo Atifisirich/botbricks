@@ -5,21 +5,22 @@ import { Logo, LogoMark } from "@/components/brand/Logo";
 import ThemeToggle from "@/components/brand/ThemeToggle";
 import AppFrame from "./AppFrame";
 import FlowDiagram from "./FlowDiagram";
-import HeroCollage from "./HeroCollage";
+import HeroStory from "./HeroStory";
+import DashboardDemo from "./DashboardDemo";
 import Script from "next/script";
 import { MobileMenu } from "./Moments";
 
 /*
-  Kind: software (AI calling agents for businesses).
+  Kind: software (AI agents for businesses: calling live; WhatsApp, Google Business Profile and workflows coming).
   Deal: the client's palette (ink #0F172A, indigo #4F46E5, coral #F97361, mist), Funnel Display / Funnel Sans + DM Mono,
-  hero triptych, nav-centre, footer-statement, close-word, rhythm space, buttons arrow, the client's logo as the mark,
+  hero split (words left, one call told in five steps right), nav-centre, footer-statement, close-word, rhythm space, buttons arrow, the client's logo as the mark,
   moments counter-rolls (pricing figures) and liquid-type (languages statement).
 */
 
 export interface PublicPack { slug: string; name: string; pricePaise: number; agents: number; users: number; concurrent: number; custom: boolean }
 
 const MAIN = "Create your workspace";
-const NAV = [["#product", "Product"], ["#how", "How it works"], ["#languages", "Languages"], ["#pricing", "Pricing"], ["#faq", "FAQ"]] as const;
+const NAV = [["#products", "Products"], ["#how", "How it works"], ["#dashboards", "Dashboards"], ["#tools", "Tools"], ["#pricing", "Pricing"], ["#faq", "FAQ"]] as const;
 
 const LANGS = [["नमस्ते", "Hindi"], ["నమస్కారం", "Telugu"], ["ನಮಸ್ಕಾರ", "Kannada"], ["வணக்கம்", "Tamil"], ["آداب", "Urdu"], ["Hello", "English"]] as const;
 
@@ -27,6 +28,13 @@ const STEPS = [
   ["Pick an agent", "Start from a template for admissions, reminders, collections or feedback, or describe the job in your own words."],
   ["Add your contacts", "Upload an Excel or CSV sheet, or send contacts from your own software through the API."],
   ["Your agent starts calling", "It calls in your customer's language, inside the hours you set, and saves every answer as the call ends."],
+] as const;
+
+const DASH = [
+  ["A starter dashboard for every agent", "Built from the questions it asks: yes-or-no answers become rates, amounts become totals and averages."],
+  ["Ask for any agent chart in plain words", "Type “fees promised by grade” and the chart is added. Thirteen chart types, from numbers to funnels."],
+  ["A weekly insight with next steps", "A short note on what changed this week and what to try next."],
+  ["Branch and role access for each agent", "Each branch sees its own numbers. Export to Excel or email a PDF on a schedule."],
 ] as const;
 
 const FAQ = [
@@ -50,7 +58,13 @@ function MainButton({ big = false, full = false, extra = "" }: { big?: boolean; 
   );
 }
 
-function SectionHead({ id, title, lead }: { id: string; title: string; lead: string }) {
+function SectionHead({ id, title, lead, split = false }: { id: string; title: string; lead: string; split?: boolean }) {
+  if (split) return (
+    <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6">
+      <h2 id={id} className="h2 text-slate-900 lg:col-span-6 lg:!max-w-none">{title}</h2>
+      <p className="lead lg:col-span-6 lg:col-start-7 lg:!max-w-none">{lead}</p>
+    </div>
+  );
   return (
     <div className="max-w-3xl">
       <h2 id={id} className="h2 text-slate-900">{title}</h2>
@@ -84,31 +98,73 @@ export default function Landing({ packs }: { packs: PublicPack[] }) {
       </header>
 
       <main id="top">
-        {/* Hero: triptych. The headline, the product at work in the middle, the one big action on the right line. */}
-        <section aria-labelledby="hero-title" className="hero-ground relative min-h-[100svh] pb-6 pt-[96px] sm:pb-16 sm:pt-[120px] lg:h-[100svh] lg:min-h-[640px]">
+        {/* Hero: split. The promise and the action left; one call told start to finish right. */}
+        <section aria-labelledby="hero-title" className="hero-ground relative min-h-[100svh] pb-6 pt-[96px] sm:pb-12 sm:pt-[120px] lg:h-[100svh] lg:min-h-[680px]">
           <div className="wrap relative z-[1] h-full">
-          <div className="hero-text grid h-full gap-4 sm:gap-8 [&>*]:min-w-0 lg:grid-cols-12 lg:grid-rows-2 lg:gap-x-6 lg:gap-y-8 xl:grid-rows-1" data-enter>
-            <div className="flex flex-col justify-center lg:col-span-5 lg:row-start-1 lg:justify-end xl:col-span-3 xl:justify-center" style={{ ["--i" as string]: 0 }}>
-              <h1 id="hero-title" className="font-display text-[40px] leading-[1.04] tracking-[-0.04em] text-slate-900 sm:text-[52px]">AI agents that call customers</h1>
-              <p className="mt-4 text-base leading-6 text-slate-600">In English, Hindi, Telugu, Kannada, Tamil and Urdu. Each answer is saved to your results as the call ends.</p>
-            </div>
-            <div className="relative sm:h-[480px] lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:h-auto xl:col-span-6 xl:col-start-4 xl:row-span-1" style={{ ["--i" as string]: 1 }}>
-              <HeroCollage />
-            </div>
-            <div className="flex flex-col justify-center gap-4 lg:col-span-5 lg:row-start-2 lg:justify-start xl:col-span-3 xl:col-start-10 xl:row-start-1 xl:justify-center" style={{ ["--i" as string]: 2 }}>
-              <span className="hidden lg:block"><MainButton big extra="xl:w-full xl:justify-between xl:pl-5 xl:text-lg" /></span>
-              <span className="lg:hidden"><MainButton big full /></span>
-              <p className="text-sm text-slate-600">Plans from {cheapest ? rupees(cheapest.pricePaise) : "₹30,000"} a year + GST.{" "}
+          <div className="hero-text grid h-full content-center items-start gap-8 [&>*]:min-w-0 lg:grid-cols-12 lg:gap-6" data-enter>
+            <div className="lg:col-span-5" style={{ ["--i" as string]: 0 }}>
+              <h1 id="hero-title" className="font-display text-[40px] leading-[1.02] tracking-[-0.04em] text-slate-900 sm:text-[52px]">AI agents that call, chat and follow up for your business</h1>
+              <p className="mt-4 max-w-[46ch] text-lg leading-7 text-slate-600 sm:mt-5">Calling agents are live today in six Indian languages. WhatsApp, Google Business Profile and workflow agents are coming to the same account.</p>
+              <div className="mt-6 sm:mt-8"><MainButton big /></div>
+              <p className="mt-4 text-sm text-slate-600">Plans from {cheapest ? rupees(cheapest.pricePaise) : "₹30,000"} a year + GST.{" "}
                 <a href="#pricing" className="mk-link text-slate-900">See pricing</a></p>
+            </div>
+            <div className="relative lg:col-span-6 lg:col-start-7" style={{ ["--i" as string]: 1 }}>
+              <HeroStory />
             </div>
           </div>
           </div>
         </section>
 
-        {/* The product, big */}
-        <section aria-labelledby="product-title" id="product" className="screen screen-m2">
+        {/* Products: every agent BotBricks makes, live or coming */}
+        <section aria-labelledby="products-title" id="products" className="screen screen-tab2 screen-m2">
           <div className="wrap">
-            <SectionHead id="product-title" title="What your agent saves from every call" lead="Open any call to hear it, read it and see the answers it saved. Export the whole campaign to Excel whenever you like." />
+            <SectionHead split id="products-title" title="One account, four kinds of agent" lead="Build an agent once: what it asks, knows and saves. Put it on calls today, then on WhatsApp, Google and workflows as each launches." />
+            <div className="mt-6 grid gap-3 sm:gap-4 lg:grid-cols-12 lg:gap-x-6">
+              <ProductCard className="lg:col-span-6" icon={<span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-900 text-slate-50"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2" /></svg></span>}
+                name="Calling Agents" live body="Outbound campaigns, inbound calls and one-off calls. Every answer lands in your results, dashboards and reports." href="#calls" link="See a call">
+                <ul className="divide-y divide-slate-100">
+                  {[["Priya Sharma", "Admissions · Hindi", "Visit booked", "bg-green-100 text-green-800"], ["Ravi Kumar", "EMI reminder · Telugu", "Will pay Friday", "bg-green-100 text-green-800"], ["Meena R.", "Clinic · Tamil", "Moved to 12:00", "bg-amber-100 text-amber-800"], ["Arjun Rao", "Feedback · Kannada", "Rated 5 of 5", "bg-green-100 text-green-800"]].map(([n, r, o, c], i) => (
+                    <li key={n} className={`flex items-center gap-3 py-2.5 ${i === 3 ? "max-xl:hidden" : i === 2 ? "max-sm:hidden" : ""}`}>
+                      <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-sm font-medium text-slate-700">{n?.slice(0, 1)}</span>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-slate-900">{n}</span><span className="block truncate text-xs text-slate-500">{r}</span></span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${c}`}>{o}</span>
+                    </li>
+                  ))}
+                </ul>
+              </ProductCard>
+              <div className="flex flex-col gap-3 sm:gap-4 lg:col-span-6">
+                <ProductCard className="lg:flex-1" icon={<Ico small src="/icons/whatsapp.svg" />} name="WhatsApp Agents" body="Answer questions, send reminders and take replies on WhatsApp Business.">
+                  <div className="space-y-1.5 text-sm">
+                    <p className="ml-auto w-fit rounded-2xl rounded-br-md bg-[#DCF8C6] px-3 py-1.5 text-[#1F2C1F]">What is the fee for Class 3?</p>
+                    <p className="w-fit rounded-2xl rounded-bl-md bg-slate-100 px-3 py-1.5 text-slate-800">₹18,000 a term. Shall I send the payment link?</p>
+                  </div>
+                </ProductCard>
+                <ProductCard className="lg:flex-1" icon={<Ico small src="/icons/google-icon.svg" />} name="Google Business Profile Agents" body="Review replies drafted for your approval, questions answered, updates posted.">
+                  <div className="text-sm">
+                    <p className="text-slate-900"><span aria-label="5 stars" className="text-amber-500">★★★★★</span> “Caring teachers, easy admission.”</p>
+                    <p className="mt-1.5 rounded-xl border border-dashed border-slate-300 px-3 py-1.5 text-slate-700">Reply drafted · waiting for your approval</p>
+                  </div>
+                </ProductCard>
+                <ProductCard className="lg:flex-1" icon={<span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-700"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5" /><rect x="15" y="15" width="6" height="6" rx="1.5" /><path d="M9 6h4a2 2 0 012 2v7" /></svg></span>} name="AI Workflows" body="When a call ends a certain way, the next step runs by itself.">
+                  <ol className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {["Call ends: will pay", "Next morning", "WhatsApp payment link"].map((t, i) => (
+                      <li key={t} className="flex items-center gap-1.5">
+                        {i > 0 && <span aria-hidden="true" className="text-slate-400">→</span>}
+                        <span className={`rounded-lg px-2.5 py-1 font-medium ${i === 2 ? "bg-coral-50 text-coral-700" : "bg-slate-100 text-slate-700"}`}>{t}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </ProductCard>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Calling, big: one campaign's calls beside the open call */}
+        <section aria-labelledby="calls-title" id="calls" className="screen screen-m2">
+          <div className="wrap">
+            <SectionHead id="calls-title" title="What a calling agent saves from every call" lead="Open any call to hear it, read it and see the answers it saved. Export the whole campaign to Excel whenever you like." />
             <div className="mt-9"><AppFrame /></div>
           </div>
         </section>
@@ -153,46 +209,59 @@ export default function Landing({ packs }: { packs: PublicPack[] }) {
           </div>
         </section>
 
-        {/* Features: four open cards, each with the screen it describes */}
-        <section aria-labelledby="features-title" id="features" className="screen screen-tab2 screen-lg2 screen-m2">
-          <div className="wrap">
-            <SectionHead id="features-title" title="Tools for the team that runs the calls" lead="Everything a calling team needs, from the hours it works to who can see the results." />
-            <div className="mt-8 grid gap-x-6 gap-y-7 sm:mt-12 sm:grid-cols-2 sm:gap-y-10 xl:grid-cols-4">
-              <Feature flip={false} title="Dashboards for every agent" body="Pick a ready-made dashboard for your business, or let AI suggest charts from the answers.">
-                <div className="flex h-full flex-col">
-                  <p className="text-sm text-slate-500">Visits booked</p>
-                  <p className="font-display text-3xl tracking-tight text-slate-900">128</p>
-                  <div aria-hidden="true" className="mt-auto flex h-14 items-end gap-1.5 sm:h-24">{[5, 7, 4, 8, 6, 9, 7, 10].map((b, i) => <span key={i} className={`flex-1 rounded-t ${i === 7 ? "bg-coral" : "bg-slate-200"}`} style={{ height: `${b * 10}%` }} />)}</div>
-                </div>
-              </Feature>
-              <Feature flip title="Calling hours and retries" body="Set the days and hours, how often to try again, and what to do when a call reaches voicemail.">
-                <dl className="space-y-0">
-                  {[["Days", "Mon to Sat"], ["Hours", "10:00 to 19:00"], ["No answer", "Retry twice, 2 h apart"], ["Voicemail", "Leave a short message"]].map(([k, v]) => (
-                    <div key={k} className="flex justify-between gap-3 border-b border-slate-100 py-2.5 text-sm last:border-0 [&:nth-child(4)]:max-sm:hidden"><dt className="text-slate-500">{k}</dt><dd className="text-right font-medium text-slate-900">{v}</dd></div>
-                  ))}
-                </dl>
-              </Feature>
-              <Feature flip={false} title="Do-not-call checks before calling" body="Numbers on your own list, or the platform's, are skipped before the agent dials.">
-                <ul className="space-y-0">
-                  {[["+91 98••• ••210", "Called", "text-green-700"], ["+91 90••• ••644", "Skipped: do-not-call", "text-red-700"], ["+91 97••• ••062", "Called", "text-green-700"], ["+91 93••• ••518", "Called", "text-green-700"]].map(([n, s, c]) => (
-                    <li key={n} className="flex justify-between gap-3 border-b border-slate-100 py-2.5 text-sm last:border-0 [&:nth-child(4)]:max-sm:hidden"><span className="font-mono text-slate-700">{n}</span><span className={`text-right font-medium ${c}`}>{s}</span></li>
-                  ))}
-                </ul>
-              </Feature>
-              <Feature flip title="Agent access by branch and role" body="Give each branch its own data. Admins, managers and read-only viewers; every change is logged.">
-                <p className="text-sm text-slate-500">Pune branch</p>
-                <ul className="mt-1">
-                  {[["Anita", "Admin"], ["Vikram", "Manager"], ["Sara", "Viewer"]].map(([n, r]) => (
-                    <li key={n} className="flex items-center gap-3 border-b border-slate-100 py-2 text-sm">
-                      <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-medium text-slate-700">{n?.slice(0, 1)}</span>
-                      <span className="min-w-0 flex-1 truncate text-slate-900">{n}</span>
-                      <span className="shrink-0 text-slate-600">{r}</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-3 font-mono text-xs leading-relaxed text-slate-500">Vikram changed calling hours · 2 min ago</p>
-              </Feature>
+        {/* Dashboards: what they show, how they get made */}
+        <section aria-labelledby="dash-title" id="dashboards" className="screen screen-tab2 screen-m2">
+          <div className="wrap grid items-start gap-10 [&>*]:min-w-0 lg:grid-cols-12 lg:gap-6">
+            <div className="lg:col-span-5">
+              <h2 id="dash-title" className="h2 text-slate-900">Agent dashboards that build themselves</h2>
+              <ol className="mt-8 space-y-5">
+                {DASH.map(([t, b], i) => (
+                  <li key={t} className="grid grid-cols-[2.75rem_1fr] gap-x-3 border-t border-slate-200 pt-4">
+                    <span className="font-mono text-sm text-coral-700">0{i + 1}</span>
+                    <div><h3 className="font-display text-xl tracking-tight text-slate-900">{t}</h3><p className="mt-1 leading-relaxed text-slate-600">{b}</p></div>
+                  </li>
+                ))}
+              </ol>
             </div>
+            <div className="lg:col-span-6 lg:col-start-7"><DashboardDemo /></div>
+          </div>
+        </section>
+
+        {/* Tools: eight tiles, each showing the tool itself */}
+        <section aria-labelledby="tools-title" id="tools" className="screen screen-tab2 screen-lg2 screen-m2">
+          <div className="wrap">
+            <SectionHead split id="tools-title" title="Eight tools for the team that runs your agents" lead="The controls a busy team needs around every agent: when it calls, who it skips, where results go and who can see them." />
+            <ul className="mt-6 grid gap-3 sm:mt-8 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4 xl:gap-6">
+              <Tool v={0} title="Calling hours and retries" body="Days, hours and how often to try again.">
+                <div className="flex flex-wrap gap-1">{["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i} className={`grid h-7 w-7 place-items-center rounded-lg text-xs font-medium ${i < 6 ? "bg-slate-900 text-slate-50" : "bg-slate-100 text-slate-400"}`}>{d}</span>)}</div>
+                <p className="mt-2.5 font-mono text-xs text-slate-600">10:00 to 19:00 · retry ×2, 2 h apart</p>
+              </Tool>
+              <Tool v={1} title="Do-not-call checks" body="Listed numbers are skipped before dialling.">
+                <p className="flex justify-between gap-2 text-sm"><span className="font-mono text-slate-700">+91 98••• ••210</span><span className="font-medium text-green-700">Called</span></p>
+                <p className="mt-2 flex justify-between gap-2 text-sm"><span className="font-mono text-slate-400 line-through">+91 90••• ••644</span><span className="font-medium text-red-700">Skipped</span></p>
+              </Tool>
+              <Tool v={2} title="Contacts from Excel or CSV" body="Upload a sheet; columns are matched for you.">
+                <div className="flex items-center gap-3"><Ico src="/icons/xlsx.svg" /><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-900">parents-june.xlsx</p><p className="text-xs text-slate-500">1,240 contacts · 12 duplicates removed</p></div></div>
+              </Tool>
+              <Tool v={3} title="Results to Excel" body="Every answer as a column, ready to filter.">
+                <div className="grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 text-[11px]">
+                  {["Name", "Will pay", "Amount", "Ravi K.", "Fri", "₹4,500", "Asha P.", "Mon", "₹3,200"].map((c, i) => <span key={i} className={`truncate border-b border-r border-slate-100 px-1.5 py-1 ${i < 3 ? "bg-slate-50 font-medium text-slate-600" : "text-slate-800"}`}>{c}</span>)}
+                </div>
+              </Tool>
+              <Tool v={3} title="PDF reports by email" body="Daily or weekly, to the people you choose.">
+                <div className="flex items-center gap-3"><Ico src="/icons/pdf2.svg" /><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-900">Daily collections report</p><p className="text-xs text-slate-500">7:00 pm · to 3 people</p></div></div>
+              </Tool>
+              <Tool v={2} title="API and webhooks" body="Send contacts in, get results out as calls end.">
+                <div className="flex items-center gap-3"><Ico src="/icons/json.svg" /><p className="min-w-0 font-mono text-xs leading-relaxed text-slate-700">POST call.completed<br /><span className="text-green-700">200 OK · 84 ms</span></p></div>
+              </Tool>
+              <Tool v={1} title="Branches and roles" body="Each branch sees its own data and people.">
+                <ul className="flex -space-x-2">{["A", "V", "S", "K"].map((n, i) => <li key={i} className={`grid h-8 w-8 place-items-center rounded-full text-xs font-medium ring-2 ring-white ${["bg-slate-900 text-slate-50", "bg-coral-100 text-coral-800", "bg-brand-100 text-brand-800", "bg-slate-200 text-slate-700"][i]}`}>{n}</li>)}</ul>
+                <p className="mt-2.5 text-xs text-slate-600">Pune branch · Admin, Manager, Viewer</p>
+              </Tool>
+              <Tool v={0} title="Audit log" body="Who changed what, and when.">
+                <p className="font-mono text-xs leading-relaxed text-slate-700">Vikram changed calling hours<br /><span className="text-slate-500">Pune · 2 min ago</span></p>
+              </Tool>
+            </ul>
           </div>
         </section>
 
@@ -292,16 +361,41 @@ export default function Landing({ packs }: { packs: PublicPack[] }) {
   );
 }
 
-/** Open feature cards: the panel and its words, the panel first on odd cards and last on even ones. */
-function Feature({ title, body, children, flip }: { title: string; body: string; children: ReactNode; flip: boolean }) {
+function Ico({ src, small = false }: { src: string; small?: boolean }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" width={40} height={40} className={`${small ? "h-8 w-8" : "h-10 w-10"} shrink-0`} />;
+}
+
+/** A product: its icon, name and status, a line on what it does, and a small picture of it at work. */
+function ProductCard({ name, body, icon, children, live = false, href, link, className = "" }: { name: string; body: string; icon: ReactNode; children: ReactNode; live?: boolean; href?: string; link?: string; className?: string }) {
   return (
-    <article className={`flex gap-4 sm:gap-5 ${flip ? "flex-col sm:flex-col-reverse sm:justify-end" : "flex-col"}`}>
-      <div data-ui="panel" className="panel overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-soft sm:h-[15.5rem] sm:p-5 tt-panel">{children}</div>
-      <div>
-        <h3 className="font-display text-xl tracking-tight text-slate-900">{title}</h3>
-        <p className="mt-1.5 leading-relaxed text-slate-600">{body}</p>
+    <article className={`card flex flex-col gap-3.5 rounded-3xl border border-slate-200 bg-white p-3.5 shadow-soft sm:p-5 lg:flex-row lg:items-center lg:gap-5 lg:py-4 ${live ? "lg:flex-col lg:items-stretch" : ""} ${className}`}>
+      <div className={live ? "" : "lg:w-[50%] lg:shrink-0"}>
+        <div className="flex items-center gap-3">
+          {icon}
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${live ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"}`}>{live ? "Live" : "Coming soon"}</span>
+        </div>
+        <h3 className="mt-2.5 font-display text-xl leading-tight tracking-tight text-slate-900">{name}</h3>
+        <p className={`mt-1 text-slate-600 ${live ? "leading-relaxed" : "text-[0.95rem] leading-snug"}`}>{body}</p>
       </div>
+      <div data-ui="panel" className={`panel min-w-0 flex-1 rounded-2xl bg-slate-50 p-3.5 ring-1 ring-slate-100 ${live ? "mt-auto" : ""}`}>{children}</div>
+      {href && link && <a href={href} className="mk-link w-fit text-[0.95rem] font-medium text-slate-900">{link} <span aria-hidden="true">→</span></a>}
     </article>
+  );
+}
+
+/** A tool: a small live picture of it, then its name and one line. */
+function Tool({ title, body, children, v }: { title: string; body: string; children: ReactNode; v: 0 | 1 | 2 | 3 }) {
+  // four ways to draw a tool, each used twice: panel above or below the words, on a white card or an ink one
+  const below = v === 1 || v === 3, ink = v >= 2;
+  return (
+    <li className={`card flex gap-3 rounded-2xl border p-3.5 shadow-soft sm:gap-4 sm:p-5 ${below ? "flex-col-reverse justify-end" : "flex-col"} ${ink ? "border-ink bg-ink" : "border-slate-200 bg-white"}`}>
+      <div data-ui="panel" className="panel flex min-h-[4rem] flex-col justify-center rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100 sm:min-h-[5.5rem]">{children}</div>
+      <div>
+        <h3 className={`font-display text-xl leading-snug tracking-tight ${ink ? "text-snow" : "text-slate-900"}`}>{title}</h3>
+        <p className={`mt-1 text-[0.95rem] leading-snug max-sm:hidden ${ink ? "text-[#C9CEDF]" : "text-slate-600"}`}>{body}</p>
+      </div>
+    </li>
   );
 }
 
