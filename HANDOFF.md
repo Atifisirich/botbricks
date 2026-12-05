@@ -81,7 +81,7 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 | Recordings | `SUPABASE_SERVICE_ROLE_KEY` (+ `RECORDINGS_BUCKET`) |
 | Payments | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` |
 | Voices | `SARVAM_VOICES` (JSON list; each extra voice is a copy of the Sarvam app with another speaker, see `.env.example`); without it there is one voice, "Simran (female)" |
-| Google sign-in | `GOOGLE_SIGNIN=on`, after Google is turned on as a provider in Supabase (the code is built) |
+| Google sign-in | Live: `GOOGLE_SIGNIN=on`, Google provider on in Supabase, Google app in production |
 | Other | `PII_ENCRYPTION_KEY` (see DEPLOYMENT.md) |
 
 **How the gates work:** a product shows only when its row has `products.launched = true` **or** its `*_ENABLED=on` env flag is set, **and** the tenant has an unexpired entitlement for that product. Today only `calling` is launched.
@@ -160,11 +160,12 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
    - Create an OAuth client (Web) with redirect URI `https://botbricks.vercel.app/api/gbp/oauth/callback`. The `business.manage` scope needs OAuth app verification.
    - Set the `GOOGLE_GBP_*` vars, `GBP_TOKEN_KEY` and `GBP_ENABLED=on`.
 5. **Voices:** in Sarvam, copy the BotBricks app once per voice you want (male/female × language) and give each copy a different speaker. Then set `SARVAM_VOICES` in Vercel.
-5b. **Google sign-in:**
-   - Create a Google OAuth client (Web) with redirect `https://hjzispyoyrcognyharjo.supabase.co/auth/v1/callback`.
-   - In Supabase → Authentication → Providers → Google, paste the client id and secret.
-   - **Add** `https://botbricks.vercel.app/**` to the Supabase redirect URLs.
-   - Set `GOOGLE_SIGNIN=on` in Vercel.
+5b. ~~**Google sign-in:**~~ DONE (2026-12-05).
+   - Google Cloud project `botbricks`: the OAuth client "BotBricks web (Supabase)" is set up, and the consent screen is External and **In production**.
+   - The branding links point at botbricks.vercel.app, its /legal/privacy and its /legal/terms. Authorized domains: the Supabase host and botbricks.vercel.app.
+   - The Supabase Google provider is enabled and `https://botbricks.vercel.app/**` is in its redirect URLs. `GOOGLE_SIGNIN=on` is set in Vercel.
+   - Verified: "Continue with Google" on /login opens Google's account chooser.
+   - Google's screen says "continue to hjzispyoyrcognyharjo.supabase.co". Showing a BotBricks domain there needs a Supabase custom domain (a paid add-on).
 6. **Cron:** Vercel Hobby runs the tick only once a day (03:30 UTC). For campaigns, WhatsApp, GBP sync and workflow waits to run during the day, call `/api/cron/tick` every 1–5 minutes from an external scheduler (e.g. cron-job.org) with header `Authorization: Bearer <CRON_SECRET>`. The other option is Vercel Pro with schedule `*/5 * * * *`. A more frequent schedule on Hobby makes every deploy fail.
 7. Fill Admin → Settings → Billing: seller name, GSTIN, address, state.
 8. Add the Razorpay keys and webhook, the SMTP email settings and `LLM_*`.
@@ -174,7 +175,7 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 1. ~~Run the DB test suites~~ DONE 5 Dec 2026; every suite passes.
 2. Live end-to-end tests once the keys exist: one real WhatsApp conversation and template send, one real GBP connect and reply, and one workflow that calls, sends WhatsApp and waits.
 3. ~~Voice choice per agent~~ DONE (code); it needs the Sarvam app copies plus `SARVAM_VOICES` (7A item 5).
-4. ~~Google sign-in button~~ DONE (code, `GOOGLE_SIGNIN=on`); it needs the setup in 7A item 5b.
+4. ~~Google sign-in button~~ DONE (code, `GOOGLE_SIGNIN=on`); live since 2026-12-05.
 5. Own voice pipeline: make `VOICE_PROVIDER=vobiz` selectable, and add transfer-to-human, voicemail detection and a deploy target. Every Vobiz detail is marked `TODO(verify-against-docs)`.
 6. Known gaps:
    - Supabase email/login flows are only tested with a mock.
