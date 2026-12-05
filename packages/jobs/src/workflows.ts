@@ -241,8 +241,8 @@ async function saveRun(c: PoolClient, id: string, state: RunState, p: { status: 
 async function finishRun(c: PoolClient, run: { id: string; tenant_id: string }, state: RunState, status: "completed" | "failed" | "cancelled", message: string, now: Date) {
   await saveRun(c, run.id, state, { status, finished: now, lastError: status === "completed" ? null : message }, now);
   await logStep(c, run, { id: "run", type: "run" }, status === "completed" ? "done" : status, 1, message, {}, now);
-  const sends = Object.values(state.outputs).filter(o => o.billable).length;
-  await meterWorkflowRun(c, { tenantId: run.tenant_id, runId: run.id, sends });
+  const billable = Object.values(state.outputs).filter(o => o.billable);
+  await meterWorkflowRun(c, { tenantId: run.tenant_id, runId: run.id, sends: billable.length, whatsappSends: billable.filter(o => o.channel === "whatsapp").length });
 }
 
 async function tx<T>(pool: Pool, fn: (c: PoolClient) => Promise<T>): Promise<T> {
@@ -341,7 +341,7 @@ async function runStep(c: PoolClient, step: Step, ctx: RunContext, run: LeasedRu
       const variables = Object.fromEntries(Object.entries(step.variables).map(([k, v]) => [k, renderTemplate(v, ctx)]));
       const r = await deps.whatsapp.send({ tenantId: run.tenant_id, to: contact!.phone!, templateName: step.templateName, language: step.language, variables });
       return r.status === "sent"
-        ? { kind: "done", billable: true, message: `WhatsApp template ${step.templateName} sent.`, output: { message_id: r.messageId ?? null } }
+        ? { kind: "done", billable: true, message: `WhatsApp template ${step.templateName} sent.`, output: { message_id: r.messageId ?? null, channel: "whatsapp" } }
         : { kind: "done", billable: false, message: r.note ?? "WhatsApp message recorded (not sent).", output: { recorded: true, template: step.templateName, variables } };
     }
     case "webhook": {

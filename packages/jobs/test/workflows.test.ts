@@ -131,6 +131,20 @@ describe("runner", () => {
     expect(Number((await pool.query("select balance_paise from wallets where tenant_id=$1", [s.t])).rows[0].balance_paise)).toBe(100000 - 50);
   });
 
+  it("a sent WhatsApp step costs at least the WhatsApp per-template-message price", async () => {
+    const s = await setup();
+    const hook = (await pool.query("insert into webhooks(tenant_id,url,secret,events) values ($1,'https://hooks.example.com/y','whsec_t','{}') returning id", [s.t])).rows[0].id;
+    const w = await publish(s.t, { trigger: { type: "conversation.completed" }, steps: [{ id: "wa", type: "whatsapp", templateName: "payment_link", variables: { "1": "{{contact.name}}" } }, { id: "h", type: "webhook", webhookId: hook }] });
+    await emitConversationCompleted(pool, s.t, s.conv, { now: NOW, env });
+    const live = { kind: "live" as const, sent: [] as unknown[], async send(m: unknown) { this.sent.push(m); return { status: "sent" as const, messageId: "wamid.test" }; } };
+    await runDueWorkflowRuns(pool, { mailer: new ConsoleMailer(() => {}, true), whatsapp: live as never, now: NOW });
+    const run = (await runOf(w))[0];
+    expect(run.status).toBe("completed");
+    // webhook at the workflow rate (25) + WhatsApp at the whatsapp rate card's message price (seed placeholder 100)
+    const u = (await pool.query("select billed_units, amount_paise from usage_records where workflow_run_id=$1", [run.id])).rows;
+    expect(u).toEqual([{ billed_units: "2", amount_paise: "125" }]);
+  });
+
   it("retries a failing step with backoff, then fails the run", async () => {
     const s = await setup(); const w = await publish(s.t, { trigger: { type: "conversation.completed" }, steps: [{ id: "m", type: "email", to: "admins", subject: "s", message: "m" }] });
     await emitConversationCompleted(pool, s.t, s.conv, { now: NOW, env });
