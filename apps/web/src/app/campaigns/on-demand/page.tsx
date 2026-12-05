@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { formatInr } from "@botbricks/core";
+import { dispatchTick, voiceProviderFromEnv } from "@botbricks/jobs";
+import { pool } from "@/lib/db";
 import { Shell, card, btn, first, input, label, type SearchParams } from "@/lib/campaigns/ui";
 import { requireCtx, guarded } from "@/lib/campaigns/action";
 import { createOnDemandCall, getTenantRate, getWallet, listCampaignAgents } from "@/lib/campaigns/service";
@@ -12,7 +14,13 @@ async function callNow(f: FormData) {
   return guarded("/campaigns/on-demand", async () => {
     const { ctx, db } = await requireCtx();
     const r = await createOnDemandCall(db, ctx, { agentId: String(f.get("agentId") ?? ""), name: String(f.get("name") ?? ""), phone: String(f.get("phone") ?? ""), branchId: String(f.get("branchId") ?? "") || null });
-    return { to: `/campaigns/${r.campaignId}`, ok: r.startsNow ? "The call is queued and will be placed within a minute." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };
+    // Dial now (same dispatcher and checks as the scheduler, limited to this call) instead of waiting for the next cron tick.
+    let placed = false;
+    if (r.startsNow) {
+      try { placed = (await dispatchTick(pool, voiceProviderFromEnv(), { globalLimit: Number(process.env.GLOBAL_CALL_LIMIT || "20"), campaignId: r.campaignId })).placed > 0; }
+      catch (e) { console.error("on-demand dispatch failed; the scheduler will retry", e); }
+    }
+    return { to: `/campaigns/${r.campaignId}`, ok: placed ? "Calling now. Your phone should ring in a few seconds." : r.startsNow ? "The call is queued and will be placed shortly." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };
   });
 }
 

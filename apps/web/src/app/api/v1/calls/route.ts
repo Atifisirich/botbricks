@@ -23,7 +23,7 @@ export const POST = (req: Request) => withApi(req, async (auth, r) => {
   const out = await createOnDemandCall(pool, { tenantId: auth.tenantId, userId: auth.keyId, role: "agent_manager", branchIds: auth.branchIds },
     { agentId: p.data.agent_id, name: p.data.name ?? "", phone: p.data.phone, branchId: p.data.branch_id ?? null });
   if (out.startsNow) {
-    try { await dispatchTick(pool, voiceProviderFromEnv(), { globalLimit: Number(process.env.GLOBAL_CALL_LIMIT || "20") }); }
+    try { await dispatchTick(pool, voiceProviderFromEnv(), { globalLimit: Number(process.env.GLOBAL_CALL_LIMIT || "20"), campaignId: out.campaignId }); }
     catch (e) { console.error("on-demand dispatch failed; the cron tick will retry", e); }
   }
   const conv = (await pool.query("select id, status from conversations where campaign_id=$1 and tenant_id=$2 order by created_at desc limit 1", [out.campaignId, auth.tenantId])).rows[0];

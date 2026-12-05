@@ -65,6 +65,14 @@ describe("dispatcher", () => {
     const n = async (t: string) => (await pool.query("select count(*)::int n from conversations where tenant_id=$1", [t])).rows[0].n;
     expect(await n(a.t)).toBe(2); expect(await n(b.t)).toBe(2);
   });
+  it("a dispatch scoped to one campaign (an on-demand call) dials only that campaign", async () => {
+    await pool.query("update campaigns set status='paused'"); await pool.query("update conversations set status='completed'");
+    const other = await setup({ start: 9600000000, contacts: 2 }), mine = await setup({ start: 9700000000, contacts: 1, concurrency: 1 });
+    const r = await dispatchTick(pool, new MockVoiceProvider(), { now: NOW, globalLimit: 50, campaignId: mine.camp });
+    expect(r.placed).toBe(1);
+    const n = async (c: string) => (await pool.query("select count(*)::int n from conversations where campaign_id=$1", [c])).rows[0].n;
+    expect(await n(mine.camp)).toBe(1); expect(await n(other.camp)).toBe(0);
+  });
 });
 
 describe("post-call processing", () => {

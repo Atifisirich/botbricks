@@ -3,7 +3,7 @@ import { allocateSlots, canPlaceCall, filterDnc, isWithinWindow, type CampaignDe
 import type { VoiceProvider } from "@botbricks/channels";
 import { loadAgentSnapshot } from "./snapshot";
 
-export interface DispatchOpts { now?: Date; globalLimit: number; log?: (o: Record<string, unknown>) => void }
+export interface DispatchOpts { now?: Date; globalLimit: number; log?: (o: Record<string, unknown>) => void; /** Only this campaign (an on-demand call dialled straight away). */ campaignId?: string }
 export interface DispatchResult { placed: number; skippedDnc: number; failed: number }
 
 /**
@@ -22,7 +22,8 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
     left join wallets w on w.tenant_id=c.tenant_id
     where c.status='running' and t.status='active' and c.channel='voice'
       and (c.starts_on is null or c.starts_on <= ($1 at time zone 'Asia/Kolkata')::date)
-      and (c.ends_on is null or c.ends_on >= ($1 at time zone 'Asia/Kolkata')::date)`, [now])).rows;
+      and (c.ends_on is null or c.ends_on >= ($1 at time zone 'Asia/Kolkata')::date)
+      and ($2::uuid is null or c.id = $2::uuid)`, [now, o.campaignId ?? null])).rows;
 
   const usable = camps.filter(c => !c.expired && canPlaceCall({ balancePaise: Number(c.bal), creditLimitPaise: Number(c.credit) })
     && isWithinWindow(now, { startHour: c.window_start, endHour: c.window_end, days: c.days }));
