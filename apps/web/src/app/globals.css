@@ -248,3 +248,22 @@ details[open] .faq-plus { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Instant click feedback (components/PendingFeedback.tsx): spinner on the submitted button, progress bar while the server works. */
+[data-pending="true"] { pointer-events: none; cursor: progress; }
+[data-pending="true"]::after {
+  content: ""; display: inline-block; flex: none; width: 0.95em; height: 0.95em; margin-left: 0.5em; vertical-align: -0.15em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 9999px; animation: bb-spin 0.6s linear infinite;
+}
+.inline-flex[data-pending="true"]::after, .btn[data-pending="true"]::after { margin-left: 0; }
+html[data-nav-pending] body::before {
+  content: ""; position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 9999; pointer-events: none;
+  background: rgb(var(--brand-600)); transform-origin: left; transform: scaleX(0.9);
+  animation: bb-progress 6s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes bb-spin { to { transform: rotate(360deg); } }
+@keyframes bb-progress { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-nav-pending] body::before { animation: none; transform: scaleX(0.6); }
+  [data-pending="true"]::after { animation-duration: 1.5s; }
+}

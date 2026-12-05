@@ -1,10 +1,11 @@
 import "./globals.css";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
 import { DM_Mono, Funnel_Display, Funnel_Sans } from "next/font/google";
 import { BRAND } from "@botbricks/config";
 import ImpersonationBanner from "@/components/auth/ImpersonationBanner";
 import AppShell from "@/components/AppShell";
+import PendingFeedback from "@/components/PendingFeedback";
 import { THEME_SCRIPT } from "@/components/brand/ThemeToggle";
 
 // Funnel Display for headings, Funnel Sans for text, DM Mono for figures and timestamps.
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-[84px] focus:z-[100] focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-brand focus:shadow-lift">Skip to content</a>
         <ImpersonationBanner />
         <AppShell>{children}</AppShell>
+        <Suspense fallback={null}><PendingFeedback /></Suspense>
       </body>
     </html>
   );

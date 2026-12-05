@@ -65,7 +65,7 @@ export default function DashboardClient({ dashboard, widgets, canEdit, meta, bra
       <select aria-label="Default dashboard for role" className="rounded border px-1 py-1" value="" onChange={e => { if (e.target.value) run(() => setRoleDefaultAction(dashboard.id, e.target.value as "viewer"), "Default set"); }}>
         <option value="">Set as default for...</option><option value="tenant_admin">Admins</option><option value="agent_manager">Agent managers</option><option value="viewer">Viewers</option></select>
       <form action={duplicateDashboardAction}><input type="hidden" name="id" value={dashboard.id} /><button className="rounded border px-3 py-1">Duplicate</button></form>
-      <form action={deleteDashboardAction} onSubmit={e => { if (!window.confirm("Delete this dashboard?")) e.preventDefault(); }}><input type="hidden" name="id" value={dashboard.id} /><button className="rounded border border-red-300 px-3 py-1 text-red-700">Delete</button></form>
+      <form data-no-pending action={deleteDashboardAction} onSubmit={e => { if (!window.confirm("Delete this dashboard?")) e.preventDefault(); }}><input type="hidden" name="id" value={dashboard.id} /><button className="rounded border border-red-300 px-3 py-1 text-red-700">Delete</button></form>
     </div>}
     {shareUrl && canEdit && <p className="text-xs text-slate-600">Anyone signed in to your organisation can open: <code className="select-all">{shareUrl}</code></p>}
     {views.length > 0 && canEdit && <p className="text-xs text-slate-500">Saved views: {views.map(v => <span key={v.id} className="mr-2">{v.name} <button type="button" className="text-red-600" aria-label={`Delete view ${v.name}`} onClick={() => run(() => deleteViewAction(dashboard.id, v.id))}>x</button></span>)}</p>}

@@ -9,7 +9,7 @@ export default function ActionForm({ action, children, className, confirm }: {
   const [state, formAction, pending] = useActionState(action, {} as FormState);
   const [copied, setCopied] = useState(false);
   return (
-    <form action={formAction} className={className} onSubmit={e => { if (confirm && !window.confirm(confirm)) e.preventDefault(); }} aria-busy={pending}>
+    <form data-no-pending action={formAction} className={className} onSubmit={e => { if (confirm && !window.confirm(confirm)) e.preventDefault(); }} aria-busy={pending}>
       {children}
       {state.error && <p role="alert" className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-sm text-red-800">{state.error}</p>}
       {state.ok && !state.secret && <p role="status" className="mt-2 text-sm text-green-700">{state.ok}</p>}

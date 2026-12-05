@@ -36,7 +36,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   });
 
   return (
-    <form onSubmit={e => { e.preventDefault(); if (!readOnly) save(); }} className="space-y-6">
+    <form data-no-pending onSubmit={e => { e.preventDefault(); if (!readOnly) save(); }} className="space-y-6">
       <fieldset disabled={readOnly || pending} className="space-y-6">
         <section className={card}>
           <h2 className="text-lg font-medium">Basics</h2>
