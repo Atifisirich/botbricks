@@ -2,6 +2,7 @@
 import { guarded, requireCtx } from "@/lib/campaigns/action";
 import { createCampaign, setCampaignStatus } from "@/lib/campaigns/service";
 import { userMessage } from "@/lib/campaigns/common";
+import { dialNow } from "@/lib/campaigns/dial";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const n = (f: FormData, k: string) => Number(s(f, k));
@@ -19,6 +20,7 @@ export async function createCampaignAction(f: FormData) {
     if (s(f, "startNow") === "1") {
       try {
         await setCampaignStatus(db, ctx, r.id, "start");
+        await dialNow(r.id);
         return { to: `/campaigns/${r.id}`, ok: `Campaign started with ${r.contacts} contacts.${skipped}` };
       } catch (e) {
         // The draft exists; tell the user why it did not start instead of losing their work.

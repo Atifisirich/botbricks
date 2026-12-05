@@ -1,6 +1,8 @@
 import { SarvamAgentsProvider, webhookTokenValid } from "@botbricks/channels";
 import { ingestVoiceEvent } from "@botbricks/jobs";
+import { after } from "next/server";
 import { pool } from "@/lib/db";
+import { dialNow } from "@/lib/campaigns/dial";
 import { headerMap, json, webhookSecret } from "@/lib/runtime";
 import { isUuid } from "@/lib/campaigns/common";
 
@@ -22,6 +24,14 @@ export async function POST(req: Request) {
     const result = await provider.fetchResult(ev.providerRef);
     const doNotContact = !!(ev.payload as Record<string, unknown> | null)?.do_not_contact;
     const out = await ingestVoiceEvent(pool, { conversationId: c, provider: "sarvam", eventId: ev.providerEventId, type: "call.ended", result, doNotContact });
+    // A call ended: dial the campaign's next contact now (campaigns run without waiting for the scheduler).
+    // Runs after the response; outside a Next request (unit tests) after() throws and the scheduler covers it.
+    try {
+      after(async () => {
+        const camp = (await pool.query("select campaign_id from conversations where id=$1", [c])).rows[0]?.campaign_id as string | undefined;
+        if (camp) await dialNow(camp);
+      });
+    } catch { /* no request scope */ }
     return json({ ok: true, status: out.status });
   } catch (e) {
     if (e instanceof SyntaxError || /missing attempt_id/.test((e as Error).message)) return json({ error: "bad payload" }, 400);
