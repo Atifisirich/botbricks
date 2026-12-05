@@ -11,11 +11,43 @@ export interface SarvamAgentsEnv {
   apiKey: string; orgId: string; workspaceId: string; appId: string; appVersion: number; connectionId: string; agentNumber: string;
   /** Public base URL of the web app (for webhooks) and secret used to sign per-call webhook tokens. */
   appUrl: string; webhookSecret: string; fetchImpl?: typeof fetch;
+  /** Voices the builder offers. Each voice is its own Sarvam app (a copy of the main app with a different speaker). */
+  voices?: SarvamVoice[];
+}
+
+/** A selectable voice. Without appId/appVersion it uses the main SARVAM_APP_ID / SARVAM_APP_VERSION app. */
+export interface SarvamVoice { id: string; name: string; languages: string[]; appId?: string; appVersion?: number }
+/** Languages the Sarvam agent speaks (Bulbul / Saarika). */
+export const SARVAM_LANGUAGES = ["en", "hi", "te", "ta", "kn", "ml", "mr", "bn", "gu", "pa"];
+export const SARVAM_DEFAULT_VOICE_ID = "sarvam-default";
+
+/**
+ * Voices from SARVAM_VOICES, a JSON list like
+ *   [{"id":"simran","name":"Simran (female)","languages":["en","hi","te"]},
+ *    {"id":"arjun","name":"Arjun (male)","languages":["en","hi"],"appId":"botbricks-xxxx","appVersion":1}]
+ * Invalid or missing JSON gives the one default voice of the main app, named by SARVAM_DEFAULT_VOICE_NAME.
+ */
+export function sarvamVoices(e: Record<string, string | undefined> = process.env): SarvamVoice[] {
+  const fallback: SarvamVoice[] = [{ id: SARVAM_DEFAULT_VOICE_ID, name: e.SARVAM_DEFAULT_VOICE_NAME || "Simran (female)", languages: SARVAM_LANGUAGES }];
+  if (!e.SARVAM_VOICES) return fallback;
+  try {
+    const raw = JSON.parse(e.SARVAM_VOICES) as unknown;
+    if (!Array.isArray(raw)) return fallback;
+    const out: SarvamVoice[] = [];
+    for (const v of raw as Record<string, unknown>[]) {
+      if (!v || typeof v.id !== "string" || !v.id.trim() || typeof v.name !== "string") continue;
+      const langs = Array.isArray(v.languages) ? v.languages.filter((l): l is string => typeof l === "string") : SARVAM_LANGUAGES;
+      out.push({ id: v.id.trim(), name: v.name, languages: langs.length ? langs : SARVAM_LANGUAGES,
+        ...(typeof v.appId === "string" && v.appId ? { appId: v.appId } : {}),
+        ...(Number.isInteger(v.appVersion) && (v.appVersion as number) > 0 ? { appVersion: v.appVersion as number } : {}) });
+    }
+    return out.length ? out : fallback;
+  } catch { return fallback; }
 }
 export function sarvamAgentsEnv(e: Record<string, string | undefined> = process.env): SarvamAgentsEnv | null {
   const env = { apiKey: e.SARVAM_API_KEY || "", orgId: e.SARVAM_ORG_ID || "", workspaceId: e.SARVAM_WORKSPACE_ID || "", appId: e.SARVAM_APP_ID || "",
     appVersion: Number(e.SARVAM_APP_VERSION || "1"), connectionId: e.SARVAM_CONNECTION_ID || "", agentNumber: e.SARVAM_AGENT_NUMBER || "",
-    appUrl: e.APP_BASE_URL || "", webhookSecret: e.WEBHOOK_SIGNING_SECRET || "" };
+    appUrl: e.APP_BASE_URL || "", webhookSecret: e.WEBHOOK_SIGNING_SECRET || "", voices: sarvamVoices(e) };
   return env.apiKey && env.orgId && env.workspaceId && env.appId && env.connectionId && env.agentNumber && env.appUrl && env.webhookSecret ? env : null;
 }
 
@@ -74,17 +106,22 @@ export class SarvamAgentsProvider implements VoiceProvider {
   constructor(private env: SarvamAgentsEnv, private businessNameOf: (tenantId: string) => string = () => "the business") {}
   private f = (u: string, i: RequestInit) => (this.env.fetchImpl ?? fetch)(u, i);
 
-  async upsertAgent(a: AgentSnapshot) { return { providerAgentId: `${this.env.appId}@${this.env.appVersion}:${a.agentId}` }; } // shared app; content travels as variables
+  /** The Sarvam app for an agent's voice; unknown or missing voice ids use the main app. */
+  appFor(voiceId?: string): { appId: string; appVersion: number } {
+    const v = (this.env.voices ?? []).find(x => x.id === voiceId);
+    return { appId: v?.appId ?? this.env.appId, appVersion: v?.appVersion ?? this.env.appVersion };
+  }
+  async upsertAgent(a: AgentSnapshot) { const app = this.appFor(a.voiceId); return { providerAgentId: `${app.appId}@${app.appVersion}:${a.agentId}` }; } // content travels as variables
   async deleteAgent() {}
-  async listVoices(): Promise<VoiceInfo[]> { return []; } // voice is configured on the Sarvam app
+  async listVoices(): Promise<VoiceInfo[]> { return (this.env.voices ?? sarvamVoices({})).map(({ id, name, languages }) => ({ id, name, languages })); }
 
   async start(req: StartRequest) {
-    const e = this.env;
+    const e = this.env; const app = this.appFor(req.agent.voiceId);
     const url = `https://apps.sarvam.ai/api/outbounds/v1/orgs/${encodeURIComponent(e.orgId)}/workspaces/${encodeURIComponent(e.workspaceId)}/outbounds`;
     const res = await this.f(url, {
       method: "POST", headers: { "X-API-Key": e.apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
-        app_config: { app_id: e.appId, app_version: e.appVersion,
+        app_config: { app_id: app.appId, app_version: app.appVersion,
           connection_config: { connection_id: e.connectionId, agent_phone_number: req.fromNumber || e.agentNumber },
           agent_variables: agentVariables(req.agent, req.vars.business_name || this.businessNameOf(req.tenantId), req.vars) },
         user_config: { user_phone_number: req.to },
