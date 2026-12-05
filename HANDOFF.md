@@ -10,7 +10,7 @@ BotBricks is a multi-tenant SaaS for India (INR, GST, DPDP). Businesses use it t
 | **Calling Agents** (voice) | Built, live, launched. Real Sarvam test call worked. |
 | **WhatsApp Agents** | Built and deployed, **switched off**. Waits for Meta setup. |
 | **Google Business Profile agents** (review replies and posts) | Built and deployed, **switched off**. Waits for Google API access. |
-| **AI Workflows** (trigger → conditions → steps) | Built and deployed, **switched off**. Can be switched on now. |
+| **AI Workflows** (trigger → conditions → steps) | Built, deployed and **switched on** (`WORKFLOWS_ENABLED=on`). Customers need the `workflows_starter` pack. |
 
 The owner is a school principal and COO of Sloka Group (3 CBSE branches: Manneguda, Tukkuguda, Vikarabad) and the founder of Eduvisory.
 
@@ -51,6 +51,8 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
   - `v6_whatsapp` (0030)
   - `v7_gbp` (0031)
   - `v8_workflows` (0032)
+  - `v9_fixes` (0033)
+  - `v10_placeholder_packs` (0034)
 
   **Every migration is applied.**
 - **Apply every new migration to Supabase by hand:** prefix it with `set local search_path = botbricks, public;` and apply it as a named migration. Then regenerate the deploy file with the schema script.
@@ -58,7 +60,8 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 - Running tests locally:
   - The unit tests run anywhere.
   - The DB tests (`*.db.test.ts`, plus the jobs/runtime/workflows/gbp-flow suites) need Postgres 16 and `psql`: `bash scripts/db-reset.sh <dbname>`, with each suite using its own DB name.
-  - On this Windows machine there is no `psql`. The portable `@embedded-postgres/windows-x64` bin has no psql.exe, so **the DB tests for WhatsApp, GBP and Workflows have never been run.** Run them in an environment that has Postgres before switching those products on for customers.
+  - **Windows without psql:** `db-reset.sh` falls back to `scripts/psql-node.cjs`. Get a server with `npm i @embedded-postgres/windows-x64@16.16.0-beta.19` in a scratch folder, then `initdb -D <dir> -U postgres --pwfile=<file with "postgres"> -A scram-sha-256` and `pg_ctl -D <dir> -o "-p 5432" start`. Run tests with `PGPASSWORD=postgres`. The `apps/web` suites also need `bash scripts/db-reset.sh botbricks_agents_test` first.
+  - **On 5 Dec 2026 every suite passed against real Postgres, about 670 tests** (web 170, dashboards 172, jobs 57, billing 62, gbp 41, channels 49, db 35, workflows 24, core 22, voice-server 27 and others).
 
 ## 5. Environment variables (Vercel, production)
 **Set:**
@@ -66,17 +69,19 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `BOTBRICKS_DB_SCHEMA`
 - `VOICE_PROVIDER=sarvam`, `SARVAM_*` (org, workspace, app id, version, connection, number, API key)
 - `WEBHOOK_SIGNING_SECRET`, `CRON_SECRET`
+- `WORKFLOWS_ENABLED=on`, `WORKFLOWS_WHATSAPP=auto`
 
 **Not set yet (each feature stays off or degrades safely until it is):**
 | Purpose | Vars |
 |---|---|
 | WhatsApp | `WHATSAPP_ENABLED=on`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, optional `WHATSAPP_GRAPH_VERSION` (default v21.0), `WHATSAPP_BRAIN` |
 | Google Business Profile | `GBP_ENABLED=on`, `GOOGLE_GBP_CLIENT_ID`, `GOOGLE_GBP_CLIENT_SECRET`, `GOOGLE_GBP_REDIRECT_URL`, `GBP_TOKEN_KEY` (32-byte key, AES-256-GCM) |
-| Workflows | `WORKFLOWS_ENABLED=on`, `WORKFLOWS_WHATSAPP=auto` (`mock` only records sends) |
 | AI text (WhatsApp brain, GBP drafts, AI dashboard builder) | `LLM_*` (see `.env.example`); without it they use the mock/deterministic path |
 | Email | `SMTP_*` + `MAIL_FROM` (Resend SMTP works) |
 | Recordings | `SUPABASE_SERVICE_ROLE_KEY` (+ `RECORDINGS_BUCKET`) |
 | Payments | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` |
+| Voices | `SARVAM_VOICES` (JSON list; each extra voice is a copy of the Sarvam app with another speaker, see `.env.example`); without it there is one voice, "Simran (female)" |
+| Google sign-in | `GOOGLE_SIGNIN=on`, after Google is turned on as a provider in Supabase (the code is built) |
 | Other | `PII_ENCRYPTION_KEY` (see DEPLOYMENT.md) |
 
 **How the gates work:** a product shows only when its row has `products.launched = true` **or** its `*_ENABLED=on` env flag is set, **and** the tenant has an unexpired entitlement for that product. Today only `calling` is launched.
@@ -117,6 +122,14 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 
 **Marketing site:** the home page was rebuilt around animated product stories.
 
+**5 Dec 2026 (second pass):** the first real database test run found and fixed these:
+- **Saving any WhatsApp template failed.** The regex `{1,512}` is over Postgres's limit of 255. Fixed in 0033.
+- Workflow step logs and WhatsApp messages written in the same tick came out in random order (inbox "last message", merging of extracted answers). There is now a `seq` column.
+- Per-agent voice choice is real: the builder lists Sarvam voices from `SARVAM_VOICES` and each call uses the chosen voice's Sarvam app. Before this, it showed mock voices that never reached calls.
+- Workflow WhatsApp sends are charged at least the WhatsApp per-template price, never the ₹0.25 workflow rate.
+- Placeholder packs: `whatsapp_starter` (₹12,000/yr, 500 conversations) and `workflows_starter` (₹6,000/yr, 1,000 sends).
+- `.github/workflows/cron-tick.yml` calls the tick every 5 minutes. It waits for the `CRON_SECRET` GitHub secret.
+
 **Last verification (5 Dec 2026, commit c5f6701):**
 - Typecheck is clean everywhere. Unit tests pass: channels 48, billing 34, workflows 24, gbp 41, core 22.
 - `next build` passes.
@@ -124,6 +137,11 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 
 ## 7. What is LEFT
 ### A. Owner actions (no code needed)
+0. **Turn on the 5-minute scheduler:**
+   - Make a new random secret.
+   - In Vercel, set `CRON_SECRET` to it (Sensitive).
+   - In GitHub, go to repo Settings → Secrets and variables → Actions → New secret, name it `CRON_SECRET` and use the same value.
+   - Redeploy. Then run the "cron-tick" workflow once from the Actions tab; it should show HTTP 200.
 1. **Rotate the Sarvam keys** that were pasted in chat (`sk_g3m…` and `sk_samvaad_…`), then update `SARVAM_API_KEY` in Vercel.
 2. **Set real prices.** Every price below is a placeholder; change them in Admin → Packs and prices.
    - WhatsApp ₹1 per conversation plus ₹1 per template message. Meta charges about ₹0.80–1.10 per marketing template, so price above that.
@@ -141,20 +159,22 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
    - Enable the Account Management, Business Information and My Business APIs.
    - Create an OAuth client (Web) with redirect URI `https://botbricks.vercel.app/api/gbp/oauth/callback`. The `business.manage` scope needs OAuth app verification.
    - Set the `GOOGLE_GBP_*` vars, `GBP_TOKEN_KEY` and `GBP_ENABLED=on`.
-5. **Workflows:** set `WORKFLOWS_ENABLED=on` and give tenants a `workflows` entitlement.
+5. **Voices:** in Sarvam, copy the BotBricks app once per voice you want (male/female × language) and give each copy a different speaker. Then set `SARVAM_VOICES` in Vercel.
+5b. **Google sign-in:**
+   - Create a Google OAuth client (Web) with redirect `https://hjzispyoyrcognyharjo.supabase.co/auth/v1/callback`.
+   - In Supabase → Authentication → Providers → Google, paste the client id and secret.
+   - **Add** `https://botbricks.vercel.app/**` to the Supabase redirect URLs.
+   - Set `GOOGLE_SIGNIN=on` in Vercel.
 6. **Cron:** Vercel Hobby runs the tick only once a day (03:30 UTC). For campaigns, WhatsApp, GBP sync and workflow waits to run during the day, call `/api/cron/tick` every 1–5 minutes from an external scheduler (e.g. cron-job.org) with header `Authorization: Bearer <CRON_SECRET>`. The other option is Vercel Pro with schedule `*/5 * * * *`. A more frequent schedule on Hobby makes every deploy fail.
 7. Fill Admin → Settings → Billing: seller name, GSTIN, address, state.
 8. Add the Razorpay keys and webhook, the SMTP email settings and `LLM_*`.
 9. Get a lawyer to review `/legal/*`, then remove the draft banner.
 
 ### B. Engineering work (do one at a time and push after each)
-1. **Run the DB test suites** (WhatsApp, GBP, Workflows, jobs, runtime) on Postgres 16 with psql, and fix anything that fails. This is the most important technical gap.
+1. ~~Run the DB test suites~~ DONE 5 Dec 2026; every suite passes.
 2. Live end-to-end tests once the keys exist: one real WhatsApp conversation and template send, one real GBP connect and reply, and one workflow that calls, sends WhatsApp and waits.
-3. **Voice choice per agent:** today every customer shares one Sarvam agent (voice Simran). Make Sarvam agent copies (female/male × English/Hindi/Telugu), add a voice → app id/version table, and show it in the builder.
-4. **Google sign-in button** (only visible when it is enabled):
-   - Create a Google OAuth client with redirect `https://hjzispyoyrcognyharjo.supabase.co/auth/v1/callback`.
-   - Turn on the Google provider in Supabase.
-   - **Add** `https://botbricks.vercel.app/**` to the Supabase redirect URLs. Don't replace the list; the teacher app uses it too.
+3. ~~Voice choice per agent~~ DONE (code); it needs the Sarvam app copies plus `SARVAM_VOICES` (7A item 5).
+4. ~~Google sign-in button~~ DONE (code, `GOOGLE_SIGNIN=on`); it needs the setup in 7A item 5b.
 5. Own voice pipeline: make `VOICE_PROVIDER=vobiz` selectable, and add transfer-to-human, voicemail detection and a deploy target. Every Vobiz detail is marked `TODO(verify-against-docs)`.
 6. Known gaps:
    - Supabase email/login flows are only tested with a mock.
