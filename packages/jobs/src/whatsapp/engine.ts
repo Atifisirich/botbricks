@@ -265,7 +265,7 @@ export async function closeWhatsAppConversation(pool: Pool, conversationId: stri
   const hasIn = msgs.some(m => m.type === "wa.in");
   // Partial answers the agent captured while chatting, then the end-of-chat summary on top.
   const partial: Record<string, unknown> = {};
-  for (const ev of (await pool.query("select payload from conversation_events where conversation_id=$1 and type='wa.out' and payload ? 'extracted' order by created_at", [conversationId])).rows)
+  for (const ev of (await pool.query("select payload from conversation_events where conversation_id=$1 and type='wa.out' and payload ? 'extracted' order by created_at, seq", [conversationId])).rows)
     Object.assign(partial, (ev.payload as Record<string, unknown>).extracted as Record<string, unknown>);
   let summary: Awaited<ReturnType<ChatBrain["summarize"]>> = { extracted: {} };
   if (hasIn) { try { summary = await brainOf(o).summarize({ agent, businessName, vars, history: chat }); } catch (e) { o.log?.({ level: "error", conversation_id: conversationId, msg: "summary failed", err: (e as Error).message }); } }

@@ -87,7 +87,7 @@ export async function listRuns(db: Q, tenantId: string, workflowId: string, limi
   const total = (await db.query("select count(*)::int n from workflow_runs where tenant_id=$1 and workflow_id=$2", [tenantId, workflowId])).rows[0].n as number;
   const runs = (await db.query(`select r.id, r.status, r.trigger_type, r.created_at, r.finished_at, r.next_run_at, r.last_error, r.version, r.conversation_id, c.name as contact_name, c.phone as contact_phone
     from workflow_runs r left join contacts c on c.id=r.contact_id where r.tenant_id=$1 and r.workflow_id=$2 order by r.created_at desc limit $3 offset $4`, [tenantId, workflowId, limit, offset])).rows;
-  const steps = runs.length ? (await db.query(`select run_id, step_id, step_type, status, attempt, message, created_at from workflow_run_steps where tenant_id=$1 and run_id = any($2::uuid[]) order by created_at, id`,
+  const steps = runs.length ? (await db.query(`select run_id, step_id, step_type, status, attempt, message, created_at from workflow_run_steps where tenant_id=$1 and run_id = any($2::uuid[]) order by created_at, seq`,
     [tenantId, runs.map(r => r.id)])).rows : [];
   return { total, runs: runs.map(r => ({ ...r, steps: steps.filter(s => s.run_id === r.id) })) };
 }

@@ -43,7 +43,7 @@ async function publish(t: string, definition: unknown, cursor: Date | null = nul
 }
 const deps = (over: Partial<{ mailer: Mailer; whatsapp: RecordingWhatsAppSender }> = {}) => ({ mailer: over.mailer ?? new ConsoleMailer(() => {}, true), whatsapp: over.whatsapp ?? new RecordingWhatsAppSender() });
 const runOf = async (w: string) => (await pool.query("select * from workflow_runs where workflow_id=$1", [w])).rows;
-const stepsOf = async (run: string) => (await pool.query("select step_id, status, message from workflow_run_steps where run_id=$1 order by created_at, id", [run])).rows;
+const stepsOf = async (run: string) => (await pool.query("select step_id, status, message from workflow_run_steps where run_id=$1 order by created_at, seq", [run])).rows;
 
 beforeAll(async () => {
   process.env.WORKFLOWS_ENABLED = "on";

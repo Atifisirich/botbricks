@@ -39,7 +39,7 @@ describe("GBP with the mock provider", () => {
     const s = await tenant();
     await connectMock(pool, s.ctx, ENV);
     expect(await refreshLocations(pool, s.ctx, deps())).toBe(2);
-    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 order by title", [s.t])).rows;
+    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 and location_name='locations/mock-main'", [s.t])).rows;
     await updateLocation(pool, s.ctx, loc.id, { branchId: s.branch, agentId: s.agent, enabled: true, autoPublishPositive: false });
     const r1 = await gbpTick(pool, { now: NOW, deps: deps() });
     expect(r1.gbpReviewsCreated).toBe(7);
@@ -58,7 +58,7 @@ describe("GBP with the mock provider", () => {
   it("viewer cannot approve; admin edit + approve publishes, meters once, audits, emits conversation.completed", async () => {
     const s = await tenant({ balance: 100000, bundled: 0 });
     await connectMock(pool, s.ctx, ENV); await refreshLocations(pool, s.ctx, deps());
-    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 order by title", [s.t])).rows;
+    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 and location_name='locations/mock-main'", [s.t])).rows;
     await updateLocation(pool, s.ctx, loc.id, { branchId: s.branch, agentId: s.agent, enabled: true, autoPublishPositive: false });
     await gbpTick(pool, { now: NOW, deps: deps() });
     const { rows } = await listReviews(pool, s.ctx, { status: "pending", rating: 2 });
@@ -80,7 +80,7 @@ describe("GBP with the mock provider", () => {
   it("auto-publishes only 4-5 star reviews on opted-in listings", async () => {
     const s = await tenant({ bundled: 100 });
     await connectMock(pool, s.ctx, ENV); await refreshLocations(pool, s.ctx, deps());
-    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 order by title", [s.t])).rows;
+    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 and location_name='locations/mock-main'", [s.t])).rows;
     await updateLocation(pool, s.ctx, loc.id, { branchId: s.branch, agentId: s.agent, enabled: true, autoPublishPositive: true });
     const r = await gbpTick(pool, { now: NOW, deps: deps() });
     const pub = (await pool.query("select rating from gbp_reviews where tenant_id=$1 and status='published' and auto_published order by rating", [s.t])).rows.map(x => x.rating);
@@ -92,7 +92,7 @@ describe("GBP with the mock provider", () => {
   it("posts: draft from a brief, scheduled approval, published by the tick, metered once", async () => {
     const s = await tenant();
     await connectMock(pool, s.ctx, ENV); await refreshLocations(pool, s.ctx, deps());
-    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 order by title", [s.t])).rows;
+    const [loc] = (await pool.query("select id from gbp_locations where tenant_id=$1 and location_name='locations/mock-main'", [s.t])).rows;
     await updateLocation(pool, s.ctx, loc.id, { branchId: s.branch, agentId: s.agent, enabled: false, autoPublishPositive: false });
     const id = await createPost(pool, s.ctx, { locationId: loc.id, topicType: "STANDARD", brief: "Admissions open for 2027" }, deps());
     await expect(approvePost(pool, s.viewer, id, null, deps())).rejects.toThrow(/read-only/);

@@ -217,7 +217,7 @@ export async function listInbox(db: Q, tenantId: string, branchIds: BranchIds, f
       t.handover, v.processed_at is null as open, a.name as agent_name, cp.name as campaign_name
     from conversations v join whatsapp_sessions s on s.conversation_id=v.id and s.tenant_id=v.tenant_id join whatsapp_threads t on t.id=s.thread_id
     join agents a on a.id=v.agent_id left join contacts ct on ct.id=coalesce(v.contact_id, t.contact_id) left join campaigns cp on cp.id=v.campaign_id
-    left join lateral (select e.type, e.payload, e.created_at from conversation_events e where e.conversation_id=v.id and e.type in ('wa.in','wa.out') order by e.created_at desc, e.id desc limit 1) l on true
+    left join lateral (select e.type, e.payload, e.created_at from conversation_events e where e.conversation_id=v.id and e.type in ('wa.in','wa.out') order by e.created_at desc, e.seq desc limit 1) l on true
     where v.tenant_id=$1 and v.channel='whatsapp' and ${bc} ${where.length ? "and " + where.join(" and ") : ""}
     order by coalesce(l.created_at, v.created_at) desc limit $${p.length}`, p)).rows;
 }
@@ -245,7 +245,7 @@ export async function getConversation(db: Q, tenantId: string, id: string, branc
     db.query("select key, label from collect_fields where agent_id=$1 and tenant_id=$2 order by sort_order", [v.agent_id, tenantId]).then(r => r.rows as { key: string; label: string }[])]);
   // While the chat is open, show what the agent has captured so far.
   let values = (v.extracted ?? null) as Record<string, unknown> | null, partial = false;
-  if (!values) { values = {}; partial = true; for (const r of (await db.query("select payload->'extracted' as x from conversation_events where conversation_id=$1 and type='wa.out' and payload ? 'extracted' order by created_at", [id])).rows) Object.assign(values, r.x); }
+  if (!values) { values = {}; partial = true; for (const r of (await db.query("select payload->'extracted' as x from conversation_events where conversation_id=$1 and type='wa.out' and payload ? 'extracted' order by created_at, seq", [id])).rows) Object.assign(values, r.x); }
   return { id, status: v.status, outcome: v.outcome, summary: v.summary, open: !v.processed_at, started_at: v.started_at ?? v.created_at, ended_at: v.ended_at, agent_name: v.agent_name, campaign_name: v.campaign_name,
     contact_phone: t.contact_phone, contact_name: name ?? t.profile_name, handover: t.handover, windowOpen: withinServiceWindow(t.last_inbound_at), onDnc: dnc, messages,
     fields: fields.map(f => ({ key: f.key, label: f.label, value: fmt(values![f.key]) })), partial, chargedPaise: v.amount_paise == null ? null : Number(v.amount_paise) };

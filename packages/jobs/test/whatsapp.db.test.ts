@@ -34,7 +34,7 @@ async function setup(o: { balance?: number; entitled?: boolean; contacts?: strin
   for (const [i, ph] of (o.contacts ?? []).entries()) await pool.query("insert into contacts(tenant_id,list_id,name,phone) values ($1,$2,$3,$4)", [t, list, "P" + i, ph]);
   return { t, agent, ch, pnid, tpl, list };
 }
-const events = async (conv: string) => (await pool.query("select type, payload from conversation_events where conversation_id=$1 order by created_at, id", [conv])).rows;
+const events = async (conv: string) => (await pool.query("select type, payload from conversation_events where conversation_id=$1 order by created_at, seq", [conv])).rows;
 
 beforeAll(async () => {
   execSync(`bash scripts/db-reset.sh ${DB}`, { cwd: "../..", env: { ...process.env, PGPASSWORD: cfg.password }, stdio: "pipe" });
@@ -112,20 +112,25 @@ describe("close + billing", () => {
     adapter = new MockWhatsAppAdapter();
     const s = await setup();
     await pool.query("insert into webhooks(tenant_id,url,secret,events) values ($1,'https://hooks.example.com/x','whsec_test','{conversation.completed}')", [s.t]);
+    // a second question keeps the chat open after "yes" (with one field the agent finishes and closes at once)
+    await pool.query("update agent_versions set config = jsonb_set(config, '{fields}', config->'fields' || '[{\"key\":\"notes\",\"label\":\"Anything else\",\"type\":\"text\"}]'::jsonb) where agent_id=$1", [s.agent]);
     await processWhatsAppEvents(pool, inbound(s.pnid, "+919811111117", "hi"), deps());
     await processWhatsAppEvents(pool, inbound(s.pnid, "+919811111117", "yes", later(1)), deps(later(1)));
-    expect(await closeIdleWhatsAppConversations(pool, deps(later(20)))).toBe(0);
-    expect(await closeIdleWhatsAppConversations(pool, deps(later(40)))).toBe(1);
+    // the close sweep is global (other tests' chats share the database), so check this tenant's chat, not the global count
+    const open = async () => (await pool.query("select count(*)::int n from conversations where tenant_id=$1 and channel='whatsapp' and processed_at is null", [s.t])).rows[0].n;
+    await closeIdleWhatsAppConversations(pool, deps(later(20))); expect(await open()).toBe(1);
+    await closeIdleWhatsAppConversations(pool, deps(later(40))); expect(await open()).toBe(0);
     const conv = (await pool.query("select * from conversations where tenant_id=$1", [s.t])).rows[0];
     expect(conv.status).toBe("completed");
-    expect((await pool.query("select \"values\" from extracted_results where conversation_id=$1", [conv.id])).rows[0].values).toEqual({ will_pay: true });
+    expect((await pool.query("select \"values\" from extracted_results where conversation_id=$1", [conv.id])).rows[0].values).toMatchObject({ will_pay: true });
     const u = (await pool.query("select unit, billed_units, amount_paise from usage_records where conversation_id=$1", [conv.id])).rows[0];
     expect(u.unit).toBe("conversation"); expect(Number(u.billed_units)).toBe(1); expect(Number(u.amount_paise)).toBe(100); // placeholder rate card (seed)
     expect(Number((await pool.query("select balance_paise from wallets where tenant_id=$1", [s.t])).rows[0].balance_paise)).toBe(100000 - 100);
     expect((await pool.query("select count(*)::int n from webhook_deliveries where tenant_id=$1 and event='conversation.completed'", [s.t])).rows[0].n).toBe(1);
     expect((await pool.query("select jsonb_array_length(turns) n from transcripts where conversation_id=$1", [conv.id])).rows[0].n).toBeGreaterThanOrEqual(4);
     // idempotent
-    expect(await closeIdleWhatsAppConversations(pool, deps(later(90)))).toBe(0);
+    await closeIdleWhatsAppConversations(pool, deps(later(90)));
+    expect((await pool.query("select count(*)::int n from usage_records where conversation_id=$1", [conv.id])).rows[0].n).toBe(1);
   });
 });
 
@@ -140,7 +145,7 @@ describe("outbound", () => {
     expect((await whatsappDispatchTick(pool, deps(new Date("2026-12-07T17:00:00Z")))).sent).toBe(0); // 22:30 IST
     const r = await whatsappDispatchTick(pool, deps());
     expect(r).toMatchObject({ sent: 1, skippedDnc: 1 });
-    expect(adapter.outbox[0]).toMatchObject({ to: "+919822222221", type: "template", body: "Hi P0, fee due. I am an automated assistant." });
+    expect(adapter.outbox[0]).toMatchObject({ to: "+919822222221", type: "template", template: { name: "fee_reminder", language: "en", variables: ["P0"] } });
     expect((await whatsappDispatchTick(pool, deps())).sent).toBe(0); // never twice
     await processWhatsAppEvents(pool, inbound(s.pnid, "+919822222221", "ok", later(120)), deps(later(120)));
     const convs = (await pool.query("select id, campaign_id from conversations where tenant_id=$1", [s.t])).rows;
