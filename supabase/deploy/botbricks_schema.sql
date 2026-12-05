@@ -805,3 +805,12 @@ create index if not exists workflow_run_steps_run_seq on workflow_run_steps(run_
 -- Same problem for conversation events: a WhatsApp message and the agent's reply are written in one tick with one timestamp,
 -- so "latest message" and the merge order of extracted answers were random. Order by seq as the tie-breaker.
 alter table conversation_events add column if not exists seq bigint generated always as identity;
+-- supabase/migrations/0034_placeholder_packs.sql
+-- PLACEHOLDER packs so WhatsApp and AI Workflows can be bought (an entitlement comes from a pack). NOT decided prices:
+-- the owner sets real prices in Admin -> Packs and prices. Same shape as 0031's gbp_starter.
+insert into packs(product_id,slug,name,price_paise,max_active_agents,max_users,max_concurrent,bundled_units,is_custom)
+select id,'whatsapp_starter','WhatsApp Starter (placeholder price)',1200000,3,5,5,500,false from products where slug='whatsapp'
+on conflict (product_id, slug) do nothing;
+insert into packs(product_id,slug,name,price_paise,max_active_agents,max_users,max_concurrent,bundled_units,is_custom)
+select id,'workflows_starter','Workflows Starter (placeholder price)',600000,0,10,1,1000,false from products where slug='workflows'
+on conflict (product_id, slug) do nothing;
