@@ -1,0 +1,24 @@
+# Runs the BotBricks job tick every 5 minutes (Vercel Hobby cron is once a day only).
+# The tick dials campaigns, sends WhatsApp, syncs Google reviews and advances workflows; it is idempotent.
+# Needs the repository secret CRON_SECRET to equal CRON_SECRET in Vercel. Until it is set, every run skips quietly.
+# GitHub may pause scheduled workflows after 60 days without repository activity; re-enable under Actions if so.
+name: cron-tick
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+concurrency: { group: cron-tick, cancel-in-progress: false }
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call /api/cron/tick
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: https://botbricks.vercel.app
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET is not set; skipping."; exit 0; fi
+          code=$(curl -sS -o body.json -w '%{http_code}' --max-time 90 -X POST -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/tick")
+          echo "HTTP $code"; head -c 2000 body.json; echo
+          [ "$code" = "200" ]
