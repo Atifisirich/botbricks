@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { toE164IN } from "@botbricks/core";
+import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
 
 /** Platform (super admin) operations. Callers MUST have checked session.isPlatformAdmin; every mutation is audited. */
@@ -71,6 +72,30 @@ export async function adjustWallet(db: Pool, actor: Actor, tenantId: string, del
     await c.query("insert into wallet_transactions(tenant_id,amount_paise,kind,ref_type,ref_id,balance_after_paise) values ($1,$2,'adjustment','admin_adjustment',$3,$4)", [tenantId, deltaPaise, refId, bal]);
     await writeAudit(c, { ...actor, tenantId }, "admin.wallet_adjust", "wallet", tenantId, { delta_paise: deltaPaise, balance_after_paise: bal, reason: why, ref_id: refId });
     return { balancePaise: bal };
+  });
+}
+
+/** Packs an admin can grant (active, any product). */
+export async function grantablePacks(q: Q): Promise<{ id: string; product: string; name: string; price_paise: string }[]> {
+  return (await q.query("select k.id, p.name as product, k.name, k.price_paise from packs k join products p on p.id=k.product_id where k.active order by p.name, k.price_paise")).rows;
+}
+
+/**
+ * Give a tenant a one-year pack without payment (pilot, demo, owner testing, offline payment). Same term and entitlement as a
+ * paid purchase; refused while a term for that product is already running. Audited with the reason.
+ */
+export async function grantPack(db: Pool, actor: Actor, tenantId: string, packId: string, reason: string, now = new Date()): Promise<{ endsAt: Date }> {
+  if (!isUuid(tenantId)) throw new UserError("Unknown tenant.");
+  if (!isUuid(packId)) throw new UserError("Choose a pack.");
+  const why = cleanName(reason, "A reason", 300);
+  return tx(db, async c => {
+    if (!(await c.query("select 1 from tenants where id=$1 for update", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+    const pack = (await c.query("select id, product_id, name from packs where id=$1 and active", [packId])).rows[0];
+    if (!pack) throw new UserError("That pack does not exist or is switched off.");
+    if (await coveringSubscription(c, tenantId, pack.product_id, now)) throw new UserError("This tenant already has a running term for that product.");
+    const sub = await startTerm(c, { tenantId, productId: pack.product_id, packId, extraAgents: 0, now });
+    await writeAudit(c, { ...actor, tenantId }, "admin.pack_grant", "subscription", sub.id, { pack_id: packId, pack: pack.name, ends_at: sub.ends_at, reason: why });
+    return { endsAt: new Date(sub.ends_at) };
   });
 }
 

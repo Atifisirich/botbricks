@@ -33,6 +33,15 @@ export async function adjustWalletAction(f: FormData) {
   });
 }
 
+export async function grantPackAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => {
+    const { actor } = await ctx();
+    const r = await admin.grantPack(pool, actor, id, str(f, "packId"), str(f, "reason"));
+    return back(to, `Pack granted until ${r.endsAt.toISOString().slice(0, 10)}.`);
+  });
+}
+
 /* ---- impersonation ---- */
 export async function startImpersonationAction(f: FormData) {
   const id = str(f, "tenantId");

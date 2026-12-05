@@ -201,6 +201,17 @@ describe("super admin", () => {
     await expect(A.adjustWallet(pool, actor, t, 0, "x y")).rejects.toThrow(/non-zero/);
     await expect(A.adjustWallet(pool, actor, uuid(), 100, "no wallet")).rejects.toThrow(/no wallet/);
   });
+  it("grant pack without payment: one-year term + entitlement, audited, refused while a term runs", async () => {
+    const pack = (await pool.query("select k.id from packs k join products p on p.id=k.product_id where p.slug='calling' and k.slug='single'")).rows[0].id;
+    expect((await A.grantablePacks(pool)).some(p => p.id === pack)).toBe(true);
+    await expect(A.grantPack(pool, actor, t, pack, "")).rejects.toThrow(/reason/i);
+    const r = await A.grantPack(pool, actor, t, pack, "Owner testing");
+    expect(r.endsAt.getTime()).toBeGreaterThan(Date.now() + 360 * 86400000);
+    const e = (await pool.query("select e.max_active_agents from entitlements e join products p on p.id=e.product_id where e.tenant_id=$1 and p.slug='calling'", [t])).rows[0];
+    expect(e.max_active_agents).toBe(1);
+    expect((await pool.query("select 1 from audit_logs where action='admin.pack_grant' and tenant_id=$1", [t])).rowCount).toBe(1);
+    await expect(A.grantPack(pool, actor, t, pack, "again")).rejects.toThrow(/already has a running term/);
+  });
   it("tenant status, listing and detail", async () => {
     await A.setTenantStatus(pool, actor, t, "expired");
     expect((await A.listTenants(pool, { search: "wallet co", status: "expired" })).map(x => x.id)).toEqual([t]);

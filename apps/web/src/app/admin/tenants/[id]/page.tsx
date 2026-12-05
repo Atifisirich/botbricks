@@ -2,9 +2,9 @@ import { requirePlatformAdminSession } from "@/lib/session";
 import { formatInr } from "@botbricks/core";
 import { notFound } from "next/navigation";
 import { pool } from "@/lib/db";
-import { getTenantDetail } from "@/lib/auth/admin";
+import { getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { adjustWalletAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
+import { adjustWalletAction, grantPackAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 const inr = (p: number | string) => formatInr(p);
@@ -13,7 +13,7 @@ const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 export default async function TenantDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const { id } = await params; const sp = await searchParams;
-  const d = await getTenantDetail(pool, id);
+  const [d, packs] = await Promise.all([getTenantDetail(pool, id), grantablePacks(pool)]);
   if (!d) notFound();
   const t = d.tenant;
   return (
@@ -36,7 +36,17 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         <table className="w-full text-sm"><thead><tr><th className={th}>Product</th><th className={th}>Pack</th><th className={th}>Extra agents</th><th className={th}>Term</th><th className={th}>Status</th></tr></thead>
           <tbody>{d.subscriptions.map(s => <tr key={s.id} className="border-t"><td className="py-1">{s.product}</td><td>{s.pack}</td><td>{s.extra_agents}</td><td>{day(s.starts_at)} to {day(s.ends_at)}</td><td>{s.status}</td></tr>)}
             {d.subscriptions.length === 0 && <tr><td colSpan={5} className="py-2 text-slate-500">No subscriptions.</td></tr>}</tbody></table>
-        {d.entitlements.map(e => <p key={e.product} className="mt-2 text-xs text-slate-600">{e.product}: {e.max_active_agents} agents, {e.max_users} users, {e.max_concurrent} concurrent{e.expires_at ? `, expires ${day(e.expires_at)}` : ""}</p>)}</section>
+        {d.entitlements.map(e => <p key={e.product} className="mt-2 text-xs text-slate-600">{e.product}: {e.max_active_agents} agents, {e.max_users} users, {e.max_concurrent} concurrent{e.expires_at ? `, expires ${day(e.expires_at)}` : ""}</p>)}
+        <form action={grantPackAction} className="mt-4 grid gap-2 border-t pt-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="packId">Grant a pack without payment (one year)</label>
+            <select id="packId" name="packId" required className={inputCls} defaultValue="">
+              <option value="" disabled>Choose a pack…</option>
+              {packs.map(p => <option key={p.id} value={p.id}>{p.product}: {p.name} ({inr(p.price_paise)})</option>)}
+            </select></div>
+          <Field label="Reason (audited)" name="reason" required placeholder="Owner testing" />
+          <button className={btn}>Grant pack</button>
+        </form></section>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <section className={cardCls}><h2 className="mb-2 font-medium">Members</h2><ul className="text-sm">{d.members.map(m => <li key={m.user_id} className="border-t py-1">{m.full_name || m.email || m.user_id} <span className="text-slate-500">({m.role})</span></li>)}</ul></section>
