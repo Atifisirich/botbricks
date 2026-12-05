@@ -814,3 +814,6 @@ on conflict (product_id, slug) do nothing;
 insert into packs(product_id,slug,name,price_paise,max_active_agents,max_users,max_concurrent,bundled_units,is_custom)
 select id,'workflows_starter','Workflows Starter (placeholder price)',600000,0,10,1,1000,false from products where slug='workflows'
 on conflict (product_id, slug) do nothing;
+-- supabase/migrations/0035_call_reading.sql
+-- Post-call reading: the single most useful follow-up the AI suggests after reading a call's transcript.
+alter table extracted_results add column if not exists next_step text check (next_step is null or char_length(next_step) <= 200);

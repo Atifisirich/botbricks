@@ -33,7 +33,9 @@ export async function resolveScope(db: Q, tenantId: string, scope: Scope, branch
  * Campaign scope groups by the campaign's contact slot; agent scope groups by contact across campaigns.
  * Calls with no contact (inbound) are their own row.
  */
-export async function getResults(db: Q, tenantId: string, scope: Scope, f: ResultFilters = {}, opts: { all?: boolean } = {}, branchIds?: BranchIds): Promise<{ rows: ResultRow[]; total: number; fields: FieldDef[]; outcomes: string[] }> {
+export interface ResultStats { people: number; answered: number; needsFollowUp: number; outcomes: { outcome: string; count: number }[] }
+
+export async function getResults(db: Q, tenantId: string, scope: Scope, f: ResultFilters = {}, opts: { all?: boolean } = {}, branchIds?: BranchIds): Promise<{ rows: ResultRow[]; total: number; fields: FieldDef[]; outcomes: string[]; stats: ResultStats }> {
   const sc = await resolveScope(db, tenantId, scope, branchIds);
   if (!sc) throw new UserError("We could not find that agent or campaign.");
   const fields = await getFields(db, tenantId, sc.agentId);
@@ -82,8 +84,17 @@ export async function getResults(db: Q, tenantId: string, scope: Scope, f: Resul
 
   const outcomes = (await db.query(`select distinct outcome from conversations v where v.tenant_id=$1 and ${scopeSql} and outcome is not null order by 1`, params.slice(0, scopeParamCount))).rows.map(r => r.outcome as string);
 
+  // Headline numbers over everyone in scope (latest call per person), ignoring filters.
+  const sp = params.slice(0, scopeParamCount);
+  const st = (await db.query(`${cte}
+    select count(*)::int people, count(*) filter (where b.status='completed')::int answered,
+           count(*) filter (where b.status='completed' and not coalesce(er.actioned,false))::int open
+    from base b left join extracted_results er on er.conversation_id=b.id and er.tenant_id=$1 where b.rn=1`, sp)).rows[0];
+  const top = (await db.query(`${cte} select b.outcome, count(*)::int n from base b where b.rn=1 and b.status='completed' and b.outcome is not null group by 1 order by 2 desc, 1 limit 4`, sp)).rows;
+  const stats: ResultStats = { people: st.people, answered: st.answered, needsFollowUp: st.open, outcomes: top.map(r => ({ outcome: r.outcome as string, count: r.n as number })) };
+
   return {
-    total, fields, outcomes,
+    total, fields, outcomes, stats,
     rows: rows.map(r => ({
       conversationId: r.conversation_id, contactName: r.contact_name, contactPhone: r.contact_phone, campaignName: r.campaign_name, status: r.status, outcome: r.outcome,
       attempts: r.attempts, durationSec: r.duration_sec, sentiment: r.sentiment == null ? null : Number(r.sentiment), startedAt: r.started_at,
@@ -122,6 +133,7 @@ export interface CallDetail {
   turns: { role: string; text: string; at?: string }[]; values: Record<string, unknown>; fields: FieldDef[];
   cost: { billedMinutes: number; amountPaise: number; bundledUsed: number } | null;
   followUp: { actioned: boolean; assignedTo: string | null; notes: string | null } | null;
+  nextStep: string | null;
 }
 
 export async function getCallDetail(db: Q, tenantId: string, conversationId: string, branchIds?: BranchIds): Promise<CallDetail | null> {
@@ -129,7 +141,7 @@ export async function getCallDetail(db: Q, tenantId: string, conversationId: str
   const params: unknown[] = [conversationId, tenantId];
   const bc = branchCond(branchIds, "coalesce(v.branch_id, a.branch_id)", params);
   const r = (await db.query(`select v.*, a.name as agent_name, ct.name as contact_name, ct.phone as contact_phone, cp.name as campaign_name,
-      t.turns, er.id as er_id, er."values", er.actioned, er.assigned_to, er.notes,
+      t.turns, er.id as er_id, er."values", er.actioned, er.assigned_to, er.notes, er.next_step,
       u.billed_units, u.amount_paise, u.bundled_used
     from conversations v join agents a on a.id=v.agent_id
     left join contacts ct on ct.id=v.contact_id and ct.tenant_id=v.tenant_id
@@ -146,6 +158,7 @@ export async function getCallDetail(db: Q, tenantId: string, conversationId: str
     turns: Array.isArray(r.turns) ? r.turns : [], values: r.values ?? {}, fields: await getFields(db, tenantId, r.agent_id),
     cost: r.amount_paise == null ? null : { billedMinutes: Number(r.billed_units), amountPaise: num(r.amount_paise), bundledUsed: Number(r.bundled_used) },
     followUp: r.er_id ? { actioned: r.actioned, assignedTo: r.assigned_to, notes: r.notes } : null,
+    nextStep: r.next_step ?? null,
   };
 }
 

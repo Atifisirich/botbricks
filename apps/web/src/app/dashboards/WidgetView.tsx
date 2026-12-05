@@ -3,16 +3,18 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Res
 import { formatInr } from "@botbricks/core";
 import type { WidgetConfig } from "@botbricks/core";
 import type { WidgetResult } from "@botbricks/dashboards";
+import { OutcomePill } from "@/components/results/Answer";
 
 export type WidgetData = { result: WidgetResult } | { error: string };
-const COLORS = ["#1d4ed8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#0369a1", "#4d7c0f", "#a21caf"];
+// Plain hex: SVG fill attributes cannot read CSS variables. Mid-tones that read on light and dark backgrounds.
+const COLORS = ["#6366f1", "#f97361", "#22c55e", "#f59e0b", "#a1a6fb", "#3b82f6", "#ef4444", "#8a93b0"];
 type Row = { label: string; value: number | null };
 
 export function formatValue(v: number | null | undefined, unit: WidgetResult["unit"]): string {
   if (v === null || v === undefined) return "-";
   const n = Number.isInteger(v) ? String(v) : v.toFixed(2);
   switch (unit) {
-    case "rupees": return `Rs ${n}`;
+    case "rupees": return `₹${Number(n).toLocaleString("en-IN")}`;
     case "minutes": return `${n} min`;
     case "seconds": return `${n} s`;
     case "percent": return `${n}%`;
@@ -28,7 +30,7 @@ export function WidgetBody({ config, data }: { config: WidgetConfig; data: Widge
   if ("error" in data) return <div role="alert" className="text-sm text-red-700">{data.error}</div>;
   const r = data.result;
   switch (config.type) {
-    case "kpi": return <div className="flex h-full flex-col justify-center"><div className="text-4xl font-semibold text-brand-dark">{formatValue(r.value, r.unit)}</div></div>;
+    case "kpi": return <div className="flex h-full flex-col justify-center"><div className="font-display text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">{formatValue(r.value, r.unit)}</div></div>;
     case "line": return <LineView rows={rowsOf(r)} />;
     case "bar": return <BarView rows={rowsOf(r)} />;
     case "pie": case "donut": case "outcome_breakdown": return <PieView rows={rowsOf(r)} donut={config.type !== "pie"} />;
@@ -45,14 +47,14 @@ export function WidgetBody({ config, data }: { config: WidgetConfig; data: Widge
 function LineView({ rows }: { rows: Row[] }) {
   if (!rows.length) return <Empty />;
   return <ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
-    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="label" fontSize={11} /><YAxis fontSize={11} allowDecimals={false} /><Tooltip />
+    <CartesianGrid vertical={false} stroke="#8a93b0" strokeOpacity={0.2} /><XAxis dataKey="label" fontSize={11} tick={{ fill: "#8a93b0" }} tickLine={false} axisLine={false} /><YAxis fontSize={11} allowDecimals={false} tick={{ fill: "#8a93b0" }} tickLine={false} axisLine={false} /><Tooltip />
     <Line type="monotone" dataKey="value" stroke={COLORS[0]} strokeWidth={2} dot={false} isAnimationActive={false} /></LineChart></ResponsiveContainer>;
 }
 function BarView({ rows }: { rows: Row[] }) {
   if (!rows.length) return <Empty />;
   return <ResponsiveContainer width="100%" height="100%"><BarChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
-    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="label" fontSize={11} interval={0} /><YAxis fontSize={11} allowDecimals={false} /><Tooltip />
-    <Bar dataKey="value" fill={COLORS[0]} isAnimationActive={false} /></BarChart></ResponsiveContainer>;
+    <CartesianGrid vertical={false} stroke="#8a93b0" strokeOpacity={0.2} /><XAxis dataKey="label" fontSize={11} tick={{ fill: "#8a93b0" }} tickLine={false} axisLine={false} interval={0} /><YAxis fontSize={11} allowDecimals={false} tick={{ fill: "#8a93b0" }} tickLine={false} axisLine={false} /><Tooltip />
+    <Bar dataKey="value" fill={COLORS[0]} radius={[6, 6, 0, 0]} maxBarSize={48} isAnimationActive={false} /></BarChart></ResponsiveContainer>;
 }
 function PieView({ rows, donut }: { rows: Row[]; donut: boolean }) {
   const data = rows.filter(r => (r.value ?? 0) > 0);
@@ -82,8 +84,11 @@ function GroupTable({ rows, unit }: { rows: Row[]; unit: WidgetResult["unit"] })
 function CallsFeed({ result }: { result: WidgetResult }) {
   const rows = result.rows as { id: string; at: string; agent: string; status: string; outcome: string | null; duration_sec: number | null; summary: string | null }[];
   if (!rows.length) return <Empty text="No calls yet" />;
-  return <table className="w-full text-xs"><thead className="text-left text-slate-500"><tr><th className="py-1">When (IST)</th><th>Agent</th><th>Status</th><th>Outcome</th><th className="text-right">Sec</th></tr></thead>
-    <tbody>{rows.map(r => <tr key={r.id} className="border-t"><td className="py-1">{new Date(r.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" })}</td><td>{r.agent}</td><td>{r.status}</td><td>{r.outcome ?? "-"}</td><td className="text-right tabular-nums">{r.duration_sec ?? 0}</td></tr>)}</tbody></table>;
+  return <ul className="divide-y divide-slate-100 text-sm">{rows.map(r => <li key={r.id}>
+    <a href={`/results/call/${r.id}`} className="flex items-center gap-3 rounded-lg px-1 py-2 hover:bg-brand-50/60">
+      <span className="min-w-0 flex-1"><span className="block truncate font-medium text-slate-800">{r.summary ?? r.agent}</span>
+        <span className="text-xs text-slate-500">{new Date(r.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}{r.duration_sec ? `, ${Math.floor(r.duration_sec / 60)}m ${r.duration_sec % 60}s` : ""}</span></span>
+      <OutcomePill outcome={r.outcome} status={r.status} /></a></li>)}</ul>;
 }
 function BranchMap({ rows }: { rows: (Row & { lat: number | null; lng: number | null; city: string | null })[] }) {
   const pts = rows.filter(r => r.lat !== null && r.lng !== null);
