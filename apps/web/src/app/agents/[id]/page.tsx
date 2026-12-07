@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/session";
-import { getAgent, listVoices, providerLanguages } from "@/lib/agents/store";
+import { getAgent, listVoices, providerLanguages, voicePlans } from "@/lib/agents/store";
 import { query } from "@/lib/db";
 import { removeKnowledgeAction, setStatusAction, uploadKnowledgeAction } from "../actions";
 import { Banner } from "../ui";
@@ -9,7 +9,7 @@ import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
 import CallMyPhone from "./call-my-phone";
 import { contactVars } from "@/lib/agents/contact-vars";
-import { columnVarsIn } from "@/lib/agents/constants";
+import { columnVarsIn, LANGUAGES } from "@/lib/agents/constants";
 import { getTenantRate } from "@/lib/campaigns/service";
 import { pool } from "@/lib/db";
 import AgentWhatsAppToggle from "@/app/whatsapp/AgentWhatsAppToggle";
@@ -43,7 +43,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         <Banner msg={sp.msg} error={sp.error} />
       </div>
 
-      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} contactColumns={vars.columns} sampleContact={vars.sample} />
+      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code))} contactColumns={vars.columns} sampleContact={vars.sample} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Uploaded documents</h2>

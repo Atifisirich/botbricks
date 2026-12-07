@@ -43,7 +43,8 @@ describe("in a call", () => {
     expect(r.asked).toEqual(["unknown"]);
     expect(r.voiced).toEqual(["en-IN", "te-IN"]);
     expect(r.last).toContain("Reply in Telugu.");
-    expect(r.speakers).toEqual(["multi:shubh", "multi:shubh"]);
+    // Male in both, because Plivo's Telugu voices are male: Karan for English, Pavan for Telugu.
+    expect(r.speakers).toEqual(["koyal:34AUgJTl9p1TLO99Mc7E", "koyal:cXEjlQTYG6DCOlWVjGe9"]);
   });
   it("stays put when only one language is ticked", async () => {
     const r = await run(["en"]);

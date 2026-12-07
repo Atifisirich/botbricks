@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { canActivateAgent, type Entitlement } from "@botbricks/core";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
-import { needsFemaleTelugu, MockVoiceProvider, pipelineVoices, sarvamVoices, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
+import { needsFemaleTelugu, MockVoiceProvider, pipelineVoices, voiceForLanguage, voiceLabel, sarvamVoices, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
 import { pool } from "../db";
 import { assembleKnowledge, type KnowledgeBudget } from "./knowledge";
 import { branchAllowed, branchCond, chooseBranch, type BranchIds } from "../auth/branch";
@@ -24,6 +24,16 @@ export const listVoices = async (tenantId?: string): Promise<VoiceInfo[]> => {
   if (live === "sarvam") return sarvamVoices(process.env).map(({ id, name, languages }) => ({ id, name, languages }));
   return getVoiceProvider().listVoices();
 };
+/** voice id -> language -> who actually speaks it. Two tables, because the automatic voice is male when Telugu is ticked. */
+export interface VoicePlans { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> }
+export function voicePlans(voices: VoiceInfo[], languages: readonly string[]): VoicePlans | null {
+  if ((process.env.VOICE_PROVIDER || "mock").trim().toLowerCase() !== "pipeline") return null;
+  const table = (picked: string[]) => Object.fromEntries(["", ...voices.map(v => v.id)].map(id => {
+    const chosen = id && id !== "sarvam-default" ? id : undefined;
+    return [id, Object.fromEntries(languages.map(l => { const v = voiceLabel(voiceForLanguage(chosen, l, picked)); return [l, `${v.name} (${v.vendor})`]; }))];
+  }));
+  return { withTelugu: table(["te"]), without: table([]) };
+}
 export async function providerLanguages(): Promise<string[]> { return [...new Set((await listVoices()).flatMap(v => v.languages))]; }
 
 async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
@@ -180,7 +190,7 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
     if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
-    if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose another voice.");
+    if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose a male voice, or untick Telugu.");
     const bump = a.status === "active" || a.status === "paused";
     const version = bump ? a.current_version + 1 : a.current_version;
     await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);

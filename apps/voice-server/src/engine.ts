@@ -4,7 +4,7 @@
  * working for any tenant agent. Transport-agnostic: the WebSocket glue lives in server.ts.
  */
 import {
-  defaultVoiceFor, isOptOut, KOYAL_PREFIX, multilingualVoice, SARVAM_DEFAULT_VOICE_ID, voiceSpeaks,
+  isOptOut, KOYAL_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
@@ -17,9 +17,6 @@ import { Player } from "./player";
 import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, openingLine, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
 
 export const RATE = 16000;
-
-/** The voice used when the agent has none of its own. VOICE_TTS_SPEAKER_<LANG> overrides, e.g. _HI. */
-const callVoice = (lang: string) => process.env[`VOICE_TTS_SPEAKER_${lang.toUpperCase()}`] || defaultVoiceFor(lang);
 
 export interface CallTransport {
   sendFrame(frame: Uint8Array): void;
@@ -203,9 +200,9 @@ export class CallEngine {
   private async synth(text: string, signal: AbortSignal): Promise<Uint8Array> {
     const chosen = this.d.speaker ?? this.d.ctx.agent.voiceId ?? "";
     // "sarvam-default" is our placeholder for "no particular voice", not a speaker name.
-    // Several languages: one voice for the whole call, so the person never hears the agent change voice.
-    const speaker = this.multilingual ? multilingualVoice(chosen, this.d.ctx.agent.languages)
-      : !chosen || chosen === SARVAM_DEFAULT_VOICE_ID || !voiceSpeaks(chosen, this.lang) ? callVoice(this.lang) : chosen;
+    const own = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID ? undefined : chosen;
+    // VOICE_TTS_SPEAKER_<LANG> overrides the automatic voice for a language, e.g. _HI.
+    const speaker = (!own && process.env[`VOICE_TTS_SPEAKER_${this.lang.toUpperCase()}`]) || voiceForLanguage(own, this.lang, this.d.ctx.agent.languages);
     const speak = (s: string) => this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: s, rate: RATE }, signal);
     const pcm = await speak(speaker).catch((e: unknown) => {
       // A voice the model does not know must not silence the call: use the model's own default.

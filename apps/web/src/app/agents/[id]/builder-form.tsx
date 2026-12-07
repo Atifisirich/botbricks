@@ -27,15 +27,16 @@ function InsertBar({ columns, onPick }: { columns: string[]; onPick: (key: strin
   );
 }
 
-export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, contactColumns, sampleContact }:
+export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, voicePlans, contactColumns, sampleContact }:
   { agentId: string; initial: BuilderInitial; voices: VoiceOption[]; providerLanguages: string[]; readOnly: boolean; isLive: boolean; businessName: string;
-    contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
+    voicePlans: { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> } | null; contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
   const [v, setV] = useState<BuilderInitial>(initial);
   const [res, setRes] = useState<SaveResult | null>(null);
   const [pending, start] = useTransition();
   const audio = useRef<HTMLAudioElement>(null);
   const set = <K extends keyof BuilderInitial>(k: K, val: BuilderInitial[K]) => { setV(p => ({ ...p, [k]: val })); setRes(null); };
   const voice = voices.find(x => x.id === v.voiceId);
+  const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
   const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant/i.test(v.openingLine);
 
   const openRef = useRef<HTMLTextAreaElement>(null), insRef = useRef<HTMLTextAreaElement>(null);
@@ -85,11 +86,12 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
               </div>
               {voice && !voice.sampleUrl && <p className="mt-1 text-xs text-slate-500">This provider does not offer voice samples. Use the test call below to hear how the agent flows.</p>}
               <audio ref={audio} className="hidden" />
-              {v.voiceId.startsWith("koyal:") && voice && v.languages.length === 1 && !voice.languages.includes(v.languages[0]!) && (
-                <p className="mt-1 text-xs text-amber-700">This voice does not speak {LANGUAGES.find(l => l.code === v.languages[0])?.label}. The call will use an automatic voice instead.</p>
-              )}
-              {v.languages.length > 1 && v.voiceId !== "" && (
-                <p className="mt-1 text-xs text-slate-500">With several languages, one voice speaks all of them: Shubh (male) or Ishita (female). Any other choice is replaced by one of these; with Telugu that is Shubh. These cost more to run than single-language voices.</p>
+              {plan && v.languages.length > 0 && (
+                <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  <p className="font-medium">Who speaks each language</p>
+                  <ul className="mt-1 space-y-0.5">{v.languages.filter(l => plan[l]).map(l => <li key={l} className="flex justify-between gap-3"><span>{LANGUAGES.find(x => x.code === l)?.label}</span><span>{plan[l]}</span></li>)}</ul>
+                  {v.languages.length > 1 && <p className="mt-1 text-slate-500">The gender stays the same. Plivo voices speak one language each; choose Shubh or Ishita to keep one voice throughout (costs more).</p>}
+                </div>
               )}
             </div>
             <div>

@@ -1,4 +1,4 @@
-import { KOYAL_PREFIX, MULTI_PREFIX, sarvamVoiceFor } from "@botbricks/channels";
+import { backupVoiceFor, KOYAL_PREFIX, MULTI_PREFIX } from "@botbricks/channels";
 import type { TtsProvider } from "@botbricks/voice-engine";
 
 /**
@@ -11,7 +11,8 @@ export function routedTts(sarvam: TtsProvider, plivo: TtsProvider | undefined, l
     async synthesize(text, opts, signal) {
       if (opts.speaker.startsWith(MULTI_PREFIX)) return multi.synthesize(text, { ...opts, speaker: opts.speaker.slice(MULTI_PREFIX.length) }, signal);
       if (!opts.speaker.startsWith(KOYAL_PREFIX)) return sarvam.synthesize(text, opts, signal);
-      const backup = () => sarvam.synthesize(text, { ...opts, speaker: sarvamVoiceFor(opts.language.split("-")[0]!) }, signal);
+      // The backup keeps the gender, so a fallback sentence does not sound like a different agent.
+      const backup = () => multi.synthesize(text, { ...opts, speaker: backupVoiceFor(opts.speaker).slice(MULTI_PREFIX.length) }, signal);
       if (!plivo) return backup();
       try {
         return await plivo.synthesize(text, { ...opts, speaker: opts.speaker.slice(KOYAL_PREFIX.length) }, signal);
