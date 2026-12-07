@@ -1,12 +1,12 @@
 import { AppError } from "./schema";
 
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 export const MAX_EXTRACTED_CHARS = 200_000;
 
 /** Extract plain text from an uploaded PDF, DOCX or TXT file (server-side only). */
 export async function extractDocumentText(data: Uint8Array, filename: string): Promise<string> {
   if (data.byteLength === 0) throw new AppError("That file is empty.");
-  if (data.byteLength > MAX_UPLOAD_BYTES) throw new AppError("That file is too large. The limit is 5 MB.");
+  if (data.byteLength > MAX_UPLOAD_BYTES) throw new AppError("That file is too large. The limit is 4 MB.");
   const ext = filename.toLowerCase().split(".").pop() ?? "";
   let text = "";
   // Trust the content, not just the extension: PDFs start with "%PDF", DOCX files are zip archives ("PK").

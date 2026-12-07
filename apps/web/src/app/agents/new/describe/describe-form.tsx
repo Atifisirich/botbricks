@@ -1,12 +1,13 @@
 "use client";
 import { useState, useTransition } from "react";
-import { draftAction, questionsAction } from "./actions";
+import { draftAction, questionsAction, readDocumentAction } from "./actions";
 
 const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand";
 const primary = "rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60";
 
-export default function DescribeForm({ languages, branchId }: { languages: { code: string; label: string }[]; branchId?: string }) {
+export default function DescribeForm({ languages, branchId, upload }: { languages: { code: string; label: string }[]; branchId?: string; upload?: boolean }) {
   const [description, setDescription] = useState("");
+  const [doc, setDoc] = useState<{ name: string; text: string; cut: boolean } | null>(null);
   const [picked, setPicked] = useState<string[]>(["en"]);
   const [questions, setQuestions] = useState<string[] | null>(null);
   const [answers, setAnswers] = useState<string[]>([]);
@@ -15,23 +16,42 @@ export default function DescribeForm({ languages, branchId }: { languages: { cod
 
   const write = (qs: string[]) => start(async () => {
     setError("");
-    const r = await draftAction({ description, languages: picked, answers: qs.map((question, i) => ({ question, answer: answers[i] ?? "" })) }, branchId);
+    const r = await draftAction({ description, document: doc ?? undefined, languages: picked, answers: qs.map((question, i) => ({ question, answer: answers[i] ?? "" })) }, branchId);
     if (r) setError(r.message);
   });
   const next = () => start(async () => {
     setError("");
-    const r = await questionsAction({ description, languages: picked });
+    const r = await questionsAction({ description, document: doc ?? undefined, languages: picked });
     if (!r.ok) { setError(r.message); return; }
     setQuestions(r.questions); setAnswers(r.questions.map(() => ""));
   });
 
+  const read = (file: File | undefined) => {
+    setDoc(null); setQuestions(null); setError("");
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) { setError("That file is too large. The limit is 4 MB."); return; }
+    const form = new FormData(); form.set("file", file);
+    start(async () => {
+      const r = await readDocumentAction(form);
+      if (r.ok) setDoc(r); else setError(r.message);
+    });
+  };
+
   return (
-    <form data-no-pending className="mt-4 space-y-4" onSubmit={e => { e.preventDefault(); if (questions) write(questions); else next(); }}>
+    <form data-no-pending className="mt-4 space-y-4" onSubmit={e => { e.preventDefault(); if (upload && !doc) setError("Choose your requirements file first."); else if (questions) write(questions); else next(); }}>
       <fieldset disabled={pending} className="space-y-4">
+        {upload && (
+          <div>
+            <label className="block text-sm font-medium text-slate-700" htmlFor="doc">Your requirements file</label>
+            <input id="doc" type="file" accept=".pdf,.docx,.txt" className="mt-1 block w-full text-sm" onChange={e => read(e.target.files?.[0])} />
+            <p className="mt-1 text-xs text-slate-500">PDF, DOCX or TXT up to 4 MB. Write what the call is for, what the agent should say and ask, and the facts it may share. Scanned pages cannot be read. The text is also added to the agent&apos;s knowledge base, so leave out anything callers must not hear.</p>
+            {doc && <p role="status" className="mt-2 text-sm text-green-700">Read {doc.name} ({doc.text.length.toLocaleString()} characters).{doc.cut ? " The file is long, so only the first part is used." : ""}</p>}
+          </div>
+        )}
         <div>
-          <label className="block text-sm font-medium text-slate-700" htmlFor="brief">What should the agent do?</label>
-          <textarea id="brief" className={input} rows={5} maxLength={3000} required value={description} onChange={e => { setDescription(e.target.value); setQuestions(null); }}
-            placeholder="e.g. Call parents who enquired about admission for 2027, tell them about our campus visit on Saturday and ask if they will come." />
+          <label className="block text-sm font-medium text-slate-700" htmlFor="brief">{upload ? "Anything to add? (optional)" : "What should the agent do?"}</label>
+          <textarea id="brief" className={input} rows={upload ? 3 : 5} maxLength={3000} required={!upload} value={description} onChange={e => { setDescription(e.target.value); setQuestions(null); }}
+            placeholder={upload ? "e.g. Keep it under two minutes and offer a callback." : "e.g. Call parents who enquired about admission for 2027, tell them about our campus visit on Saturday and ask if they will come."} />
           <p className="mt-1 text-xs text-slate-500">You can write in English, Hindi or Telugu.</p>
         </div>
         <div>

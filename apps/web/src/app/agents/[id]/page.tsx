@@ -47,7 +47,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Uploaded documents</h2>
-        <p className="mt-1 text-sm text-slate-600">PDF, DOCX or TXT up to 5 MB. We read the text on our servers and add it to the knowledge base straight away. The agent can use at most 12,000 characters in total: your pasted text comes first, then documents in the order added. On a live agent, each change creates a new version; running campaigns keep the knowledge they started with.</p>
+        <p className="mt-1 text-sm text-slate-600">PDF, DOCX or TXT up to 4 MB. We read the text on our servers and add it to the knowledge base straight away. The agent can use at most 12,000 characters in total: your pasted text comes first, then documents in the order added. On a live agent, each change creates a new version; running campaigns keep the knowledge they started with.</p>
         <KnowledgeMeter budget={agent.knowledgeBudget} />
         {agent.knowledgeDocs.length > 0 && <ul className="mt-3 divide-y divide-slate-100 text-sm">{agent.knowledgeDocs.map(d => (
           <li key={d.id} className="flex items-center justify-between gap-3 py-2"><span>{d.title} <span className="text-xs text-slate-500">({d.chars.toLocaleString()} characters)</span></span>
