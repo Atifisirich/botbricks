@@ -11,7 +11,7 @@ const SECTIONS = [
   { href: "/admin/tenants", title: "Businesses", body: "Status, wallets, impersonation and limits for every customer." },
   { href: "/admin/finance", title: "Revenue and margins", body: "Collections, provider cost and margin by product." },
   { href: "/admin/catalog", title: "Packs and prices", body: "Plans, add-ons and per-minute rate cards shown to customers." },
-  { href: "/admin/providers", title: "Voice providers", body: "Cost per minute and concurrency for each telephony stack." },
+  { href: "/admin/providers", title: "Voice providers", body: "Plivo or Sarvam voices, cost per minute and concurrency." },
   { href: "/admin/categories", title: "Categories and templates", body: "Starter agents and dashboards for each kind of business." },
   { href: "/admin/dnc", title: "Global do-not-contact", body: "Numbers no business on the platform may call." },
   { href: "/admin/settings", title: "Invoice details", body: "Your GSTIN, address and the seller block on invoices." },

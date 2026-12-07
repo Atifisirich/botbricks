@@ -1,10 +1,17 @@
 import type { Pool, PoolClient } from "pg";
-import { femaleTeluguKey, needsFemaleTelugu, SARVAM_DEFAULT_VOICE_ID, type AgentSnapshot, type FieldSpec } from "@botbricks/channels";
+import { femaleTeluguKey, needsFemaleTelugu, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
 type Q = Pool | PoolClient;
 
 /** Has the platform admin switched female Telugu voices on for this client? */
 export async function femaleTeluguAllowed(db: Q, tenantId: string): Promise<boolean> {
   return (await db.query("select value from platform_settings where key=$1", [femaleTeluguKey(tenantId)])).rows[0]?.value === true;
+}
+
+/** The business's own setting, else the platform's, else Plivo. */
+export async function voiceEngineFor(db: Q, tenantId: string): Promise<VoiceEngine> {
+  const rows = (await db.query("select key, value from platform_settings where key = any($1)", [[voiceEngineKey(tenantId), VOICE_ENGINE_DEFAULT_KEY]])).rows;
+  const of = (key: string) => rows.find(r => r.key === key)?.value as unknown;
+  return (of(voiceEngineKey(tenantId)) ?? of(VOICE_ENGINE_DEFAULT_KEY)) === "sarvam" ? "sarvam" : "plivo";
 }
 
 /** Build the immutable agent snapshot a campaign runs with (agent_versions.config + collect_fields + knowledge). */
@@ -18,8 +25,12 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // Knowledge is pinned inside the version's config at save/upload time (prioritised, <= 12000 chars). Only versions that pre-date pinning read live docs.
   const kb: string[] = Array.isArray(c.knowledge) ? c.knowledge as string[]
     : (await db.query("select content from knowledge_docs where agent_id=$1 or (agent_id is null and tenant_id=(select tenant_id from agents where id=$1)) order by created_at, id", [agentId])).rows.map(r => r.content as string);
+  // The voice engine is read at dial time, not pinned in the version, so a super admin's switch applies from the next call.
+  // On Sarvam the female Telugu permission does not apply: the admin chose Sarvam for everything.
+  const sarvam = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" && (await voiceEngineFor(db, a.tenant_id)) === "sarvam";
   // Switched off after the agent was saved: calls go back to the automatic voice.
-  const voiceId = needsFemaleTelugu(c.voiceId, c.languages ?? []) && !(await femaleTeluguAllowed(db, a.tenant_id)) ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
+  const voiceId = sarvam ? sarvamEngineVoice(c.voiceId, c.languages ?? [])
+    : needsFemaleTelugu(c.voiceId, c.languages ?? []) && !(await femaleTeluguAllowed(db, a.tenant_id)) ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
   return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", languages: c.languages ?? ["en"], voiceId,
     fields, outcomes: c.outcomes ?? [], maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

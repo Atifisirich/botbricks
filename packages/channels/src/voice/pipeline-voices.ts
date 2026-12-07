@@ -113,6 +113,18 @@ export function voiceSpeaks(voiceId: string, lang: string): boolean {
   return !!v && v[3] === lang;
 }
 
+/**
+ * Who speaks on a business's calls, chosen by the platform admin. "plivo" (the default) is the set of rules above;
+ * "sarvam" has one Sarvam voice speak every language, which costs more. Phone calls go through Plivo either way.
+ */
+export type VoiceEngine = "plivo" | "sarvam";
+export const VOICE_ENGINE_DEFAULT_KEY = "voice_engine";
+export const voiceEngineKey = (tenantId: string) => `voice_engine:${tenantId}`;
+
+/** The Sarvam voice that replaces whatever the agent chose, keeping its gender. */
+export const sarvamEngineVoice = (voiceId: string | undefined, languages: string[]): string =>
+  voiceGender(voiceId, languages) === "female" ? MULTI_FEMALE : MULTI_MALE;
+
 export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo[] {
   return [
     { id: SARVAM_DEFAULT_VOICE_ID, name: "Automatic (Plivo voices, same gender in every language)", languages: SARVAM_LANGUAGES },

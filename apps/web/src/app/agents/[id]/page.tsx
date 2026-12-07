@@ -9,6 +9,7 @@ import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
 import CallMyPhone from "./call-my-phone";
 import { contactVars } from "@/lib/agents/contact-vars";
+import { voiceEngineFor } from "@botbricks/jobs";
 import { columnVarsIn, LANGUAGES } from "@/lib/agents/constants";
 import { getTenantRate } from "@/lib/campaigns/service";
 import { pool } from "@/lib/db";
@@ -21,6 +22,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const agent = await getAgent(s.tenantId, id, s.branchIds); // tenant-scoped: another tenant's id is simply "not found"
   if (!agent) notFound();
   const [voices, langs, tenant, vars, rate] = await Promise.all([listVoices(s.tenantId), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId]), contactVars(s.tenantId, s.branchIds), getTenantRate(pool, s.tenantId)]);
+  const engine = await voiceEngineFor(pool, s.tenantId);
   const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
   const c = agent.config;
   const initial: BuilderInitial = {
@@ -43,7 +45,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         <Banner msg={sp.msg} error={sp.error} />
       </div>
 
-      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code))} contactColumns={vars.columns} sampleContact={vars.sample} />
+      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} contactColumns={vars.columns} sampleContact={vars.sample} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Uploaded documents</h2>

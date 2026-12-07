@@ -14,6 +14,8 @@ export interface RateCard {
   sttPerMinute: number;
   /** Sarvam Bulbul v4 Flash, per 1,000 characters. Sarvam's two pages say 1.00 and 2.00. */
   ttsPer1kChars: number;
+  /** Sarvam Bulbul v3 (the all-language voices), per 1,000 characters. */
+  ttsMultiPer1kChars: number;
   /** Plivo Koyal, per 1,000 characters (Plivo console, Dec 2026; its blog says per minute, about the same). */
   ttsKoyalPer1kChars: number;
   llmInputPerM: number;
@@ -40,6 +42,7 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
   return {
     sttPerMinute: num(env.VOICE_STT_INR_PER_MIN, 0.49),
     ttsPer1kChars: num(env.VOICE_TTS_INR_PER_1K, 2.0),
+    ttsMultiPer1kChars: num(env.VOICE_TTS_MULTI_INR_PER_1K, 3.0),
     ttsKoyalPer1kChars: num(env.VOICE_TTS_KOYAL_INR_PER_1K, 0.65),
     // Sarvam 105B (introductory price, promised through the end of 2026): Rs 10 in, 0.25 cached, 25 out per million tokens.
     // Gemini 3.5 Flash-Lite: $0.30 in, $0.03 cached, $2.50 out per million tokens.
@@ -66,7 +69,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function costOf(usage: Usage, card: RateCard): CostBreakdown {
   const stt = (usage.sttSeconds / 60) * card.sttPerMinute;
-  const tts = (usage.ttsChars / 1000) * card.ttsPer1kChars + (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars;
+  const tts = (usage.ttsChars / 1000) * card.ttsPer1kChars + (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars + (usage.ttsMultiChars / 1000) * card.ttsMultiPer1kChars;
   const freshInput = Math.max(0, usage.llmInputTokens - usage.llmCachedTokens);
   const llm = (freshInput * card.llmInputPerM + usage.llmCachedTokens * card.llmCachedPerM + usage.llmOutputTokens * card.llmOutputPerM) / 1_000_000;
   const billedSeconds = usage.streamSeconds > 0 ? Math.ceil(usage.streamSeconds / card.telephonyStepSec) * card.telephonyStepSec : 0;

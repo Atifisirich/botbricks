@@ -27,9 +27,9 @@ function InsertBar({ columns, onPick }: { columns: string[]; onPick: (key: strin
   );
 }
 
-export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, voicePlans, contactColumns, sampleContact }:
+export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, voicePlans, voiceEngine, contactColumns, sampleContact }:
   { agentId: string; initial: BuilderInitial; voices: VoiceOption[]; providerLanguages: string[]; readOnly: boolean; isLive: boolean; businessName: string;
-    voicePlans: { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> } | null; contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
+    voicePlans: { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> } | null; voiceEngine?: "plivo" | "sarvam"; contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
   const [v, setV] = useState<BuilderInitial>(initial);
   const [res, setRes] = useState<SaveResult | null>(null);
   const [pending, start] = useTransition();
@@ -90,7 +90,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <p className="font-medium">Who speaks each language</p>
                   <ul className="mt-1 space-y-0.5">{v.languages.filter(l => plan[l]).map(l => <li key={l} className="flex justify-between gap-3"><span>{LANGUAGES.find(x => x.code === l)?.label}</span><span>{plan[l]}</span></li>)}</ul>
-                  {v.languages.length > 1 && <p className="mt-1 text-slate-500">The gender stays the same. Plivo voices speak one language each; choose Shubh or Ishita to keep one voice throughout (costs more).</p>}
+                  {voiceEngine === "sarvam" ? <p className="mt-1 text-slate-500">Your calls are set to Sarvam voices: one voice for every language. The voice you choose sets male or female.</p>
+                    : v.languages.length > 1 && <p className="mt-1 text-slate-500">The gender stays the same. Plivo voices speak one language each; choose Shubh or Ishita to keep one voice throughout (costs more).</p>}
                 </div>
               )}
             </div>

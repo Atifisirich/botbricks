@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { canActivateAgent, type Entitlement } from "@botbricks/core";
-import { femaleTeluguAllowed } from "@botbricks/jobs";
-import { needsFemaleTelugu, MockVoiceProvider, pipelineVoices, voiceForLanguage, voiceLabel, sarvamVoices, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
+import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
+import { needsFemaleTelugu, MockVoiceProvider, pipelineVoices, sarvamEngineVoice, voiceForLanguage, voiceLabel, sarvamVoices, type VoiceEngine, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
 import { pool } from "../db";
 import { assembleKnowledge, type KnowledgeBudget } from "./knowledge";
 import { branchAllowed, branchCond, chooseBranch, type BranchIds } from "../auth/branch";
@@ -20,17 +20,22 @@ export const getVoiceProvider = (): VoiceProvider => g.__bbVoice ?? (g.__bbVoice
 /** Voices the builder offers: the live provider's, so the choice reaches real calls; mock otherwise. */
 export const listVoices = async (tenantId?: string): Promise<VoiceInfo[]> => {
   const live = (process.env.VOICE_PROVIDER || "mock").trim().toLowerCase();
-  if (live === "pipeline") return pipelineVoices({ femaleTelugu: tenantId ? await femaleTeluguAllowed(pool, tenantId) : false });
+  if (live === "pipeline") {
+    const voices = pipelineVoices({ femaleTelugu: tenantId ? await femaleTeluguAllowed(pool, tenantId) : false });
+    if (tenantId && (await voiceEngineFor(pool, tenantId)) === "sarvam") return voices.map(v => v.id === "sarvam-default" ? { ...v, name: "Automatic (Sarvam, one voice for every language)" } : v);
+    return voices;
+  }
   if (live === "sarvam") return sarvamVoices(process.env).map(({ id, name, languages }) => ({ id, name, languages }));
   return getVoiceProvider().listVoices();
 };
 /** voice id -> language -> who actually speaks it. Two tables, because the automatic voice is male when Telugu is ticked. */
 export interface VoicePlans { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> }
-export function voicePlans(voices: VoiceInfo[], languages: readonly string[]): VoicePlans | null {
+export function voicePlans(voices: VoiceInfo[], languages: readonly string[], engine: VoiceEngine = "plivo"): VoicePlans | null {
   if ((process.env.VOICE_PROVIDER || "mock").trim().toLowerCase() !== "pipeline") return null;
   const table = (picked: string[]) => Object.fromEntries(["", ...voices.map(v => v.id)].map(id => {
     const chosen = id && id !== "sarvam-default" ? id : undefined;
-    return [id, Object.fromEntries(languages.map(l => { const v = voiceLabel(voiceForLanguage(chosen, l, picked)); return [l, `${v.name} (${v.vendor})`]; }))];
+    const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, picked) : chosen;
+    return [id, Object.fromEntries(languages.map(l => { const v = voiceLabel(voiceForLanguage(speaks, l, picked)); return [l, `${v.name} (${v.vendor})`]; }))];
   }));
   return { withTelugu: table(["te"]), without: table([]) };
 }
@@ -190,7 +195,7 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
     if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
-    if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose a male voice, or untick Telugu.");
+    if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && (await voiceEngineFor(c, ctx.tenantId)) !== "sarvam" && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose a male voice, or untick Telugu.");
     const bump = a.status === "active" || a.status === "paused";
     const version = bump ? a.current_version + 1 : a.current_version;
     await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);

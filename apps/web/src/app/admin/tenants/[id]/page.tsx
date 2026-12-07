@@ -5,7 +5,7 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantStatusAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 const inr = (p: number | string) => formatInr(p);
@@ -64,6 +64,16 @@ export default async function TenantDetail({ params, searchParams }: { params: P
           <Field label="Reason (audited)" name="reason" required placeholder="Owner testing" />
           <button className={btn}>Grant pack</button>
         </form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Voice engine: {(d.voiceEngine ?? d.voiceEngineDefault) === "sarvam" ? "Sarvam" : "Plivo"}</h2>
+        <p className="mb-2 text-xs text-slate-500">Plivo: a different voice for each language, same gender, cheapest. Sarvam: one voice for every language, speech costs about 4.6 times as much. Calls go over Plivo phone lines either way, and what this client pays does not change.</p>
+        <form action={setVoiceEngineAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="engine">Voices for this client</label>
+            <select id="engine" name="engine" className={inputCls} defaultValue={d.voiceEngine ?? "default"} key={d.voiceEngine ?? "default"}>
+              <option value="default">Platform default ({d.voiceEngineDefault === "sarvam" ? "Sarvam" : "Plivo"})</option>
+              <option value="plivo">Plivo</option><option value="sarvam">Sarvam</option>
+            </select></div>
+          <button className={btn}>Save</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Female Telugu voices: {d.femaleTelugu ? "On" : "Off"}</h2>
         <p className="mb-2 text-xs text-slate-500">These come from Sarvam and cost about Rs 0.60 more per call minute than the other voices. When off, this client cannot choose them and agents already using one speak with the automatic voice. Applies to calls through your own pipeline.</p>

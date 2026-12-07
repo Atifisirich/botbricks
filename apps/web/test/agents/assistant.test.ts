@@ -51,8 +51,9 @@ describe("which model writes the draft", () => {
 });
 
 describe("agent assistant", () => {
-  it("asks at most three questions", async () => {
-    expect(await assistantQuestions(ctx(), brief, reply({ questions: ["a?", "b?", "c?", "d?", 5] }))).toEqual(["a?", "b?", "c?"]);
+  it("asks as many questions as needed, up to ten", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `q${i}?`);
+    expect(await assistantQuestions(ctx(), brief, reply({ questions: [5, ...many] }))).toEqual(many.slice(0, 10));
   });
   it("shapes loose model output into valid fields", () => {
     const n = toAgentInput({ instructions: "x", fields: [{ label: "Will visit", type: "yes_no" }, { label: "Will visit", type: "nonsense" }, { label: "Day", type: "choice", options: ["Sat"] }, {}] }, ["en"]);

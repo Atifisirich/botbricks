@@ -4,7 +4,7 @@
  * working for any tenant agent. Transport-agnostic: the WebSocket glue lives in server.ts.
  */
 import {
-  isOptOut, KOYAL_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage,
+  isOptOut, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
@@ -209,7 +209,9 @@ export class CallEngine {
       if (!speaker || signal.aborted || (e as { status?: number }).status !== 400) throw e;
       return speak("");
     });
-    if (speaker.startsWith(KOYAL_PREFIX)) this.usage.ttsKoyalChars += text.length; else this.usage.ttsChars += text.length;
+    if (speaker.startsWith(KOYAL_PREFIX)) this.usage.ttsKoyalChars += text.length;
+    else if (speaker.startsWith(MULTI_PREFIX)) this.usage.ttsMultiChars += text.length;
+    else this.usage.ttsChars += text.length;
     return pcmToBytes(pcm);
   }
   /** Records the sentence in the transcript at the moment its first frame is sent, so interrupted speech is not claimed. */

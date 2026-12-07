@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { toE164IN } from "@botbricks/core";
-import { femaleTeluguKey } from "@botbricks/channels";
+import { femaleTeluguKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
@@ -49,7 +49,8 @@ export async function getTenantDetail(q: Q, id: string) {
     q.query("select id,amount_paise,kind,ref_type,balance_after_paise,created_at from wallet_transactions where tenant_id=$1 order by created_at desc limit 25", [id]),
     q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
-  return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id) };
+  return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id),
+    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo" };
 }
 
 export async function setTenantStatus(q: Q, actor: Actor, tenantId: string, status: string) {
@@ -58,6 +59,22 @@ export async function setTenantStatus(q: Q, actor: Actor, tenantId: string, stat
   if (!old) throw new UserError("Unknown tenant.");
   await q.query("update tenants set status=$2 where id=$1", [tenantId, status]);
   await writeAudit(q, { ...actor, tenantId }, "admin.tenant_status", "tenant", tenantId, { from: old.status, to: status });
+}
+
+/** What is saved for a business, or for the platform when tenantId is null. Null means nothing saved. */
+export async function voiceEngineSetting(q: Q, tenantId: string | null): Promise<"plivo" | "sarvam" | null> {
+  const v = (await q.query("select value from platform_settings where key=$1", [tenantId ? voiceEngineKey(tenantId) : VOICE_ENGINE_DEFAULT_KEY])).rows[0]?.value;
+  return v === "plivo" || v === "sarvam" ? v : null;
+}
+
+/** Plivo or Sarvam voices, for one business or (tenantId null) the whole platform. "default" removes a business's own choice. */
+export async function setVoiceEngine(q: Q, actor: Actor, tenantId: string | null, engine: string) {
+  if (tenantId !== null && (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount)) throw new UserError("Unknown tenant.");
+  if (!["plivo", "sarvam", ...(tenantId ? ["default"] : [])].includes(engine)) throw new UserError("Choose Plivo or Sarvam.");
+  const key = tenantId ? voiceEngineKey(tenantId) : VOICE_ENGINE_DEFAULT_KEY;
+  if (engine === "default") await q.query("delete from platform_settings where key=$1", [key]);
+  else await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(engine)]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.voice_engine", tenantId ? "tenant" : "platform", tenantId, { engine });
 }
 
 /** Female Telugu voices come from Sarvam and cost more, so the platform admin decides client by client. Off unless set. */

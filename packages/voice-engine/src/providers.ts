@@ -48,6 +48,8 @@ export interface Usage {
   ttsChars: number;
   /** Characters spoken by Plivo's Koyal voices, which cost less. */
   ttsKoyalChars: number;
+  /** Characters spoken by Sarvam's all-language voices (bulbul:v3), which cost the most. */
+  ttsMultiChars: number;
   llmInputTokens: number;
   llmOutputTokens: number;
   llmCachedTokens: number;
@@ -57,7 +59,7 @@ export interface Usage {
   llmEstimated: boolean;
 }
 
-export const emptyUsage = (): Usage => ({ sttSeconds: 0, ttsChars: 0, ttsKoyalChars: 0, llmInputTokens: 0, llmOutputTokens: 0, llmCachedTokens: 0, streamSeconds: 0, llmEstimated: false });
+export const emptyUsage = (): Usage => ({ sttSeconds: 0, ttsChars: 0, ttsKoyalChars: 0, ttsMultiChars: 0, llmInputTokens: 0, llmOutputTokens: 0, llmCachedTokens: 0, streamSeconds: 0, llmEstimated: false });
 
 /** Rough token count for when a provider reports none: about 3.5 characters per token for English, fewer for Indian scripts. */
 export function estimateTokens(text: string): number {
