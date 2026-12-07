@@ -263,6 +263,12 @@ export const NUMBER_TYPES = ["landline", "mobile"] as const;
 export const NUMBER_PROVIDERS = ["plivo", "sarvam", "mock"] as const;
 export const NUMBER_DIRECTIONS = ["both", "inbound", "outbound"] as const;
 
+/** Every allotted number and the business holding it. */
+export async function allottedNumbers(db: Pool): Promise<Map<string, string>> {
+  const r = await db.query("select p.e164, t.name from phone_numbers p join tenants t on t.id=p.tenant_id");
+  return new Map(r.rows.map(x => [x.e164 as string, x.name as string]));
+}
+
 /**
  * Give a tenant a phone number. The calling plan allows `max_landlines` landlines and `max_mobiles` mobiles (pack's
  * included numbers plus add-ons); going over needs `overAllowance` and a reason, both audited.

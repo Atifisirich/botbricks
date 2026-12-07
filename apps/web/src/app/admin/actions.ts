@@ -1,5 +1,6 @@
 "use server";
 import { formatInr } from "@botbricks/core";
+import { listPlivoNumbers, plivoEnv } from "@botbricks/channels";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { pool } from "@/lib/db";
@@ -50,8 +51,13 @@ export async function addTenantNumberAction(f: FormData) {
   const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
   return guarded(to, async () => {
     const { actor } = await ctx();
-    await admin.addTenantNumber(pool, actor, id, { e164: str(f, "e164"), numberType: str(f, "numberType"), provider: str(f, "provider"), direction: str(f, "direction"), overAllowance: bool(f, "overAllowance"), reason: str(f, "reason") });
-    return back(to, "Number added.");
+    const env = plivoEnv();
+    if (!env) throw new UserError("Plivo is not connected.");
+    // Only a number actually rented on the Plivo account can be allotted; its type comes from Plivo, not the form.
+    const picked = (await listPlivoNumbers(env).catch((e: Error) => { throw new UserError(e.message); })).find(n => n.e164 === str(f, "e164"));
+    if (!picked) throw new UserError("Choose a number from your Plivo account.");
+    await admin.addTenantNumber(pool, actor, id, { e164: picked.e164, numberType: picked.numberType, provider: "plivo", direction: str(f, "direction"), overAllowance: bool(f, "overAllowance"), reason: str(f, "reason") });
+    return back(to, "Number allotted.");
   });
 }
 export async function removeTenantNumberAction(f: FormData) {

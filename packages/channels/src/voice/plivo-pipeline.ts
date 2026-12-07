@@ -92,6 +92,26 @@ export function plivoEnv(e: Record<string, string | undefined> = process.env): P
 }
 export const isE164 = (n: string) => /^\+[1-9]\d{6,14}$/.test(n);
 
+export interface PlivoNumber { e164: string; numberType: "landline" | "mobile"; region: string; alias: string }
+/** The numbers rented on the Plivo account (GET /Number/). Throws with a readable reason when Plivo cannot be read. */
+export async function listPlivoNumbers(env: PlivoEnv, fetchImpl: typeof fetch = fetch): Promise<PlivoNumber[]> {
+  const out: PlivoNumber[] = [];
+  const auth = `Basic ${Buffer.from(`${env.authId}:${env.authToken}`).toString("base64")}`;
+  for (let offset = 0; offset < 200; offset += 20) {
+    const res = await fetchImpl(`${env.apiBase}/v1/Account/${encodeURIComponent(env.authId)}/Number/?limit=20&offset=${offset}`,
+      { headers: { Authorization: auth }, signal: AbortSignal.timeout(8000), cache: "no-store" })
+      .catch(() => { throw new Error("Plivo could not be reached."); });
+    if (!res.ok) throw new Error(res.status === 401 ? "Plivo rejected the Auth ID or Auth Token." : `Plivo could not list the numbers (${res.status}).`);
+    const data = (await res.json()) as { objects?: { number?: string; type?: string; number_type?: string; region?: string; alias?: string | null }[]; meta?: { next?: string | null } };
+    for (const n of data.objects ?? []) {
+      const e164 = `+${String(n.number ?? "").replace(/\D/g, "")}`;
+      if (isE164(e164)) out.push({ e164, numberType: /mobile/i.test(`${n.type} ${n.number_type}`) ? "mobile" : "landline", region: n.region ?? "", alias: n.alias ?? "" });
+    }
+    if (!data.meta?.next) break;
+  }
+  return out;
+}
+
 export class HttpPlivoApi implements PlivoApi {
   constructor(private env: PlivoEnv, private fetchImpl: typeof fetch = fetch) {}
   private headers() { return { Authorization: `Basic ${Buffer.from(`${this.env.authId}:${this.env.authToken}`).toString("base64")}`, "Content-Type": "application/json" }; }

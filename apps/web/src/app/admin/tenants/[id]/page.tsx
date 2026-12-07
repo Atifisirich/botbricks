@@ -1,8 +1,9 @@
 import { requirePlatformAdminSession } from "@/lib/session";
 import { formatInr } from "@botbricks/core";
 import { notFound } from "next/navigation";
+import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channels";
 import { pool } from "@/lib/db";
-import { NUMBER_DIRECTIONS, NUMBER_PROVIDERS, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
+import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
 import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
 
@@ -12,14 +13,26 @@ const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 const numbersBought = (s: { extra_landlines?: number; mobile_numbers?: number }) =>
   [s.extra_landlines ? `${s.extra_landlines} landline` : "", s.mobile_numbers ? `${s.mobile_numbers} mobile` : ""].filter(Boolean).join(", ") || "None";
 
+/** Numbers rented on Plivo, or why they could not be read. */
+async function plivoNumbers(): Promise<{ numbers: PlivoNumber[]; error?: string }> {
+  const env = plivoEnv();
+  if (!env) return { numbers: [], error: "Plivo is not connected: add PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN in Vercel." };
+  try { return { numbers: await listPlivoNumbers(env) }; } catch (e) { return { numbers: [], error: (e as Error).message }; }
+}
+
 export default async function TenantDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
   const { id } = await params; const sp = await searchParams;
-  const [d, packs] = await Promise.all([getTenantDetail(pool, id), grantablePacks(pool)]);
+  const [d, packs, plivo, allotted] = await Promise.all([getTenantDetail(pool, id), grantablePacks(pool), plivoNumbers(), allottedNumbers(pool)]);
   if (!d) notFound();
   const t = d.tenant;
   const calling = d.entitlements.find(e => e.product_slug === "calling");
   const used = (type: string) => d.numbers.filter(n => n.number_type === type).length;
+  const free = plivo.numbers.filter(n => !allotted.has(n.e164));
+  const taken = plivo.numbers.filter(n => allotted.has(n.e164));
+  // The plan override is only asked for when a free number's type has no allowance left.
+  const needsOverride = free.some(n => used(n.numberType) >= Number((n.numberType === "mobile" ? calling?.max_mobiles : calling?.max_landlines) ?? 0));
+  const label = (n: PlivoNumber) => `${n.e164} (${n.numberType}${n.region ? `, ${n.region}` : ""}${n.alias ? `, ${n.alias}` : ""})`;
   return (
     <Page nav={false} title={t.name} subtitle={`${t.category_name ?? "No category"} · state ${t.state_code ?? "?"} · GSTIN ${t.gstin ?? "none"} · status ${t.status}`} flash={{ error: one(sp.error), ok: one(sp.ok) }}>
       <div className="grid gap-4 md:grid-cols-2">
@@ -57,21 +70,27 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         <form action={setFemaleTeluguAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="on" value={d.femaleTelugu ? "false" : "true"} /><button className={d.femaleTelugu ? btnDanger : btn}>{d.femaleTelugu ? "Switch off" : "Switch on"}</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Phone numbers</h2>
-        <p className="mb-2 text-xs text-slate-500">{calling ? `The calling plan allows ${calling.max_landlines} landline and ${calling.max_mobiles} mobile number(s). In use: ${used("landline")} landline, ${used("mobile")} mobile.` : "No calling plan: any number added here is over the allowance."} Buy the number from Plivo and import it into Sarvam first, then add it here; the tenant points it at an agent.</p>
+        <p className="mb-2 text-xs text-slate-500">{calling ? `The calling plan allows ${calling.max_landlines} landline and ${calling.max_mobiles} mobile number(s). In use: ${used("landline")} landline, ${used("mobile")} mobile.` : "No calling plan: any number added here is over the allowance."} Pick from the numbers you have bought on Plivo. This business's calls then go out from its allotted number.</p>
         <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>Number</th><th className={th}>Type</th><th className={th}>Provider</th><th className={th}>Direction</th><th className={th}>Agent</th><th className={th} /></tr></thead>
           <tbody>{d.numbers.map(n => <tr key={n.id} className="border-t"><td className="py-1 font-mono">{n.e164}</td><td>{n.number_type}</td><td>{n.provider}</td><td>{n.direction}</td><td>{n.agent_name ?? "Not attached"}</td>
             <td className="text-right"><form action={removeTenantNumberAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="numberId" value={n.id} /><button className={btnDanger}>Remove</button></form></td></tr>)}
             {d.numbers.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No numbers.</td></tr>}</tbody></table></div>
-        <form action={addTenantNumberAction} className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
+        {plivo.error ? <p role="alert" className="mt-3 border-t pt-3 text-sm text-red-700">{plivo.error}</p>
+        : free.length === 0 ? <p className="mt-3 border-t pt-3 text-sm text-slate-500">{plivo.numbers.length === 0 ? "No numbers on your Plivo account yet. Buy one in Plivo, then reload this page." : "Every number on your Plivo account is already allotted. Buy another in Plivo, or remove one from the business using it."}</p>
+        : <form action={addTenantNumberAction} className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
           <input type="hidden" name="tenantId" value={id} />
-          <Field label="Number" name="e164" required placeholder="+918064260890" />
-          <div><label className={labelCls} htmlFor="numberType">Type</label><select id="numberType" name="numberType" className={inputCls}><option value="landline">Landline</option><option value="mobile">Mobile</option></select></div>
-          <div><label className={labelCls} htmlFor="provider">Provider</label><select id="provider" name="provider" className={inputCls}>{NUMBER_PROVIDERS.map(p => <option key={p} value={p}>{p}</option>)}</select></div>
+          <div><label className={labelCls} htmlFor="e164">Number from Plivo ({free.length} free)</label>
+            <select id="e164" name="e164" required className={inputCls} defaultValue="">
+              <option value="" disabled>Choose a number…</option>
+              {free.map(n => <option key={n.e164} value={n.e164}>{label(n)}</option>)}
+            </select></div>
           <div><label className={labelCls} htmlFor="direction">Direction</label><select id="direction" name="direction" className={inputCls}>{NUMBER_DIRECTIONS.map(p => <option key={p} value={p}>{p}</option>)}</select></div>
-          <label className="text-sm"><input type="checkbox" name="overAllowance" /> Over the plan&apos;s allowance</label>
-          <Field label="Reason (if over)" name="reason" />
-          <button className={btn}>Add number</button>
-        </form></section>
+          {needsOverride && <>
+            <label className="text-sm"><input type="checkbox" name="overAllowance" /> Over the plan&apos;s allowance</label>
+            <Field label="Reason (if over)" name="reason" placeholder="Owner testing" /></>}
+          <button className={btn}>Allot number</button>
+        </form>}
+        {taken.length > 0 && <p className="mt-2 text-xs text-slate-500">Already allotted: {taken.map(n => `${n.e164} to ${allotted.get(n.e164)}`).join("; ")}.</p>}</section>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <section className={cardCls}><h2 className="mb-2 font-medium">Members</h2><ul className="text-sm">{d.members.map(m => <li key={m.user_id} className="border-t py-1">{m.full_name || m.email || m.user_id} <span className="text-slate-500">({m.role})</span></li>)}</ul></section>

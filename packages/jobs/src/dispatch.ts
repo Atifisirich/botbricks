@@ -76,9 +76,13 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
       await client.query("commit"); claimed = allowed;
     } catch (e) { await client.query("rollback"); throw e; } finally { client.release(); }
 
+    // Our own pipeline dials from the number allotted to this business; without one, the platform's default caller ID.
+    const fromNumber: string | undefined = claimed.length && provider.provider === "plivo_pipeline"
+      ? (await pool.query("select e164 from phone_numbers where tenant_id=$1 and provider='plivo' and direction in ('outbound','both') order by e164 limit 1", [c.tenant_id])).rows[0]?.e164
+      : undefined;
     for (const a of claimed) {
       try {
-        const { providerRef } = await provider.start({ tenantId: c.tenant_id, conversationId: a.conversationId, to: a.phone, agent: snapshot,
+        const { providerRef } = await provider.start({ tenantId: c.tenant_id, conversationId: a.conversationId, to: a.phone, fromNumber, agent: snapshot,
           vars: { ...Object.fromEntries(Object.entries(a.custom ?? {}).map(([k, v]) => [k, String(v)])), contact_name: a.name, business_name: bizName } });
         await pool.query("update conversations set provider_ref=$2, status='in_progress' where id=$1", [a.conversationId, providerRef]);
         res.placed++;
