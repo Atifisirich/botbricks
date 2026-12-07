@@ -19,6 +19,8 @@ export const metadata: Metadata = {
   title: { default: `${BRAND.name}: AI calling agents for your business`, template: `%s – ${BRAND.name}` },
   description: "AI agents that call your customers, speak their language, and fill your sheets with results. Built for Indian businesses, brick by brick.",
   openGraph: { title: `${BRAND.name}: AI calling agents for your business`, description: BRAND.tagline, siteName: BRAND.name, type: "website" },
+  // Search Console ownership check: set GOOGLE_SITE_VERIFICATION to the code Google gives.
+  verification: { google: process.env.GOOGLE_SITE_VERIFICATION },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#0A0F1E" }, { color: "#F6F7FB" }] };
 
