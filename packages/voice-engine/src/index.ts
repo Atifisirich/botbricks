@@ -4,7 +4,6 @@
  * interfaces and a per-call cost meter. Used by the self-hosted voice server (Adapter B).
  */
 export * from "./audio";
-export * from "./ambience";
 export * from "./vad";
 export * from "./cost";
 export * from "./providers";

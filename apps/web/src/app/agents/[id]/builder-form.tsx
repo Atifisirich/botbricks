@@ -13,7 +13,7 @@ const SAMPLE: Record<string, string> = {
 };
 
 export interface FieldRow { key: string; label: string; type: FieldType; options?: string[]; required: boolean; keyTouched?: boolean }
-type Tuning = { pace?: number; volume?: number; pitch?: number; expressiveness?: number; background?: number };
+type Tuning = { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
 export interface BuilderInitial {
   name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; overview: string; style: string; rules: string; knowledgeText: string;
   voiceTuning: Tuning;
@@ -26,11 +26,11 @@ const label = "block text-sm font-medium text-slate-700";
 const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
 
 /** One voice setting. Left alone it is not sent, so the voice keeps its own sound. */
-function Slider({ id, title, low, high, min, max, normal, value, disabled, unset = "Normal", onChange }:
-  { unset?: string; id: string; title: string; low: string; high: string; min: number; max: number; normal: number; value: number | undefined; disabled?: boolean; onChange: (n: number | undefined) => void }) {
+function Slider({ id, title, low, high, min, max, normal, value, disabled, onChange }:
+  { id: string; title: string; low: string; high: string; min: number; max: number; normal: number; value: number | undefined; disabled?: boolean; onChange: (n: number | undefined) => void }) {
   return (
     <div>
-      <div className="flex justify-between text-sm"><label className="font-medium text-slate-700" htmlFor={id}>{title}</label><span className="text-slate-500">{disabled ? "Not available" : value === undefined ? unset : value}</span></div>
+      <div className="flex justify-between text-sm"><label className="font-medium text-slate-700" htmlFor={id}>{title}</label><span className="text-slate-500">{disabled ? "Not available" : value === undefined ? "Normal" : value}</span></div>
       <input id={id} type="range" className="mt-1 w-full accent-brand disabled:opacity-40" min={min} max={max} step={0.05} disabled={disabled} value={Math.min(max, Math.max(min, value ?? normal))}
         onChange={e => { const n = Number(e.target.value); onChange(Math.abs(n - normal) < 0.001 ? undefined : n); }} />
       <div className="flex justify-between text-xs text-slate-500"><span>{low}</span><span>{high}</span></div>
@@ -63,7 +63,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
   const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:");
   const tune = (k: keyof Tuning) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
-  const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(true), [hearing, setHearing] = useState(false), [hearError, setHearError] = useState("");
+  const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(false), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
   const hear = async () => {
     setHearing(true); setHearError("");
@@ -127,7 +127,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                   </select>
                   <button type="button" disabled={hearing} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear()}>{hearing ? "Making sample…" : "Hear it"}</button>
                   <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onPhone} onChange={e => setOnPhone(e.target.checked)} />As heard on a phone</label>
-                  <p className="w-full text-xs text-slate-500">Uses this voice and the settings below, exactly as a call would. No need to save first.</p>
+                  <p className="w-full text-xs text-slate-500">Full quality with this voice and the settings below. Tick the box to hear how a phone call carries it. No need to save first.</p>
                   {hearError && <p role="alert" className="w-full text-xs text-red-700">{hearError}</p>}
                 </div>
               )}
@@ -168,7 +168,6 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             <Slider id="volume" title="Loudness" low="Softer" high="Louder" min={0.5} max={2} normal={1} value={v.voiceTuning.volume} onChange={tune("volume")} />
             <Slider id="pitch" title="Pitch" low="Deeper" high="Higher" min={-0.5} max={0.5} normal={0} value={v.voiceTuning.pitch} disabled={!sarvamVoice} onChange={tune("pitch")} />
             <Slider id="expr" title="Expressiveness" low="Steady" high="Lively" min={0.1} max={1} normal={0.6} value={v.voiceTuning.expressiveness} disabled={!sarvamVoice} onChange={tune("expressiveness")} />
-            <Slider id="background" title="Office background sound" low="Off" high="Louder" unset="Off" min={0} max={1} normal={0} value={v.voiceTuning.background} onChange={tune("background")} />
           </div>
           {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">Plivo voices can change speed and loudness only. For pitch and expressiveness choose one of the "all languages" voices.</p>}
         </section>

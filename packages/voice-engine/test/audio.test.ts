@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mulawEncode, mulawDecode, resample, wavWrap, unwrapWav, chunkPcm, addAmbience, rms } from "../src";
+import { mulawEncode, mulawDecode, resample, wavWrap, unwrapWav, chunkPcm, rms } from "../src";
 describe("g711 µ-law / audio", () => {
   it("µ-law round-trips within quantisation error", () => {
     const pcm = Int16Array.from({ length: 160 }, (_, i) => Math.round(8000 * Math.sin(i / 5)));
@@ -13,12 +13,6 @@ describe("g711 µ-law / audio", () => {
     expect(level(1000)).toBeGreaterThan(0.97);
     expect(level(3000)).toBeGreaterThan(0.9);
     expect(level(5000)).toBeLessThan(0.05);
-  });
-  it("adds a quiet office background, louder at a higher level, nothing at zero", () => {
-    const quiet = new Int16Array(16000 * 12);
-    expect(rms(addAmbience(quiet, 16000, 0))).toBe(0);
-    expect(Math.round(rms(addAmbience(quiet, 16000, 1)) / 100)).toBe(9);
-    expect(rms(addAmbience(quiet, 16000, 0.4))).toBeLessThan(500);
   });
   it("wav wrap/unwrap", () => { const p = Int16Array.from([1, 2, 3, -4]); const u = unwrapWav(wavWrap(p, 16000)); expect(u.rate).toBe(16000); expect(Array.from(u.pcm)).toEqual([1, 2, 3, -4]); });
   it("chunks into 20 ms frames", () => { expect(chunkPcm(new Int16Array(800), 8000, 20).length).toBe(5); });

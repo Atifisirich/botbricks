@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { CallContext } from "@botbricks/channels";
 
 const field = z.object({ key: z.string(), label: z.string(), type: z.enum(["yes_no", "choice", "date", "number", "rating", "text"]), options: z.array(z.string()).optional(), required: z.boolean().optional() });
-const tuning = z.object({ pace: z.number().optional(), volume: z.number().optional(), pitch: z.number().optional(), expressiveness: z.number().optional(), background: z.number().min(0).max(1).optional() }).optional();
+const tuning = z.object({ pace: z.number().optional(), volume: z.number().optional(), pitch: z.number().optional(), expressiveness: z.number().optional() }).optional();
 export const previewSchema = z.object({ text: z.string().min(1).max(300), language: z.string().min(2).max(3), speaker: z.string().max(120), tune: tuning, phone: z.boolean().optional() });
 export const callContextSchema = z.object({
   tenantId: z.string().min(1), conversationId: z.string().min(1).max(128), to: z.string(), fromNumber: z.string().optional(),

@@ -41,7 +41,7 @@ describe("auth", () => {
     expect((await send({}, "wrong")).status).toBe(401);
     expect((await send({ text: "x".repeat(301) })).status).toBe(400);
     const rate = async (r: Response) => Buffer.from(await r.arrayBuffer()).readUInt32LE(24);
-    expect(await rate(await send({}))).toBe(16000);
+    expect(await rate(await send({}))).toBe(24000);
     expect(await rate(await send({ phone: true }))).toBe(8000);
   });
 

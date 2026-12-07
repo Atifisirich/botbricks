@@ -28,7 +28,7 @@ export interface SttProvider {
 }
 
 /** How an agent wants its voice to sound. Plivo can change pace and volume only; Sarvam all four. */
-export interface VoiceTuning { pace?: number; volume?: number; pitch?: number; expressiveness?: number; /** Office sound behind the agent, 0 to 1. Added by the call server, not the voice maker. */ background?: number }
+export interface VoiceTuning { pace?: number; volume?: number; pitch?: number; expressiveness?: number }
 
 export interface TtsProvider {
   /** Returns bare samples at exactly `rate`. */

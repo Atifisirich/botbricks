@@ -22,7 +22,7 @@ export interface AgentSnapshot {
   agentId: string; version: number; name: string; openingLine: string; instructions: string; languages: string[];
   /** Optional builder sections: what the call is about, how to sound, and what to always or never do. */
   overview?: string; style?: string; rules?: string;
-  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; background?: number };
+  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
   voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
   knowledge: string[]; voicemail: "hangup" | "hangup_and_retry" | "leave_message";
 }

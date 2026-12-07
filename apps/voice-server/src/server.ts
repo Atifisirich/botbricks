@@ -4,7 +4,7 @@ import {
   buildStreamXml, callToken, callTokenValid, verifySignedRequest,
   type CallContext, type ConversationResult, type PlivoApi, type VoiceResultEnvelope,
 } from "@botbricks/channels";
-import { addAmbience, resample, wavWrap, type VoiceProviders } from "@botbricks/voice-engine";
+import { resample, wavWrap, type VoiceProviders } from "@botbricks/voice-engine";
 import { CallEngine, RATE, type CallEnd, type EngineConfig } from "./engine";
 import { deliverEnvelope } from "./deliver";
 import { CallRegistry, callContextSchema, previewSchema, type CallEntry } from "./registry";
@@ -24,6 +24,9 @@ export interface ServerDeps {
   webhookAttempts?: number; webhookBaseDelayMs?: number;
   log?: (msg: string, extra?: unknown) => void;
 }
+
+/** Sample rate for hearing a voice at full quality. */
+const STUDIO_RATE = 24000;
 
 type Fields = Record<string, string>;
 const pick = (b: Fields, names: string[]) => { for (const n of names) { const k = Object.keys(b).find((x) => x.toLowerCase() === n.toLowerCase()); if (k && b[k]) return b[k]; } return undefined; };
@@ -96,11 +99,11 @@ export function createVoiceServer(d: ServerDeps) {
         const p = previewSchema.safeParse(JSON.parse(raw));
         if (!p.success) return send(res, 400, "invalid preview");
         const { text, language, speaker, tune, phone } = p.data;
-        // The same voice code and sample rate as a call, so what is heard here is what the call sends.
-        const voice = await d.providersFor({} as CallContext).tts.synthesize(text, { language: `${language}-IN`, speaker, rate: RATE, tune });
-        const pcm = tune?.background ? addAmbience(voice, RATE, tune.background) : voice;
+        // The same voice code as a call. Full quality unless the phone version is asked for, which starts from what a call sends.
+        const rate = phone ? RATE : STUDIO_RATE;
+        const pcm = await d.providersFor({} as CallContext).tts.synthesize(text, { language: `${language}-IN`, speaker, rate, tune });
         res.writeHead(200, { "content-type": "audio/wav" });
-        return void res.end(phone ? wavWrap(resample(pcm, RATE, 8000), 8000) : wavWrap(pcm, RATE));
+        return void res.end(phone ? wavWrap(resample(pcm, RATE, 8000), 8000) : wavWrap(pcm, STUDIO_RATE));
       }
 
       const id = url.searchParams.get("c") ?? "", tok = url.searchParams.get("t") ?? "";
