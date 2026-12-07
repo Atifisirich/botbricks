@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { pool } from "../../src/lib/db";
-import { assistantDraft, assistantQuestions, parseJson, toAgentInput, type Ask } from "../../src/lib/agents/assistant";
+import { assistantDraft, assistantQuestions, modelAsk, parseJson, toAgentInput, type Ask } from "../../src/lib/agents/assistant";
 import { contactVars } from "../../src/lib/agents/contact-vars";
 import { columnVarsIn, fillPlaceholders } from "../../src/lib/agents/constants";
 import { getAgent, type Ctx } from "../../src/lib/agents/store";
@@ -25,6 +25,28 @@ describe("placeholders", () => {
   });
   it("lists the business's own contact columns", async () => {
     expect(await contactVars(tenant)).toEqual({ columns: ["student_name"], sample: { name: "Mrs. Rao", custom: { student_name: "Anu" } } });
+  });
+});
+
+describe("which model writes the draft", () => {
+  const spy = () => {
+    const sent: { url: string; headers: Record<string, string>; body: { model: string } }[] = [];
+    const doFetch = (async (url: string, init: RequestInit) => {
+      sent.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(init.body as string) });
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+    }) as typeof fetch;
+    return { sent, doFetch };
+  };
+  it("prefers Gemini, falls back to Sarvam, and says so when neither is set", async () => {
+    const g = spy();
+    expect(await modelAsk({ GEMINI_API_KEY: "g", SARVAM_API_KEY: "s" }, g.doFetch)("sys", "user")).toBe("ok");
+    expect(g.sent[0]!.url).toContain("generativelanguage.googleapis.com");
+    expect(g.sent[0]!.headers.authorization).toBe("Bearer g");
+    expect(g.sent[0]!.body.model).toBe("gemini-3.8-flash");
+    const s = spy();
+    await modelAsk({ SARVAM_API_KEY: "s" }, s.doFetch)("sys", "user");
+    expect(s.sent[0]!.headers["api-subscription-key"]).toBe("s");
+    await expect(modelAsk({}, s.doFetch)("sys", "user")).rejects.toThrow(/not switched on/);
   });
 });
 
