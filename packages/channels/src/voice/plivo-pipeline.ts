@@ -183,7 +183,9 @@ export class PlivoPipelineProvider implements VoiceProvider {
     const token = callToken(this.cfg.webhookSecret, req.conversationId);
     const q = `c=${encodeURIComponent(req.conversationId)}&t=${token}`;
     const events = `${this.base()}/plivo/events?${q}`;
-    await this.api.placeCall({ from, to: req.to, answerUrl: `${this.base()}/plivo/answer?${q}`, answerMethod: "POST", hangupUrl: events, machineDetectionUrl: events });
+    await this.api.placeCall({ from, to: req.to, answerUrl: `${this.base()}/plivo/answer?${q}`, answerMethod: "POST", hangupUrl: events });
+    // No Plivo machine detection: it flagged people who answered as machines and cut the call mid-greeting.
+    // The voice server still recognises voicemail greetings from what it hears.
     return { providerRef: req.conversationId };
   }
 

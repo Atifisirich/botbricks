@@ -39,7 +39,7 @@ export interface CallEnd { result: ConversationResult; doNotContact: boolean; re
 
 const SENTENCE_END = /([.!?।]["')\]]?)(\s+|$)/;
 const TAG = /\[(END|DNC)\]/gi;
-const VOICEMAIL = /(leave (a |your )?message|after the (tone|beep)|not available|voice ?mail|record your message|please leave)/i;
+const VOICEMAIL = /(leave (a |your )?message (after|at) the|after the (tone|beep)|(person|number|subscriber) you (are|have) (calling|called|dialled|dialed)|(forwarded|diverted) to (a )?voice ?mail|record your message)/i;
 
 /** Splits streamed model text into whole sentences. Control tags are removed and reported, never spoken. */
 export function takeSpeakable(buffer: string, final: boolean): { sentences: string[]; rest: string; ended: boolean; dnc: boolean } {
