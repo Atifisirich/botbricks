@@ -61,7 +61,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       </section>
 
       {!readOnly && agent.status !== "paused" && agent.status !== "archived" && (
-        <CallMyPhone agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions)} sample={vars.sample?.custom ?? {}} ratePaise={rate.ratePaise} anyHour={s.isPlatformAdmin} />
+        <CallMyPhone agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "")} sample={vars.sample?.custom ?? {}} ratePaise={rate.ratePaise} anyHour={s.isPlatformAdmin} />
       )}
 
       <TestPanel agentId={agent.id} disabled={readOnly} />

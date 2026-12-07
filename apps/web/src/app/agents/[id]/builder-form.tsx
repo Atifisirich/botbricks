@@ -140,8 +140,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           </div>
           <div className="mt-4">
             <label className={label} htmlFor="style">How it should sound</label>
-            <textarea id="style" className={input} rows={3} value={v.style} onChange={e => set("style", e.target.value)} maxLength={1500} placeholder="e.g. Warm and cheerful, call parents sir or madam, speak slowly." />
-            <p className="mt-1 text-xs text-slate-500">This shapes the words the agent chooses. In Hindi or Telugu it already mixes in everyday English such as "free scholarship test".</p>
+            <textarea id="style" className={input} rows={3} value={v.style} onChange={e => set("style", e.target.value)} maxLength={1500} placeholder="e.g. Warm and cheerful, call parents sir or madam, keep it brief." />
+            <p className="mt-1 text-xs text-slate-500">This shapes the words the agent chooses, not the speed or pitch of the voice. In Hindi or Telugu it already mixes in everyday English such as "free scholarship test".</p>
           </div>
           <div className="mt-4">
             <label className={label} htmlFor="rules">Always and never</label>
