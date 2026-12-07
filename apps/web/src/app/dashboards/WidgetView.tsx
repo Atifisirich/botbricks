@@ -79,7 +79,7 @@ function Leaderboard({ rows, unit }: { rows: Row[]; unit: WidgetResult["unit"] }
 }
 function GroupTable({ rows, unit }: { rows: Row[]; unit: WidgetResult["unit"] }) {
   if (!rows.length) return <Empty />;
-  return <table className="w-full text-sm"><tbody>{rows.map(r => <tr key={r.label} className="border-b last:border-0"><td className="py-1">{r.label}</td><td className="py-1 text-right tabular-nums">{formatValue(r.value, unit)}</td></tr>)}</tbody></table>;
+  return <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{rows.map(r => <tr key={r.label} className="border-b last:border-0"><td className="py-1">{r.label}</td><td className="py-1 text-right tabular-nums">{formatValue(r.value, unit)}</td></tr>)}</tbody></table></div>;
 }
 function CallsFeed({ result }: { result: WidgetResult }) {
   const rows = result.rows as { id: string; at: string; agent: string; status: string; outcome: string | null; duration_sec: number | null; summary: string | null }[];

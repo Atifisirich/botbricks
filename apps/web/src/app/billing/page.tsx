@@ -87,17 +87,17 @@ export default async function BillingPage() {
           </div>
         </div>
         <h3 className="mb-1 mt-4 font-medium">Transactions</h3>
-        <table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-1">Date</th><th>Type</th><th className="text-right">Amount</th><th className="text-right">Balance</th></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-1">Date</th><th>Type</th><th className="text-right">Amount</th><th className="text-right">Balance</th></tr></thead>
           <tbody>{ov.transactions.map(t => <tr key={t.id} className="border-b"><td className="py-1">{dateTimeIst(t.createdAt)}</td><td>{KIND_LABEL[t.kind] ?? t.kind}</td><td className={`text-right ${t.amountPaise < 0 ? "text-red-700" : ""}`}>{formatInr(t.amountPaise)}</td><td className="text-right">{t.balanceAfterPaise === null ? "" : formatInr(t.balanceAfterPaise)}</td></tr>)}
-            {ov.transactions.length === 0 && <tr><td colSpan={4} className="py-2 text-slate-500">No transactions yet.</td></tr>}</tbody></table>
+            {ov.transactions.length === 0 && <tr><td colSpan={4} className="py-2 text-slate-500">No transactions yet.</td></tr>}</tbody></table></div>
       </section>
 
       <section aria-labelledby="inv">
         <h2 id="inv" className="mb-2 text-lg font-medium">GST invoices</h2>
-        <table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-1">Invoice</th><th>Date</th><th>For</th><th className="text-right">Taxable</th><th className="text-right">Total (incl. GST)</th><th /></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-1">Invoice</th><th>Date</th><th>For</th><th className="text-right">Taxable</th><th className="text-right">Total (incl. GST)</th><th /></tr></thead>
           <tbody>{ov.invoices.map(i => <tr key={i.id} className="border-b"><td className="py-1 font-mono">{i.number}</td><td>{dateIst(i.issuedAt)}</td><td>{i.description}</td><td className="text-right">{formatInr(i.taxablePaise)}</td><td className="text-right">{formatInr(i.totalPaise)}</td>
             <td className="text-right">{isAdmin ? <a className="text-brand underline" href={`/billing/invoices/${i.id}`}>PDF</a> : null}</td></tr>)}
-            {ov.invoices.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No invoices yet.</td></tr>}</tbody></table>
+            {ov.invoices.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No invoices yet.</td></tr>}</tbody></table></div>
       </section>
     </main>
   );

@@ -40,26 +40,26 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
 
       <section>
         <h2 className="mb-2 text-lg font-medium">By {GROUPS.find(g => g.id === group)!.label.toLowerCase()}</h2>
-        <table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-1">{GROUPS.find(g => g.id === group)!.label}</th><th className="text-right">Pack</th><th className="text-right">Usage</th><th className="text-right">Revenue</th><th className="text-right">Provider cost</th><th className="text-right">Margin</th><th className="text-right">Margin %</th><th className="text-right">Minutes</th></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-1">{GROUPS.find(g => g.id === group)!.label}</th><th className="text-right">Pack</th><th className="text-right">Usage</th><th className="text-right">Revenue</th><th className="text-right">Provider cost</th><th className="text-right">Margin</th><th className="text-right">Margin %</th><th className="text-right">Minutes</th></tr></thead>
           <tbody>{grouped.map(g => <tr key={g.key} className="border-b"><td className="py-1">{g.label}</td><td className="text-right">{formatInr(g.packRevenuePaise)}</td><td className="text-right">{formatInr(g.usageRevenuePaise)}</td><td className="text-right">{formatInr(g.revenuePaise)}</td><td className="text-right">{formatInr(g.providerCostPaise)}</td><td className="text-right">{formatInr(g.grossMarginPaise)}</td><td className="text-right">{pctText(g.grossMarginPct)}</td><td className="text-right">{g.minutes.toLocaleString("en-IN")}</td></tr>)}
-            {grouped.length === 0 && <tr><td colSpan={8} className="py-2 text-slate-500">No activity in this range.</td></tr>}</tbody></table>
+            {grouped.length === 0 && <tr><td colSpan={8} className="py-2 text-slate-500">No activity in this range.</td></tr>}</tbody></table></div>
       </section>
 
       <section className="grid gap-6 lg:grid-cols-2">
-        <div>
+        <div className="min-w-0">
           <h2 className="mb-2 text-lg font-medium">Outstanding dues (negative wallets)</h2>
-          <table className="w-full text-left text-sm"><tbody>{dues.map(d => <tr key={d.tenantId} className="border-b"><td className="py-1">{d.tenantName}</td><td className="text-right text-red-700">{formatInr(d.duesPaise)}</td></tr>)}{dues.length === 0 && <tr><td className="py-2 text-slate-500">None.</td></tr>}</tbody></table>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><tbody>{dues.map(d => <tr key={d.tenantId} className="border-b"><td className="py-1">{d.tenantName}</td><td className="text-right text-red-700">{formatInr(d.duesPaise)}</td></tr>)}{dues.length === 0 && <tr><td className="py-2 text-slate-500">None.</td></tr>}</tbody></table></div>
         </div>
-        <div>
+        <div className="min-w-0">
           <h2 className="mb-2 text-lg font-medium">Upcoming renewals (60 days)</h2>
-          <table className="w-full text-left text-sm"><tbody>{renewals.map(r => <tr key={`${r.tenantId}${r.productName}`} className="border-b"><td className="py-1">{r.tenantName}</td><td>{r.productName}: {r.packName}</td><td className="text-right">{dateIst(r.endsAt)} ({r.daysLeft}d)</td></tr>)}{renewals.length === 0 && <tr><td className="py-2 text-slate-500">None.</td></tr>}</tbody></table>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><tbody>{renewals.map(r => <tr key={`${r.tenantId}${r.productName}`} className="border-b"><td className="py-1">{r.tenantName}</td><td>{r.productName}: {r.packName}</td><td className="text-right">{dateIst(r.endsAt)} ({r.daysLeft}d)</td></tr>)}{renewals.length === 0 && <tr><td className="py-2 text-slate-500">None.</td></tr>}</tbody></table></div>
         </div>
       </section>
 
       <section>
         <h2 className="mb-2 text-lg font-medium">Provider cost reference (per unit)</h2>
         <p className="mb-1 text-xs text-slate-500">Editable in provider_configs. Used for margin estimates; actual cost is stored on each call.</p>
-        <table className="text-left text-sm"><tbody>{costs.map(c => <tr key={c.provider} className="border-b"><td className="py-1 pr-6">{c.provider}</td><td>{formatInr(c.costPerUnitPaise)}</td></tr>)}</tbody></table>
+        <div className="overflow-x-auto"><table className="text-left text-sm"><tbody>{costs.map(c => <tr key={c.provider} className="border-b"><td className="py-1 pr-6">{c.provider}</td><td>{formatInr(c.costPerUnitPaise)}</td></tr>)}</tbody></table></div>
       </section>
     </main>
   );

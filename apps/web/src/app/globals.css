@@ -267,3 +267,8 @@ html[data-nav-pending] body::before {
   html[data-nav-pending] body::before { animation: none; transform: scaleX(0.6); }
   [data-pending="true"]::after { animation-duration: 1.5s; }
 }
+
+/* Phones and tablets: iOS zooms the page when a field's text is under 16px. */
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; }
+}

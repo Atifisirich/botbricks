@@ -37,9 +37,9 @@ export default async function TenantDetail({ params, searchParams }: { params: P
       </div>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-2 font-medium">Subscriptions and entitlements</h2>
-        <table className="w-full text-sm"><thead><tr><th className={th}>Product</th><th className={th}>Pack</th><th className={th}>Extra agents</th><th className={th}>Numbers bought</th><th className={th}>Term</th><th className={th}>Status</th></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>Product</th><th className={th}>Pack</th><th className={th}>Extra agents</th><th className={th}>Numbers bought</th><th className={th}>Term</th><th className={th}>Status</th></tr></thead>
           <tbody>{d.subscriptions.map(s => <tr key={s.id} className="border-t"><td className="py-1">{s.product}</td><td>{s.pack}</td><td>{s.extra_agents}</td><td>{numbersBought(s)}</td><td>{day(s.starts_at)} to {day(s.ends_at)}</td><td>{s.status}</td></tr>)}
-            {d.subscriptions.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No subscriptions.</td></tr>}</tbody></table>
+            {d.subscriptions.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No subscriptions.</td></tr>}</tbody></table></div>
         {d.entitlements.map(e => <p key={e.product} className="mt-2 text-xs text-slate-600">{e.product}: {e.max_active_agents} agents, {e.max_users} users, {e.max_concurrent} concurrent{e.max_landlines || e.max_mobiles ? `, numbers: ${e.max_landlines} landline, ${e.max_mobiles} mobile` : ""}{e.expires_at ? `, expires ${day(e.expires_at)}` : ""}</p>)}
         <form action={grantPackAction} className="mt-4 grid gap-2 border-t pt-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <input type="hidden" name="tenantId" value={id} />
@@ -58,10 +58,10 @@ export default async function TenantDetail({ params, searchParams }: { params: P
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Phone numbers</h2>
         <p className="mb-2 text-xs text-slate-500">{calling ? `The calling plan allows ${calling.max_landlines} landline and ${calling.max_mobiles} mobile number(s). In use: ${used("landline")} landline, ${used("mobile")} mobile.` : "No calling plan: any number added here is over the allowance."} Buy the number from Plivo and import it into Sarvam first, then add it here; the tenant points it at an agent.</p>
-        <table className="w-full text-sm"><thead><tr><th className={th}>Number</th><th className={th}>Type</th><th className={th}>Provider</th><th className={th}>Direction</th><th className={th}>Agent</th><th className={th} /></tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>Number</th><th className={th}>Type</th><th className={th}>Provider</th><th className={th}>Direction</th><th className={th}>Agent</th><th className={th} /></tr></thead>
           <tbody>{d.numbers.map(n => <tr key={n.id} className="border-t"><td className="py-1 font-mono">{n.e164}</td><td>{n.number_type}</td><td>{n.provider}</td><td>{n.direction}</td><td>{n.agent_name ?? "Not attached"}</td>
             <td className="text-right"><form action={removeTenantNumberAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="numberId" value={n.id} /><button className={btnDanger}>Remove</button></form></td></tr>)}
-            {d.numbers.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No numbers.</td></tr>}</tbody></table>
+            {d.numbers.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No numbers.</td></tr>}</tbody></table></div>
         <form action={addTenantNumberAction} className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
           <input type="hidden" name="tenantId" value={id} />
           <Field label="Number" name="e164" required placeholder="+918064260890" />

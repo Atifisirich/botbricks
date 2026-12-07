@@ -22,7 +22,7 @@ export default async function TeamPage({ searchParams }: { searchParams: SP }) {
   return (
     <Page title="Team" subtitle={`${seats} of ${ent.maxUsers} seat(s) used on your pack.`} flash={{ error: one(sp.error), ok: one(sp.ok) }}>
       <section className={cardCls}>
-        <table className="w-full text-sm"><thead><tr><th className={th}>Person</th><th className={th}>Role</th>{isAdmin && <th className={th}>Manage</th>}</tr></thead>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>Person</th><th className={th}>Role</th>{isAdmin && <th className={th}>Manage</th>}</tr></thead>
           <tbody>{members.map(m => (
             <tr key={m.userId} className="border-t align-top">
               <td className="py-2 pr-3"><div className="font-medium">{m.fullName || m.email || m.userId}</div><div className="text-xs text-slate-500">{m.email}</div></td>
@@ -33,7 +33,7 @@ export default async function TeamPage({ searchParams }: { searchParams: SP }) {
                   <BranchBoxes branches={branches} selected={m.branchIds} /><button className={btnGhost}>Save</button></form>
                 <form action={removeMemberAction} className="mt-1"><input type="hidden" name="userId" value={m.userId} /><button className={btnDanger}>Remove</button></form>
               </td>}
-            </tr>))}</tbody></table>
+            </tr>))}</tbody></table></div>
       </section>
 
       {isAdmin && <>
