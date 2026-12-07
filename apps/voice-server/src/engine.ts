@@ -85,6 +85,8 @@ export class CallEngine {
   private lang: string; private opening: string; private system: string;
   private startedAtMs = 0;
   private ended = false; private wrapping = false; private started = false;
+  /** While the opening line (with the AI disclosure) is being made and spoken, the caller cannot cut it off. */
+  private greeting = false;
   private doNotContact = false; private voicemail = false; private silences = 0; private failures = 0; private userTurns = 0;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -111,7 +113,14 @@ export class CallEngine {
     this.maxTimer = setTimeout(() => void this.wrapUp("max_duration"), this.d.ctx.agent.maxDurationSec * 1000);
     const ctl = new AbortController();
     this.turn = { ctl };
-    try { await this.speakFixed(this.opening, ctl.signal); } finally { if (this.turn?.ctl === ctl) this.turn = null; }
+    // People say "hello" as they pick up; that must not swallow the opening.
+    this.greeting = true;
+    try {
+      await this.speakFixed(this.opening, ctl.signal);
+      await this.player.whenIdle();
+    } catch (e) {
+      if (!ctl.signal.aborted) { this.d.log?.("opening failed", e instanceof Error ? e.message : e); await this.end("error"); return; }
+    } finally { this.greeting = false; if (this.turn?.ctl === ctl) this.turn = null; }
     // The opening is written in the first language; a contact with a stated preference gets it from here on.
     this.lang = preferredLanguage(this.d.ctx.agent.languages, this.d.ctx.vars.language) ?? this.lang;
     await this.afterAgentAudio(ctl);
@@ -120,7 +129,7 @@ export class CallEngine {
   // --- incoming audio -----------------------------------------------------------------------------
 
   onAudio(pcm: Int16Array): void {
-    if (this.ended || !this.started) return;
+    if (this.ended || !this.started || this.greeting) return;
     this.vad.startMsOverride = this.agentBusy ? this.cfg.bargeInMs : null;
     for (const ev of this.vad.push(pcm)) {
       if (this.wrapping) continue;
@@ -243,6 +252,8 @@ export class CallEngine {
       queued++;
       const audio = this.synth(text, signal); audio.catch(() => undefined);
       chain = chain.then(async () => { const a = await audio; if (!signal.aborted) this.enqueueSpoken(a, text, spoken); });
+      // An interrupted turn may return before awaiting the chain; its failure must not go unhandled.
+      chain.catch(() => undefined);
     };
     const flush = (final: boolean) => {
       const r = takeSpeakable(buffer, final); buffer = r.rest;

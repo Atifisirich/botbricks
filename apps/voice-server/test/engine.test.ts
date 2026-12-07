@@ -74,10 +74,35 @@ describe("turn taking", () => {
   });
 });
 
+describe("opening cannot be cut off", () => {
+  it("plays the whole opening even if the caller says hello over it", async () => {
+    const { f, t, engine } = make({ ttsSamples: 32000 });
+    void engine.start(); await tick(200);
+    feed(engine, "speech", 400); feed(engine, "silence", 800); await tick(2500);
+    expect(t.clears).toBe(0);
+    expect(t.frames).toHaveLength(100);
+    expect(f.heard).toBe(0);
+  });
+  it("survives speech while the opening is still being made", async () => {
+    const f = fakes(), t = transport();
+    f.providers.tts = { synthesize: (_text, _o, signal) => new Promise((ok, no) => {
+      signal?.addEventListener("abort", () => no(new DOMException("This operation was aborted", "AbortError")));
+      setTimeout(() => ok(new Int16Array(1600).fill(3000)), 1000);
+    }) };
+    const engine = new CallEngine({ ctx: ctx(), providers: f.providers, transport: t });
+    const started = engine.start(); await tick(100);
+    feed(engine, "speech", 400); await tick(2000);
+    await expect(started).resolves.toBeUndefined();
+    expect(t.frames.length).toBeGreaterThan(0);
+    expect(t.hangups).toBe(0);
+  });
+});
+
 describe("barge-in", () => {
   it("stops playback and sends clearAudio when the caller talks over the agent", async () => {
-    const { t, engine } = make({ ttsSamples: 32000 }); // 2 s opening = 100 frames
-    void engine.start(); await tick(200);
+    const { t, engine } = make({ ttsSamples: 32000 }); // 2 s per sentence = 100 frames
+    void engine.start(); await tick(2200); // the opening is over
+    await say(engine); t.frames.length = 0; await tick(200); // now the agent is replying
     const sentBefore = t.frames.length;
     expect(sentBefore).toBeGreaterThan(5); expect(sentBefore).toBeLessThan(20);
     feed(engine, "speech", 400); await tick(10);

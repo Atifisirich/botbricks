@@ -4,6 +4,9 @@ import { PlivoTts, SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-eng
 import { createVoiceServer } from "./server";
 import { routedTts } from "./tts";
 
+// One call's stray failure must never take down the server and every other call on it.
+process.on("unhandledRejection", (e) => console.error("unhandled rejection", e instanceof Error ? e.stack : e));
+
 const env = process.env;
 const port = Number(env.PORT) || 8080;
 const REQUIRED = ["SARVAM_API_KEY", "WEBHOOK_SIGNING_SECRET", "VOICE_SERVER_PUBLIC_URL", "RESULT_WEBHOOK_URL"];
