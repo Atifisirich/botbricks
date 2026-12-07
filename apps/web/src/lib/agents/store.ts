@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { canActivateAgent, type Entitlement } from "@botbricks/core";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
-import { isFemaleTeluguVoice, MockVoiceProvider, pipelineVoices, sarvamVoices, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
+import { needsFemaleTelugu, MockVoiceProvider, pipelineVoices, sarvamVoices, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
 import { pool } from "../db";
 import { assembleKnowledge, type KnowledgeBudget } from "./knowledge";
 import { branchAllowed, branchCond, chooseBranch, type BranchIds } from "../auth/branch";
@@ -180,7 +180,7 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
     if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
-    if (isFemaleTeluguVoice(n.config.voiceId) && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose another voice.");
+    if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose another voice.");
     const bump = a.status === "active" || a.status === "paused";
     const version = bump ? a.current_version + 1 : a.current_version;
     await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);

@@ -85,6 +85,12 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
               </div>
               {voice && !voice.sampleUrl && <p className="mt-1 text-xs text-slate-500">This provider does not offer voice samples. Use the test call below to hear how the agent flows.</p>}
               <audio ref={audio} className="hidden" />
+              {v.voiceId.startsWith("koyal:") && voice && v.languages.length === 1 && !voice.languages.includes(v.languages[0]!) && (
+                <p className="mt-1 text-xs text-amber-700">This voice does not speak {LANGUAGES.find(l => l.code === v.languages[0])?.label}. The call will use an automatic voice instead.</p>
+              )}
+              {v.languages.length > 1 && v.voiceId !== "" && (
+                <p className="mt-1 text-xs text-slate-500">With several languages, one voice speaks all of them: Shubh (male) or Ishita (female). Any other choice is replaced by one of these; with Telugu that is Shubh. These cost more to run than single-language voices.</p>
+              )}
             </div>
             <div>
               <span className={label}>Languages</span>

@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { femaleTeluguKey, isFemaleTeluguVoice, SARVAM_DEFAULT_VOICE_ID, type AgentSnapshot, type FieldSpec } from "@botbricks/channels";
+import { femaleTeluguKey, needsFemaleTelugu, SARVAM_DEFAULT_VOICE_ID, type AgentSnapshot, type FieldSpec } from "@botbricks/channels";
 type Q = Pool | PoolClient;
 
 /** Has the platform admin switched female Telugu voices on for this client? */
@@ -19,7 +19,7 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   const kb: string[] = Array.isArray(c.knowledge) ? c.knowledge as string[]
     : (await db.query("select content from knowledge_docs where agent_id=$1 or (agent_id is null and tenant_id=(select tenant_id from agents where id=$1)) order by created_at, id", [agentId])).rows.map(r => r.content as string);
   // Switched off after the agent was saved: calls go back to the automatic voice.
-  const voiceId = isFemaleTeluguVoice(c.voiceId) && !(await femaleTeluguAllowed(db, a.tenant_id)) ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
+  const voiceId = needsFemaleTelugu(c.voiceId, c.languages ?? []) && !(await femaleTeluguAllowed(db, a.tenant_id)) ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
   return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", languages: c.languages ?? ["en"], voiceId,
     fields, outcomes: c.outcomes ?? [], maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

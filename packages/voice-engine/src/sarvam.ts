@@ -66,6 +66,16 @@ async function call(cfg: SarvamConfig, path: string, init: RequestInit, signal?:
 
 // --- Ears --------------------------------------------------------------------
 
+/** Sarvam rejects a key-term list with repeats (the business and contact names often appear twice). */
+function uniqueTerms(hints: string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const h of hints) {
+    const t = h.trim().slice(0, 64).trim();
+    if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+  }
+  return [...seen.values()].slice(0, 50);
+}
+
 export class SarvamStt implements SttProvider {
   constructor(private readonly cfg: SarvamConfig & { model?: string; mode?: string }) {}
 
@@ -80,10 +90,15 @@ export class SarvamStt implements SttProvider {
     form.append('mode', this.cfg.mode ?? 'codemix');
     form.append('language_code', opts.language);
     // Only saaras:v4 takes key terms. Names and subjects the call is about are heard far more reliably with them.
-    if (model.startsWith('saaras:v4') && opts.hints?.length) {
-      form.append('keyterms', JSON.stringify(opts.hints.map((h) => h.trim().slice(0, 64)).filter(Boolean).slice(0, 50)));
-    }
-    const res = await call(this.cfg, '/speech-to-text', { method: 'POST', body: form }, signal);
+    const terms = model.startsWith('saaras:v4') ? uniqueTerms(opts.hints ?? []) : [];
+    if (terms.length) form.append('keyterms', JSON.stringify(terms));
+    const send = () => call(this.cfg, '/speech-to-text', { method: 'POST', body: form }, signal);
+    const res = await send().catch((e: unknown) => {
+      // A word list Sarvam dislikes must never leave the caller unheard: send the audio again without it.
+      if (!terms.length || !(e instanceof SarvamError) || e.status !== 400) throw e;
+      form.delete('keyterms');
+      return send();
+    });
     const body = (await res.json()) as { transcript?: string; language_code?: string | null };
     return { text: (body.transcript ?? '').trim(), language: body.language_code || undefined };
   }

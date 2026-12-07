@@ -1,13 +1,18 @@
 /**
  * Voices for our own pipeline. Speech is Plivo's Koyal (read from the Voice Studio and docs on 7 Dec 2026), with
  * Sarvam where Koyal has nothing (Malayalam, Punjabi, female Telugu) and as the backup when Plivo fails.
- * A Koyal voice speaks its own language and Indian English. Female Telugu is Sarvam's, costs more, and is offered to a
- * client only when the platform admin switches it on for them.
+ * A Koyal voice speaks ONE language (Plivo rejects any other). An agent with several languages therefore uses one of
+ * Sarvam's bulbul:v3 speakers, which speak them all. Female Telugu costs more and is offered to a client only when the
+ * platform admin switches it on for them.
  */
 import type { VoiceInfo } from "./provider";
 import { SARVAM_DEFAULT_VOICE_ID, SARVAM_LANGUAGES } from "./sarvam-agents";
 
 export const KOYAL_PREFIX = "koyal:";
+/** One speaker for every language (Sarvam bulbul:v3). */
+export const MULTI_PREFIX = "multi:";
+export const MULTI_MALE = `${MULTI_PREFIX}shubh`;
+export const MULTI_FEMALE = `${MULTI_PREFIX}ishita`;
 
 type Koyal = [id: string, name: string, gender: "female" | "male", lang: string, language: string];
 /** The first voice listed for a language is the one used when the agent has no voice of its own. */
@@ -47,6 +52,20 @@ export const isFemaleTeluguVoice = (voiceId: string | undefined): boolean => FEM
 /** platform_settings key that is `true` when the platform admin allows female Telugu voices for a client. */
 export const femaleTeluguKey = (tenantId: string) => `female_telugu:${tenantId}`;
 
+/** A female voice speaking Telugu, which needs the platform admin's permission. */
+export const needsFemaleTelugu = (voiceId: string | undefined, languages: string[]): boolean =>
+  isFemaleTeluguVoice(voiceId) || (voiceId === MULTI_FEMALE && languages.includes("te"));
+
+/**
+ * The single voice for a call in several languages. A female choice stays female, except that Telugu keeps to the male
+ * voice unless a female Telugu voice (only possible when permitted) was chosen.
+ */
+export function multilingualVoice(chosen: string | undefined, languages: string[]): string {
+  if (chosen?.startsWith(MULTI_PREFIX)) return chosen;
+  const female = KOYAL.some((k) => KOYAL_PREFIX + k[0] === chosen && k[2] === "female");
+  return isFemaleTeluguVoice(chosen) || (female && !languages.includes("te")) ? MULTI_FEMALE : MULTI_MALE;
+}
+
 /** Sarvam speaker for a language, "" meaning the model's own default. */
 export const sarvamVoiceFor = (lang: string): string => SARVAM_CALL_VOICES[lang] ?? "";
 
@@ -60,13 +79,15 @@ export function defaultVoiceFor(lang: string): string {
 export function voiceSpeaks(voiceId: string, lang: string): boolean {
   if (!voiceId.startsWith(KOYAL_PREFIX)) return true;
   const v = KOYAL.find((k) => KOYAL_PREFIX + k[0] === voiceId);
-  return !!v && (v[3] === lang || lang === "en");
+  return !!v && v[3] === lang;
 }
 
 export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo[] {
   return [
     { id: SARVAM_DEFAULT_VOICE_ID, name: "Automatic (picks a voice for the language)", languages: SARVAM_LANGUAGES },
-    ...KOYAL.map(([id, name, gender, lang, language]) => ({ id: KOYAL_PREFIX + id, name: `${name} (${gender}, ${language})`, languages: [...new Set([lang, "en"])] })),
+    { id: MULTI_MALE, name: "Shubh (male, all languages)", languages: SARVAM_LANGUAGES },
+    { id: MULTI_FEMALE, name: "Ishita (female, all languages)", languages: SARVAM_LANGUAGES },
+    ...KOYAL.map(([id, name, gender, lang, language]) => ({ id: KOYAL_PREFIX + id, name: `${name} (${gender}, ${language})`, languages: [lang] })),
     ...(opts.femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name: `${name} (female, Telugu)`, languages: ["te", "en"] })) : []),
   ];
 }

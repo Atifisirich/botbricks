@@ -28,14 +28,14 @@ describe("in a call", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   const run = async (languages: ("en" | "te")[]) => {
-    const f = fakes({ replies: ["సరే."] }), asked: string[] = [], voiced: string[] = [];
+    const f = fakes({ replies: ["సరే."] }), asked: string[] = [], voiced: string[] = [], speakers: string[] = [];
     f.providers.stt = { transcribe: async (_p, _r, o) => { asked.push(o.language); return { text: "నేను రేపు వస్తాను", language: "te-IN" }; } };
     const speak = f.providers.tts.synthesize.bind(f.providers.tts);
-    f.providers.tts = { synthesize: async (text, o, s) => { voiced.push(o.language); return speak(text, o, s); } };
+    f.providers.tts = { synthesize: async (text, o, s) => { voiced.push(o.language); speakers.push(o.speaker); return speak(text, o, s); } };
     const engine = new CallEngine({ ctx: ctx({ languages }), providers: f.providers, transport: transport() });
     void engine.start(); await vi.advanceTimersByTimeAsync(500);
     feed(engine, "speech", 400); feed(engine, "silence", 800); await vi.advanceTimersByTimeAsync(1500);
-    return { asked, voiced, last: f.chatCalls[0]!.at(-1)!.content };
+    return { asked, voiced, speakers, last: f.chatCalls[0]!.at(-1)!.content };
   };
 
   it("opens in the first language, then answers in the caller's", async () => {
@@ -43,6 +43,7 @@ describe("in a call", () => {
     expect(r.asked).toEqual(["unknown"]);
     expect(r.voiced).toEqual(["en-IN", "te-IN"]);
     expect(r.last).toContain("Reply in Telugu.");
+    expect(r.speakers).toEqual(["multi:shubh", "multi:shubh"]);
   });
   it("stays put when only one language is ticked", async () => {
     const r = await run(["en"]);

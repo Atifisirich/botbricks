@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultVoiceFor, isFemaleTeluguVoice, pipelineVoices, sarvamVoiceFor, voiceSpeaks } from "@botbricks/channels";
+import { defaultVoiceFor, isFemaleTeluguVoice, multilingualVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceSpeaks } from "@botbricks/channels";
 import type { TtsProvider } from "@botbricks/voice-engine";
 import { routedTts } from "../src/tts";
 
@@ -30,6 +30,21 @@ describe("which voice speaks", () => {
     expect(on.every((v) => isFemaleTeluguVoice(v.id))).toBe(true);
     expect(isFemaleTeluguVoice(defaultVoiceFor("te"))).toBe(false);
     expect(isFemaleTeluguVoice(sarvamVoiceFor("te"))).toBe(false);
+  });
+  it("uses one all-language voice for several languages, keeping Telugu male unless permitted", () => {
+    const ritika = "koyal:Hiqcy02wuf8a4sCMcdNO";
+    expect(multilingualVoice(undefined, ["en", "te"])).toBe("multi:shubh");
+    expect(multilingualVoice(ritika, ["en", "hi"])).toBe("multi:ishita");
+    expect(multilingualVoice(ritika, ["en", "te"])).toBe("multi:shubh");
+    expect(multilingualVoice("kavitha_te_narration", ["en", "te"])).toBe("multi:ishita");
+    expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
+    expect(needsFemaleTelugu("multi:ishita", ["en"])).toBe(false);
+    expect(voiceSpeaks(ritika, "en")).toBe(false);
+  });
+  it("sends the all-language voice to its own model", async () => {
+    const asked: string[] = [];
+    await say(routedTts(fake(asked, "sarvam"), fake(asked, "plivo"), undefined, fake(asked, "v3")), "multi:shubh");
+    expect(asked).toEqual(["v3:shubh"]);
   });
   it("picks a voice that has the language", () => {
     for (const l of ["en", "hi", "te", "ta", "kn"]) expect(voiceSpeaks(defaultVoiceFor(l), l)).toBe(true);

@@ -4,7 +4,7 @@
  * working for any tenant agent. Transport-agnostic: the WebSocket glue lives in server.ts.
  */
 import {
-  defaultVoiceFor, isOptOut, KOYAL_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceSpeaks,
+  defaultVoiceFor, isOptOut, KOYAL_PREFIX, multilingualVoice, SARVAM_DEFAULT_VOICE_ID, voiceSpeaks,
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
@@ -203,7 +203,9 @@ export class CallEngine {
   private async synth(text: string, signal: AbortSignal): Promise<Uint8Array> {
     const chosen = this.d.speaker ?? this.d.ctx.agent.voiceId ?? "";
     // "sarvam-default" is our placeholder for "no particular voice", not a speaker name.
-    const speaker = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID || !voiceSpeaks(chosen, this.lang) ? callVoice(this.lang) : chosen;
+    // Several languages: one voice for the whole call, so the person never hears the agent change voice.
+    const speaker = this.multilingual ? multilingualVoice(chosen, this.d.ctx.agent.languages)
+      : !chosen || chosen === SARVAM_DEFAULT_VOICE_ID || !voiceSpeaks(chosen, this.lang) ? callVoice(this.lang) : chosen;
     const speak = (s: string) => this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: s, rate: RATE }, signal);
     const pcm = await speak(speaker).catch((e: unknown) => {
       // A voice the model does not know must not silence the call: use the model's own default.
