@@ -35,12 +35,16 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
   const active = (await pool.query("select tenant_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' group by 1")).rows;
   const activeByTenant: Record<string, number> = Object.fromEntries(active.map(r => [r.tenant_id, r.n]));
   const activeTotal = active.reduce((s, r) => s + r.n, 0);
+  const activeByCampaign: Record<string, number> = Object.fromEntries((await pool.query(
+    "select campaign_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' and campaign_id is not null group by 1")).rows.map(r => [r.campaign_id, r.n]));
 
   const demands: CampaignDemand[] = [];
   for (const c of usable) {
     const pending = (await pool.query(`select count(*)::int n from campaign_contacts where campaign_id=$1 and status in ('pending','retry')
       and (next_attempt_at is null or next_attempt_at<=$2) and (locked_until is null or locked_until<=$2)`, [c.id, now])).rows[0].n as number;
-    if (pending > 0) demands.push({ campaignId: c.id, tenantId: c.tenant_id, pending, tenantCap: Math.min(Number(c.cap), Number(c.concurrency)) });
+    // The campaign's own limit counts only its own calls; the business's plan limit counts all of them.
+    const room = Math.min(pending, Number(c.concurrency) - (activeByCampaign[c.id] ?? 0));
+    if (room > 0) demands.push({ campaignId: c.id, tenantId: c.tenant_id, pending: room, tenantCap: Number(c.cap) });
   }
   const slots = allocateSlots(demands, { activeByTenant, activeTotal }, o.globalLimit);
 

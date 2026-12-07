@@ -75,6 +75,18 @@ describe("dispatcher", () => {
   });
 });
 
+describe("limits", () => {
+  it("a stuck call in one campaign does not block another campaign of one", async () => {
+    const s = await setup({ start: 9800000000, contacts: 1, concurrency: 1 });
+    const p = new MockVoiceProvider();
+    expect((await dispatchTick(pool, p, { now: NOW, globalLimit: 500, campaignId: s.camp })).placed).toBe(1); // stays in progress
+    const list = (await pool.query("select list_id from campaigns where id=$1", [s.camp])).rows[0].list_id;
+    const next = (await pool.query("insert into campaigns(tenant_id,agent_id,agent_version,list_id,name,status,concurrency) values ($1,$2,1,$3,'N','running',1) returning id", [s.t, s.agent, list])).rows[0].id;
+    await pool.query("insert into campaign_contacts(tenant_id,campaign_id,contact_id) select $1,$2,id from contacts where list_id=$3", [s.t, next, list]);
+    expect((await dispatchTick(pool, p, { now: NOW, globalLimit: 500, campaignId: next })).placed).toBe(1);
+  });
+});
+
 describe("post-call processing", () => {
   it("bills once, deducts wallet once, stores result; repeat delivery is a no-op", async () => {
     await pool.query("update campaigns set status='paused'");

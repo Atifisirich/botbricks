@@ -15,7 +15,7 @@ async function callNow(f: FormData) {
     const r = await createOnDemandCall(db, ctx, { agentId: String(f.get("agentId") ?? ""), name: String(f.get("name") ?? ""), phone: String(f.get("phone") ?? ""), branchId: String(f.get("branchId") ?? "") || null });
     // Dial now (same dispatcher and checks as the scheduler, limited to this call) instead of waiting for the next cron tick.
     const placed = r.startsNow && (await dialNow(r.campaignId)) > 0;
-    return { to: `/campaigns/${r.campaignId}`, ok: placed ? "Calling now. Your phone should ring in a few seconds." : r.startsNow ? "The call is queued and will be placed shortly." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };
+    return { to: `/campaigns/${r.campaignId}`, ok: placed ? "Calling now. Your phone should ring in a few seconds." : r.startsNow ? "The call has not started. Other calls may still be running. Pause and then resume this call to try again." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };
   });
 }
 

@@ -1,4 +1,4 @@
-import { dispatchTick, voiceProviderFromEnv } from "@botbricks/jobs";
+import { dispatchTick, failStaleConversations, voiceProviderFromEnv } from "@botbricks/jobs";
 import { pool } from "@/lib/db";
 
 /**
@@ -9,6 +9,8 @@ import { pool } from "@/lib/db";
  */
 export async function dialNow(campaignId: string): Promise<number> {
   try {
+    // The scheduler may run only once a day, so clear calls that never reported back here too; they would hold a call slot.
+    await failStaleConversations(pool).catch(e => console.error(JSON.stringify({ msg: "closing stale calls failed", error: (e as Error).message })));
     const r = await dispatchTick(pool, voiceProviderFromEnv(), { globalLimit: Number(process.env.GLOBAL_CALL_LIMIT || "20"), campaignId });
     return r.placed;
   } catch (e) {
