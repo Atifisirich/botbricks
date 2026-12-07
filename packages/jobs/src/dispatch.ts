@@ -6,6 +6,9 @@ import { loadAgentSnapshot } from "./snapshot";
 export interface DispatchOpts { now?: Date; globalLimit: number; log?: (o: Record<string, unknown>) => void; /** Only this campaign (an on-demand call dialled straight away). */ campaignId?: string }
 export interface DispatchResult { placed: number; skippedDnc: number; failed: number }
 
+/** The stand-in saved when a single call is placed without a name must never be said aloud. */
+const spokenName = (n: string | null) => (!n || n === "On-demand contact" ? "" : n);
+
 /**
  * One scheduler tick. Safe to run from several workers at once (contacts claimed with FOR UPDATE SKIP LOCKED) and after restarts
  * (a contact is marked 'dialing' with a lock expiry in the same transaction as its conversation row, so it is never dialled twice).
@@ -83,7 +86,7 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
     for (const a of claimed) {
       try {
         const { providerRef } = await provider.start({ tenantId: c.tenant_id, conversationId: a.conversationId, to: a.phone, fromNumber, agent: snapshot,
-          vars: { ...Object.fromEntries(Object.entries(a.custom ?? {}).map(([k, v]) => [k, String(v)])), contact_name: a.name, business_name: bizName } });
+          vars: { ...Object.fromEntries(Object.entries(a.custom ?? {}).map(([k, v]) => [k, String(v)])), contact_name: spokenName(a.name), name: spokenName(a.name), business_name: bizName } });
         await pool.query("update conversations set provider_ref=$2, status='in_progress' where id=$1", [a.conversationId, providerRef]);
         res.placed++;
       } catch (e) {

@@ -6,6 +6,9 @@ import { AppError, type AgentInput } from "@/lib/agents/schema";
 import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeKnowledgeDoc, saveAgent, type Ctx } from "@/lib/agents/store";
 import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
 import { extractDocumentText } from "@/lib/agents/extract";
+import { guarded, requireCtx } from "@/lib/campaigns/action";
+import { createOnDemandCall } from "@/lib/campaigns/service";
+import { dialNow } from "@/lib/campaigns/dial";
 
 /** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
 async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds }; }
@@ -70,4 +73,16 @@ export async function removeKnowledgeAction(form: FormData): Promise<void> {
 
 export async function simulateAction(agentId: string): Promise<{ ok: true; result: SimulationResult } | { ok: false; message: string }> {
   try { return { ok: true, result: await simulateCall(await ctx(), agentId) }; } catch (e) { return { ok: false, message: plain(e) }; }
+}
+
+/** Ring the user's own phone with the saved agent. A normal one-contact call, so the same checks and billing apply. */
+export async function testCallAction(form: FormData): Promise<void> {
+  const id = str(form, "agentId");
+  const vars = Object.fromEntries([...form.keys()].filter(k => k.startsWith("var_")).map(k => [k.slice(4), str(form, k)]));
+  await guarded(`/agents/${encodeURIComponent(id)}`, async () => {
+    const { ctx, db } = await requireCtx();
+    const r = await createOnDemandCall(db, ctx, { agentId: id, name: str(form, "name"), phone: str(form, "phone"), vars, test: true });
+    const placed = r.startsNow && (await dialNow(r.campaignId)) > 0;
+    return { to: `/campaigns/${r.campaignId}`, ok: placed ? "Calling now. Your phone should ring in a few seconds. The transcript appears here after the call." : r.startsNow ? "The call is queued and will be placed shortly." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };
+  });
 }

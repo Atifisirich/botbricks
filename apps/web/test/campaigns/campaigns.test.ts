@@ -163,6 +163,12 @@ describe("on-demand call and inbound numbers", () => {
     await expect(createOnDemandCall(pool, poor.admin, { agentId: poor.agent, name: "x", phone: "9876543298" })).rejects.toThrow(/wallet/);
     await expect(createOnDemandCall(pool, (await mkTenant()).admin, { agentId: s.agent, name: "x", phone: "9876543297" })).rejects.toThrow(/not found/);
   });
+  it("keeps the sample column values of a test call on its contact", async () => {
+    const s = await mkTenant();
+    const r = await createOnDemandCall(pool, s.admin, { agentId: s.agent, name: "Asha", phone: "9876500001", test: true, vars: { student_name: " Anu ", contact_name: "ignored", "bad key": "x", empty: "" } });
+    const row = (await pool.query("select c.name, ct.custom from campaigns c join campaign_contacts cc on cc.campaign_id=c.id join contacts ct on ct.id=cc.contact_id where c.id=$1", [r.campaignId])).rows[0];
+    expect(row).toEqual({ name: "Test call to Asha", custom: { student_name: "Anu" } });
+  });
   it("attaches only the tenant's own numbers to the tenant's own agents", async () => {
     const a = await mkTenant(), b = await mkTenant();
     const num = (await pool.query("insert into phone_numbers(tenant_id,e164,provider,direction) values ($1,$2,'mock','both') returning id", [a.t, `+9180${Math.floor(Math.random() * 1e8)}`])).rows[0].id;

@@ -229,11 +229,15 @@ export async function getProgress(db: Q, tenantId: string, campaignId: string, b
  * Place one call to one number. Implemented as a one-contact campaign so it goes through exactly the same
  * dispatcher, window, DNC and billing rules as any other call.
  */
-export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string; name: string; phone: string; branchId?: string | null }, now = new Date()): Promise<{ campaignId: string; startsNow: boolean }> {
+export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string; name: string; phone: string; branchId?: string | null; vars?: Record<string, string>; test?: boolean }, now = new Date()): Promise<{ campaignId: string; startsNow: boolean }> {
   assertWrite(ctx);
   const phone = toE164IN(o.phone);
   if (!phone) throw new UserError("That is not a valid Indian mobile number. Use 10 digits starting with 6-9, or +91 followed by 10 digits.");
   const name = o.name.trim() || "On-demand contact";
+  // Values for {{column}} placeholders, stored on the contact the same way an imported column would be.
+  const custom = Object.fromEntries(Object.entries(o.vars ?? {})
+    .filter(([k, v]) => /^[a-z_][a-z0-9_]{0,63}$/i.test(k) && !["name", "phone", "contact_name", "business_name"].includes(k) && v.trim())
+    .slice(0, 20).map(([k, v]) => [k, v.trim().slice(0, 200)]));
   const dnc = await loadDncSets(db, ctx.tenantId);
   if (dnc.tenant.has(phone) || dnc.global.has(phone)) throw new UserError("This number is on a do-not-contact list, so we cannot call it.");
   if (!(await callingEntitled(db, ctx.tenantId, now))) throw new UserError("Your calling plan has expired. Renew it to place calls.");
@@ -255,14 +259,14 @@ export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string;
     }
     let list = (await c.query("select id from contact_lists where tenant_id=$1 and name='On-demand calls' and branch_id is not distinct from $2::uuid", [ctx.tenantId, branchId])).rows[0];
     if (!list) list = (await c.query("insert into contact_lists(tenant_id,name,tags,branch_id) values ($1,'On-demand calls','{}',$2) returning id", [ctx.tenantId, branchId])).rows[0];
-    const contact = (await c.query(`insert into contacts(tenant_id,list_id,name,phone) values ($1,$2,$3,$4)
-      on conflict (list_id, phone) do update set name=excluded.name returning id`, [ctx.tenantId, list.id, name.slice(0, 200), phone])).rows[0];
+    const contact = (await c.query(`insert into contacts(tenant_id,list_id,name,phone,custom) values ($1,$2,$3,$4,$5)
+      on conflict (list_id, phone) do update set name=excluded.name, custom=excluded.custom returning id`, [ctx.tenantId, list.id, name.slice(0, 200), phone, JSON.stringify(custom)])).rows[0];
     if (!["active", "draft"].includes(agent.status)) throw new UserError("This agent is paused or archived.");
     if (!(await c.query("select 1 from agent_versions where agent_id=$1 and version=$2", [agent.id, agent.current_version])).rowCount) throw new UserError("This agent has no saved version yet.");
     const camp = (await c.query(`insert into campaigns(tenant_id,agent_id,agent_version,list_id,branch_id,name,status,days,max_attempts,concurrency)
-      values ($1,$2,$3,$4,$5,$6,'running','{0,1,2,3,4,5,6}',1,1) returning id`, [ctx.tenantId, agent.id, agent.current_version, list.id, branchId, `On-demand call to ${name}`.slice(0, 120)])).rows[0].id as string;
+      values ($1,$2,$3,$4,$5,$6,'running','{0,1,2,3,4,5,6}',1,1) returning id`, [ctx.tenantId, agent.id, agent.current_version, list.id, branchId, `${o.test ? "Test call" : "On-demand call"} to ${name}`.slice(0, 120)])).rows[0].id as string;
     await c.query("insert into campaign_contacts(tenant_id,campaign_id,contact_id) values ($1,$2,$3)", [ctx.tenantId, camp, contact.id]);
-    await audit(c, ctx, "campaign.on_demand_call", "campaign", camp, { agentVersion: agent.current_version });
+    await audit(c, ctx, o.test ? "campaign.test_call" : "campaign.on_demand_call", "campaign", camp, { agentVersion: agent.current_version });
     return camp;
   });
   return { campaignId: out, startsNow: isWithinWindow(now, { startHour: 9, endHour: 21, days: [0, 1, 2, 3, 4, 5, 6] }) };

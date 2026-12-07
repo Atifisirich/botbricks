@@ -12,8 +12,9 @@ import {
   type ChatMessage, type RateCard, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
+import { nextLanguage, preferredLanguage } from "./language";
 import { Player } from "./player";
-import { buildSystemPrompt, CLOSING, langCode, openingLine, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
+import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, openingLine, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
 
 export const RATE = 16000;
 
@@ -111,6 +112,8 @@ export class CallEngine {
     const ctl = new AbortController();
     this.turn = { ctl };
     try { await this.speakFixed(this.opening, ctl.signal); } finally { if (this.turn?.ctl === ctl) this.turn = null; }
+    // The opening is written in the first language; a contact with a stated preference gets it from here on.
+    this.lang = preferredLanguage(this.d.ctx.agent.languages, this.d.ctx.vars.language) ?? this.lang;
     await this.afterAgentAudio(ctl);
   }
 
@@ -143,10 +146,11 @@ export class CallEngine {
     this.clearSilence();
     try {
       this.usage.sttSeconds += pcm.length / RATE;
-      const text = await this.transcribe(pcm, ctl.signal);
+      const { text, language } = await this.transcribe(pcm, ctl.signal);
       if (ctl.signal.aborted) return;
       if (!text) { await this.sayAgain(ctl); return; }
       this.pushTurn("user", text); this.userTurns++;
+      if (this.multilingual) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language) ?? this.lang;
       if (this.userTurns <= 2 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
       await this.respond(ctl);
@@ -170,14 +174,18 @@ export class CallEngine {
     await this.afterAgentAudio(ctl);
   }
 
-  private async transcribe(pcm: Int16Array, signal: AbortSignal): Promise<string> {
+  private get multilingual() { return this.d.ctx.agent.languages.length > 1; }
+
+  private async transcribe(pcm: Int16Array, signal: AbortSignal): Promise<{ text: string; language?: string }> {
     const hints = [this.d.ctx.businessName, ...Object.values(this.d.ctx.vars)].filter((h) => h && h.length < 64).slice(0, 20);
     try {
-      return (await this.d.providers.stt.transcribe(pcm, RATE, { language: langCode(this.lang), hints }, signal)).text.trim();
+      // With several languages the recogniser works out which one it is hearing.
+      const r = await this.d.providers.stt.transcribe(pcm, RATE, { language: this.multilingual ? "unknown" : langCode(this.lang), hints }, signal);
+      return { text: r.text.trim(), language: r.language };
     } catch (e) {
       if (signal.aborted) throw e;
       this.d.log?.("stt failed", e instanceof Error ? e.message : e);
-      return "";
+      return { text: "" };
     }
   }
 
@@ -229,7 +237,7 @@ export class CallEngine {
   /** One agent turn: stream the chat reply, speaking each sentence as soon as it is complete. */
   private async respond(ctl: AbortController): Promise<void> {
     const signal = ctl.signal, spoken: { turn?: Turn } = {};
-    const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.clockNote())];
+    const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.multilingual ? `${this.clockNote()} (Reply in ${LANG_NAME[this.lang] ?? "English"}.)` : this.clockNote())];
     let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0;
     const say = (text: string) => {
       queued++;

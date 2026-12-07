@@ -14,6 +14,16 @@ export type VoicemailMode = (typeof VOICEMAIL_MODES)[number];
 export const VOICEMAIL_LABELS: Record<VoicemailMode, string> = { hangup: "Hang up", hangup_and_retry: "Hang up and try again later", leave_message: "Leave a short message" };
 export const MAX_DURATION_MIN = 30, MAX_DURATION_MAX = 1800;
 
+/** Placeholders every call fills by itself; any other {{key}} comes from a column in the contact list. */
+export const BUILT_IN_VARS = ["contact_name", "name", "business_name"] as const;
+const PLACEHOLDER = /\{\{\s*(\w+)\s*\}\}/g;
+/** Distinct {{keys}} used in the given texts, in order of first use. */
+export const placeholdersIn = (...texts: string[]): string[] => [...new Set(texts.flatMap(t => [...t.matchAll(PLACEHOLDER)].map(m => m[1]!)))];
+/** The same filling a real call does: an unknown or empty value becomes nothing. */
+export const fillPlaceholders = (text: string, vars: Record<string, string>) => text.replace(PLACEHOLDER, (_, k: string) => vars[k] ?? "");
+/** Column placeholders (not filled automatically) used by an agent. */
+export const columnVarsIn = (...texts: string[]) => placeholdersIn(...texts).filter(k => !(BUILT_IN_VARS as readonly string[]).includes(k));
+
 /** Turn a human label into a valid field key, e.g. "Preferred visit date" -> "preferred_visit_date". */
 export function slugifyKey(label: string): string {
   let k = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);

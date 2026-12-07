@@ -21,7 +21,7 @@ export default function TestPanel({ agentId, disabled, hasUnsaved }: { agentId: 
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="test-h">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h2 id="test-h" className="text-lg font-medium">Test call</h2>
+        <div><h2 id="test-h" className="text-lg font-medium">Simulated call</h2>
           <p className="text-sm text-slate-600">Simulates a call using your last saved settings. No real call is made and nothing is billed.</p></div>
         <button type="button" disabled={disabled || pending} onClick={run} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{pending ? "Starting…" : res ? "Run again" : "Simulate a call"}</button>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
-import { FIELD_TYPES, FIELD_TYPE_LABELS, LANGUAGES, MAX_DURATION_MAX, MAX_DURATION_MIN, VOICEMAIL_LABELS, VOICEMAIL_MODES, slugifyKey, type FieldType, type VoicemailMode } from "@/lib/agents/constants";
+import { FIELD_TYPES, FIELD_TYPE_LABELS, LANGUAGES, MAX_DURATION_MAX, MAX_DURATION_MIN, VOICEMAIL_LABELS, VOICEMAIL_MODES, columnVarsIn, fillPlaceholders, slugifyKey, type FieldType, type VoicemailMode } from "@/lib/agents/constants";
 import { saveAgentAction, type SaveResult } from "../actions";
 
 export interface FieldRow { key: string; label: string; type: FieldType; options?: string[]; required: boolean; keyTouched?: boolean }
@@ -14,8 +14,22 @@ const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2
 const label = "block text-sm font-medium text-slate-700";
 const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
 
-export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName }:
-  { agentId: string; initial: BuilderInitial; voices: VoiceOption[]; providerLanguages: string[]; readOnly: boolean; isLive: boolean; businessName: string }) {
+/** Buttons that drop a {{placeholder}} into a text box at the cursor. */
+function InsertBar({ columns, onPick }: { columns: string[]; onPick: (key: string) => void }) {
+  const chip = "rounded border border-slate-300 bg-white px-2 py-1 text-xs hover:bg-slate-50";
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <span className="text-xs text-slate-500">Insert:</span>
+      <button type="button" className={chip} onClick={() => onPick("contact_name")}>Contact name</button>
+      <button type="button" className={chip} onClick={() => onPick("business_name")}>Business name</button>
+      {columns.map(k => <button key={k} type="button" className={chip} onClick={() => onPick(k)}>{k.replaceAll("_", " ")}</button>)}
+    </div>
+  );
+}
+
+export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, contactColumns, sampleContact }:
+  { agentId: string; initial: BuilderInitial; voices: VoiceOption[]; providerLanguages: string[]; readOnly: boolean; isLive: boolean; businessName: string;
+    contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
   const [v, setV] = useState<BuilderInitial>(initial);
   const [res, setRes] = useState<SaveResult | null>(null);
   const [pending, start] = useTransition();
@@ -23,6 +37,16 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const set = <K extends keyof BuilderInitial>(k: K, val: BuilderInitial[K]) => { setV(p => ({ ...p, [k]: val })); setRes(null); };
   const voice = voices.find(x => x.id === v.voiceId);
   const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant/i.test(v.openingLine);
+
+  const openRef = useRef<HTMLTextAreaElement>(null), insRef = useRef<HTMLTextAreaElement>(null);
+  const insert = (k: "openingLine" | "instructions", ref: React.RefObject<HTMLTextAreaElement | null>, key: string) => {
+    const el = ref.current, text = v[k], at = el?.selectionStart ?? text.length, end = el?.selectionEnd ?? at;
+    const token = `{{${key}}}`;
+    set(k, (text.slice(0, at) + token + text.slice(end)).slice(0, k === "openingLine" ? 500 : 8000));
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + token.length, at + token.length); });
+  };
+  const missing = columnVarsIn(v.openingLine, v.instructions).filter(k => !contactColumns.includes(k));
+  const previewVars = { ...(sampleContact?.custom ?? {}), contact_name: sampleContact?.name ?? "Mrs. Rao", name: sampleContact?.name ?? "Mrs. Rao", business_name: businessName };
 
   const setField = (i: number, patch: Partial<FieldRow>) => set("fields", v.fields.map((f, j) => j === i ? { ...f, ...patch } : f));
   const save = () => start(async () => {
@@ -75,6 +99,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                   );
                 })}
               </div>
+              {v.languages.length > 1 && <p className="mt-2 text-xs text-slate-500">The call opens in {LANGUAGES.find(l => l.code === v.languages[0])?.label}, then follows whichever of these the person speaks. Write the opening line in {LANGUAGES.find(l => l.code === v.languages[0])?.label}. A contact column called "language" sets a person's language in advance.</p>}
             </div>
           </div>
         </section>
@@ -83,16 +108,28 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <h2 className="text-lg font-medium">What the agent says</h2>
           <div className="mt-3">
             <label className={label} htmlFor="open">Opening line</label>
-            <textarea id="open" className={input} rows={3} value={v.openingLine} onChange={e => set("openingLine", e.target.value)} maxLength={500} />
+            <InsertBar columns={contactColumns} onPick={k => insert("openingLine", openRef, k)} />
+            <textarea ref={openRef} id="open" className={input} rows={3} value={v.openingLine} onChange={e => set("openingLine", e.target.value)} maxLength={500} />
             <p className={`mt-1 text-xs ${disclosed ? "text-green-700" : "text-amber-700"}`}>
               {disclosed ? "Includes the required AI disclosure." : `Calls must say they are from an automated assistant. We will add "this is an automated assistant calling on behalf of ${businessName || "your business"}" when you save.`}
             </p>
           </div>
+          {v.openingLine.includes("{{") && (
+            <p className="mt-2 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              <span className="font-medium">{sampleContact ? `For ${sampleContact.name} the agent will say: ` : "For a contact named Mrs. Rao the agent will say: "}</span>{fillPlaceholders(v.openingLine, previewVars)}
+            </p>
+          )}
           <div className="mt-4">
             <label className={label} htmlFor="ins">Instructions / script</label>
-            <textarea id="ins" className={input} rows={8} value={v.instructions} onChange={e => set("instructions", e.target.value)} maxLength={8000} placeholder="Describe the goal, what to ask, how to handle common answers. Use {{name}} style placeholders for contact details." />
+            <InsertBar columns={contactColumns} onPick={k => insert("instructions", insRef, k)} />
+            <textarea ref={insRef} id="ins" className={input} rows={8} value={v.instructions} onChange={e => set("instructions", e.target.value)} maxLength={8000} placeholder="Describe the goal, what to ask, how to handle common answers. Use the Insert buttons to add contact details." />
             <p className="mt-1 text-xs text-slate-500">{v.instructions.length}/8000</p>
           </div>
+          {missing.length > 0 && (
+            <p role="status" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              None of your contact lists has a column for {missing.map(k => `{{${k}}}`).join(", ")}. The agent will say nothing in that place. Add a column with that name to your contact file (for example "{missing[0]!.replaceAll("_", " ")}"), or remove it.
+            </p>
+          )}
         </section>
 
         <section className={card}>

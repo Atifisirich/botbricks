@@ -32,17 +32,20 @@ export default async function NewAgent({ searchParams }: { searchParams: Promise
     <main className="mx-auto max-w-6xl p-4 sm:p-6">
       <Link href="/agents" className="text-sm text-brand">← Calling Agents</Link>
       <h1 className="mt-2 text-2xl font-semibold">New calling agent</h1>
-      <p className="mt-1 text-sm text-slate-600">Pick a template to start fast. You can change everything afterwards.</p>
+      <p className="mt-1 text-sm text-slate-600">Describe the call, or pick a template. You can change everything afterwards.</p>
       <Banner error={sp.error} />
       {needsChoice && <form className="mt-4 flex items-end gap-2" method="get"><label className="text-sm font-medium">Which branch is this agent for?
         <select name="branch" className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm" required defaultValue="">
           <option value="" disabled>Choose a branch...</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         <button className="rounded-md border border-slate-300 px-3 py-2 text-sm">Continue</button></form>}
       {!needsChoice && <>
-      <form action={createAgentAction} className="mt-6">
-        <input type="hidden" name="templateId" value="" />{chosen && <input type="hidden" name="branchId" value={chosen} />}
-        <button className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">Start from a blank agent</button>
-      </form>
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <Link href={chosen ? `/agents/new/describe?branch=${chosen}` : "/agents/new/describe"} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">Describe it and we write it</Link>
+        <form action={createAgentAction}>
+          <input type="hidden" name="templateId" value="" />{chosen && <input type="hidden" name="branchId" value={chosen} />}
+          <button className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">Start from a blank agent</button>
+        </form>
+      </div>
       {mine.length > 0 && <section className="mt-8"><h2 className="mb-3 text-lg font-medium">Recommended for your business</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{mine.map(t => <Card key={t.id} t={t} branchId={chosen} />)}</div></section>}
       {others.length > 0 && <section className="mt-8"><h2 className="mb-3 text-lg font-medium">{mine.length ? "Other templates" : "Templates"}</h2>

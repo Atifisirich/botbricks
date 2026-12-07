@@ -7,6 +7,11 @@ import { removeKnowledgeAction, setStatusAction, uploadKnowledgeAction } from ".
 import { Banner } from "../ui";
 import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
+import CallMyPhone from "./call-my-phone";
+import { contactVars } from "@/lib/agents/contact-vars";
+import { columnVarsIn } from "@/lib/agents/constants";
+import { getTenantRate } from "@/lib/campaigns/service";
+import { pool } from "@/lib/db";
 import AgentWhatsAppToggle from "@/app/whatsapp/AgentWhatsAppToggle";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +20,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
   const agent = await getAgent(s.tenantId, id, s.branchIds); // tenant-scoped: another tenant's id is simply "not found"
   if (!agent) notFound();
-  const [voices, langs, tenant] = await Promise.all([listVoices(s.tenantId), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId])]);
+  const [voices, langs, tenant, vars, rate] = await Promise.all([listVoices(s.tenantId), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId]), contactVars(s.tenantId, s.branchIds), getTenantRate(pool, s.tenantId)]);
   const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
   const c = agent.config;
   const initial: BuilderInitial = {
@@ -38,7 +43,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         <Banner msg={sp.msg} error={sp.error} />
       </div>
 
-      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} />
+      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} contactColumns={vars.columns} sampleContact={vars.sample} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Uploaded documents</h2>
@@ -52,6 +57,10 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
           <input type="file" name="file" accept=".pdf,.docx,.txt" required className="text-sm" aria-label="Knowledge document" />
           <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Upload</button></form>}
       </section>
+
+      {!readOnly && agent.status !== "paused" && agent.status !== "archived" && (
+        <CallMyPhone agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions)} sample={vars.sample?.custom ?? {}} ratePaise={rate.ratePaise} />
+      )}
 
       <TestPanel agentId={agent.id} disabled={readOnly} />
 

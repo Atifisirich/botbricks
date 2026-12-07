@@ -22,7 +22,7 @@ export function buildSystemPrompt(ctx: CallContext, opening: string, maxMinutes:
   const fields = a.fields.map((f) => `- ${f.label} (${f.type}${f.options ? ": " + f.options.join("/") : ""})`).join("\n") || "None.";
   const knowledge = a.knowledge.join("\n\n").slice(0, 12000) || "Nothing extra.";
   return `You are ${a.name}, an automated (AI) assistant speaking on a phone call on behalf of ${ctx.businessName}.
-Speak ${lang}; switch if the person clearly prefers one of: ${langs}.
+${a.languages.length > 1 ? `You can speak: ${langs}. A note at the end of each of the person's messages says which of these to reply in; follow it, in that language's own script.` : `Speak ${lang}.`}
 Everything you write is spoken aloud: plain short sentences, no lists, no markdown, no emojis, no brackets except the control tags below. At most two short sentences per turn.
 You have ALREADY said this opening (it included the AI disclosure): "${opening}". Do not repeat it. Continue from the person's reply.
 If it is not a good time, ask when to call back, thank them and end the call.
