@@ -73,6 +73,16 @@ describe("dispatcher", () => {
     const n = async (c: string) => (await pool.query("select count(*)::int n from conversations where campaign_id=$1", [c])).rows[0].n;
     expect(await n(mine.camp)).toBe(1); expect(await n(other.camp)).toBe(0);
   });
+  it("a super admin's test call skips the calling hours, for that one campaign only", async () => {
+    await pool.query("update campaigns set status='paused'"); await pool.query("update conversations set status='completed'");
+    const other = await setup({ start: 9800000000, contacts: 1 }), mine = await setup({ start: 9900000000, contacts: 1, concurrency: 1 });
+    const night = new Date("2026-12-07T17:00:00Z"), p = new MockVoiceProvider();
+    // Without a campaign id the flag does nothing, so a scheduler run can never ring everyone at night.
+    expect((await dispatchTick(pool, p, { now: night, globalLimit: 50, anyHour: true })).placed).toBe(0);
+    expect((await dispatchTick(pool, p, { now: night, globalLimit: 50, campaignId: mine.camp })).placed).toBe(0);
+    expect((await dispatchTick(pool, p, { now: night, globalLimit: 50, campaignId: mine.camp, anyHour: true })).placed).toBe(1);
+    expect((await pool.query("select count(*)::int n from conversations where campaign_id=$1", [other.camp])).rows[0].n).toBe(0);
+  });
 });
 
 describe("limits", () => {

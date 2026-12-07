@@ -82,7 +82,10 @@ export async function testCallAction(form: FormData): Promise<void> {
   await guarded(`/agents/${encodeURIComponent(id)}`, async () => {
     const { ctx, db } = await requireCtx();
     const r = await createOnDemandCall(db, ctx, { agentId: id, name: str(form, "name"), phone: str(form, "phone"), vars, test: true });
-    const placed = r.startsNow && (await dialNow(r.campaignId)) > 0;
-    return { to: `/campaigns/${r.campaignId}`, ok: placed ? "Calling now. Your phone should ring in a few seconds. The transcript appears here after the call." : r.startsNow ? "The call has not started. Other calls may still be running. Pause and then resume this call to try again." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };
+    // Only a super admin may test outside calling hours; campaigns and everyone else keep to them.
+    const anyHour = (await getSession()).isPlatformAdmin;
+    const startsNow = r.startsNow || anyHour;
+    const placed = startsNow && (await dialNow(r.campaignId, { anyHour })) > 0;
+    return { to: `/campaigns/${r.campaignId}`, ok: placed ? "Calling now. Your phone should ring in a few seconds. The transcript appears here after the call." : startsNow ? "The call has not started. Other calls may still be running. Pause and then resume this call to try again." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };
   });
 }

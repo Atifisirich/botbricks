@@ -3,7 +3,7 @@ import { allocateSlots, canPlaceCall, filterDnc, isWithinWindow, type CampaignDe
 import type { VoiceProvider } from "@botbricks/channels";
 import { loadAgentSnapshot } from "./snapshot";
 
-export interface DispatchOpts { now?: Date; globalLimit: number; log?: (o: Record<string, unknown>) => void; /** Only this campaign (an on-demand call dialled straight away). */ campaignId?: string }
+export interface DispatchOpts { now?: Date; globalLimit: number; log?: (o: Record<string, unknown>) => void; /** Only this campaign (an on-demand call dialled straight away). */ campaignId?: string; /** A super admin testing at night: skips the calling hours. Honoured only together with campaignId. */ anyHour?: boolean }
 export interface DispatchResult { placed: number; skippedDnc: number; failed: number }
 
 /** The stand-in saved when a single call is placed without a name must never be said aloud. */
@@ -29,7 +29,7 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
       and ($2::uuid is null or c.id = $2::uuid)`, [now, o.campaignId ?? null])).rows;
 
   const usable = camps.filter(c => !c.expired && canPlaceCall({ balancePaise: Number(c.bal), creditLimitPaise: Number(c.credit) })
-    && isWithinWindow(now, { startHour: c.window_start, endHour: c.window_end, days: c.days }));
+    && ((o.anyHour === true && !!o.campaignId) || isWithinWindow(now, { startHour: c.window_start, endHour: c.window_end, days: c.days })));
   if (!usable.length) return res;
 
   const active = (await pool.query("select tenant_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' group by 1")).rows;
