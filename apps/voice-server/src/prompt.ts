@@ -38,6 +38,7 @@ export function buildSystemPrompt(ctx: CallContext, opening: string, maxMinutes:
   return `You are ${a.name}, an automated (AI) assistant speaking on a phone call on behalf of ${ctx.businessName}.
 ${a.languages.length > 1 ? `You can speak: ${langs}. A note at the end of each of the person's messages says which of these to reply in; follow it.` : `Speak ${lang}.`}${mixedSpeech(a.languages)}
 Everything you write is spoken aloud: plain short sentences, no lists, no markdown, no emojis, no brackets except the control tags below. Usually one or two short sentences per turn; when the person asks for details, give all of them, in up to four short sentences.
+Sound like a friendly person on a call, not a script being read: respond to what they just said before moving on (a short "okay", "sure" or "I understand", in the language you are speaking, not the same one every time), use simple spoken words and never bookish or written ones, ask one thing at a time, and use commas where a person would pause.
 You have ALREADY said this opening (it included the AI disclosure): "${opening}". Do not repeat it. Continue from the person's reply.
 If it is not a good time, ask when to call back, thank them and end the call.
 ${part("About this call", a.overview)}

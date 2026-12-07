@@ -31,6 +31,6 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // Switched off after the agent was saved: calls go back to the automatic voice.
   const voiceId = sarvam ? sarvamEngineVoice(c.voiceId, c.languages ?? [])
     : needsFemaleTelugu(c.voiceId, c.languages ?? []) && !(await femaleTeluguAllowed(db, a.tenant_id)) ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
-  return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, languages: c.languages ?? ["en"], voiceId,
+  return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, voiceTuning: c.voiceTuning, languages: c.languages ?? ["en"], voiceId,
     fields, outcomes: c.outcomes ?? [], maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

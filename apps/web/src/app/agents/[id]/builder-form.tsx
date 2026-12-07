@@ -4,8 +4,10 @@ import { FIELD_TYPES, FIELD_TYPE_LABELS, LANGUAGES, MAX_DURATION_MAX, MAX_DURATI
 import { saveAgentAction, type SaveResult } from "../actions";
 
 export interface FieldRow { key: string; label: string; type: FieldType; options?: string[]; required: boolean; keyTouched?: boolean }
+type Tuning = { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
 export interface BuilderInitial {
   name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; overview: string; style: string; rules: string; knowledgeText: string;
+  voiceTuning: Tuning;
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
 }
 export interface VoiceOption { id: string; name: string; languages: string[]; sampleUrl?: string }
@@ -13,6 +15,19 @@ export interface VoiceOption { id: string; name: string; languages: string[]; sa
 const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:bg-slate-100";
 const label = "block text-sm font-medium text-slate-700";
 const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
+
+/** One voice setting. Left alone it is not sent, so the voice keeps its own sound. */
+function Slider({ id, title, low, high, min, max, normal, value, disabled, onChange }:
+  { id: string; title: string; low: string; high: string; min: number; max: number; normal: number; value: number | undefined; disabled?: boolean; onChange: (n: number | undefined) => void }) {
+  return (
+    <div>
+      <div className="flex justify-between text-sm"><label className="font-medium text-slate-700" htmlFor={id}>{title}</label><span className="text-slate-500">{disabled ? "Not available" : value === undefined ? "Normal" : value}</span></div>
+      <input id={id} type="range" className="mt-1 w-full accent-brand disabled:opacity-40" min={min} max={max} step={0.05} disabled={disabled} value={Math.min(max, Math.max(min, value ?? normal))}
+        onChange={e => { const n = Number(e.target.value); onChange(Math.abs(n - normal) < 0.001 ? undefined : n); }} />
+      <div className="flex justify-between text-xs text-slate-500"><span>{low}</span><span>{high}</span></div>
+    </div>
+  );
+}
 
 /** Buttons that drop a {{placeholder}} into a text box at the cursor. */
 function InsertBar({ columns, onPick }: { columns: string[]; onPick: (key: string) => void }) {
@@ -37,6 +52,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const set = <K extends keyof BuilderInitial>(k: K, val: BuilderInitial[K]) => { setV(p => ({ ...p, [k]: val })); setRes(null); };
   const voice = voices.find(x => x.id === v.voiceId);
   const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
+  const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:");
+  const tune = (k: keyof Tuning) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
   const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant/i.test(v.openingLine);
 
   const openRef = useRef<HTMLTextAreaElement>(null), insRef = useRef<HTMLTextAreaElement>(null);
@@ -53,7 +70,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const save = () => start(async () => {
     const r = await saveAgentAction(agentId, {
       name: v.name, job: v.job, description: v.description, voiceId: v.voiceId, languages: v.languages as never, openingLine: v.openingLine, instructions: v.instructions,
-      overview: v.overview, style: v.style, rules: v.rules, knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
+      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
       fields: v.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.type === "choice" ? (f.options ?? []).filter(o => o.trim()) : undefined, required: f.required })),
     });
     setRes(r);
@@ -111,6 +128,19 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
               {v.languages.length > 1 && <p className="mt-2 text-xs text-slate-500">The call opens in {LANGUAGES.find(l => l.code === v.languages[0])?.label}, then follows whichever of these the person speaks. Write the opening line in {LANGUAGES.find(l => l.code === v.languages[0])?.label}. A contact column called "language" sets a person's language in advance.</p>}
             </div>
           </div>
+        </section>
+
+        <section className={card}>
+          <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-medium">How the voice sounds</h2>
+            <button type="button" className="text-sm text-brand hover:underline" onClick={() => set("voiceTuning", {})}>Reset to normal</button></div>
+          <p className="mt-1 text-sm text-slate-600">Save, then use Call my phone to hear it.</p>
+          <div className="mt-3 grid gap-5 sm:grid-cols-2">
+            <Slider id="pace" title="Speed" low="Slower" high="Faster" min={sarvamVoice ? 0.5 : 0.7} max={sarvamVoice ? 2 : 1.2} normal={1} value={v.voiceTuning.pace} onChange={tune("pace")} />
+            <Slider id="volume" title="Loudness" low="Softer" high="Louder" min={0.5} max={2} normal={1} value={v.voiceTuning.volume} onChange={tune("volume")} />
+            <Slider id="pitch" title="Pitch" low="Deeper" high="Higher" min={-0.5} max={0.5} normal={0} value={v.voiceTuning.pitch} disabled={!sarvamVoice} onChange={tune("pitch")} />
+            <Slider id="expr" title="Expressiveness" low="Steady" high="Lively" min={0.1} max={1} normal={0.6} value={v.voiceTuning.expressiveness} disabled={!sarvamVoice} onChange={tune("expressiveness")} />
+          </div>
+          {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">Plivo voices can change speed and loudness only. For pitch and expressiveness choose Shubh (male) or Ishita (female) as the voice.</p>}
         </section>
 
         <section className={card}>

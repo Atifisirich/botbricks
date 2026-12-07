@@ -8,7 +8,7 @@
 
 import { resample, unwrapWav, wavWrap, concatPcm, type Pcm } from './audio';
 import {
-  estimateTokens, type ChatDelta, type ChatMessage, type ChatProvider, type SttProvider, type SttResult, type TtsProvider,
+  estimateTokens, type ChatDelta, type ChatMessage, type ChatProvider, type SttProvider, type SttResult, type TtsProvider, type VoiceTuning,
 } from './providers';
 
 const BASE = 'https://api.sarvam.ai';
@@ -177,9 +177,11 @@ const TTS_RATES = [8000, 16000, 22050, 24000];
 export class SarvamTts implements TtsProvider {
   constructor(private readonly cfg: SarvamConfig & { model?: string; pace?: number; temperature?: number }) {}
 
-  async synthesize(text: string, opts: { language: string; speaker: string; rate: number }, signal?: AbortSignal): Promise<Pcm> {
+  async synthesize(text: string, opts: { language: string; speaker: string; rate: number; tune?: VoiceTuning }, signal?: AbortSignal): Promise<Pcm> {
     const asked = TTS_RATES.includes(opts.rate) ? opts.rate : 24_000;
-    const res = await call(this.cfg, '/text-to-speech', {
+    const t = opts.tune ?? {};
+    const pace = t.pace ?? this.cfg.pace, temperature = t.expressiveness ?? this.cfg.temperature;
+    const send = (tuned: boolean) => call(this.cfg, '/text-to-speech', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -190,10 +192,18 @@ export class SarvamTts implements TtsProvider {
         model: this.cfg.model ?? 'bulbul:v4-flash',
         speech_sample_rate: asked,
         output_audio_codec: 'linear16',
-        ...(this.cfg.pace ? { pace: this.cfg.pace } : {}),
-        ...(this.cfg.temperature ? { temperature: this.cfg.temperature } : {}),
+        ...(tuned && pace ? { pace } : {}),
+        ...(tuned && temperature ? { temperature } : {}),
+        ...(tuned && t.pitch ? { pitch: t.pitch } : {}),
+        ...(tuned && t.volume ? { loudness: t.volume } : {}),
       }),
     }, signal);
+    // A setting the model refuses must not silence the call: say it plainly instead.
+    const res = await send(true).catch((e: unknown) => {
+      if (signal?.aborted || (e as { status?: number }).status !== 400 || !(pace || temperature || t.pitch || t.volume)) throw e;
+      console.warn('sarvam refused the voice settings', e instanceof Error ? e.message : e);
+      return send(false);
+    });
     const body = (await res.json()) as { audios?: string[] };
     return this.toPcm(body, asked, opts.rate);
   }

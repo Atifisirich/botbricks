@@ -27,9 +27,12 @@ export interface SttProvider {
   transcribe(pcm: Pcm, rate: number, opts: { language: string; hints?: string[] }, signal?: AbortSignal): Promise<SttResult>;
 }
 
+/** How an agent wants its voice to sound. Plivo can change pace and volume only; Sarvam all four. */
+export interface VoiceTuning { pace?: number; volume?: number; pitch?: number; expressiveness?: number }
+
 export interface TtsProvider {
   /** Returns bare samples at exactly `rate`. */
-  synthesize(text: string, opts: { language: string; speaker: string; rate: number }, signal?: AbortSignal): Promise<Pcm>;
+  synthesize(text: string, opts: { language: string; speaker: string; rate: number; tune?: VoiceTuning }, signal?: AbortSignal): Promise<Pcm>;
 }
 
 export interface ChatProvider {

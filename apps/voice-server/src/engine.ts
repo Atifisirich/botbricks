@@ -203,7 +203,7 @@ export class CallEngine {
     const own = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID ? undefined : chosen;
     // VOICE_TTS_SPEAKER_<LANG> overrides the automatic voice for a language, e.g. _HI.
     const speaker = (!own && process.env[`VOICE_TTS_SPEAKER_${this.lang.toUpperCase()}`]) || voiceForLanguage(own, this.lang, this.d.ctx.agent.languages);
-    const speak = (s: string) => this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: s, rate: RATE }, signal);
+    const speak = (s: string) => this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: s, rate: RATE, tune: this.d.ctx.agent.voiceTuning }, signal);
     const pcm = await speak(speaker).catch((e: unknown) => {
       // A voice the model does not know must not silence the call: use the model's own default.
       if (!speaker || signal.aborted || (e as { status?: number }).status !== 400) throw e;

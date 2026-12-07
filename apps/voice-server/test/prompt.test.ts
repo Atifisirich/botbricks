@@ -14,6 +14,9 @@ describe("call prompt", () => {
     expect(p).toContain("free scholarship test");
     expect(buildSystemPrompt(ctx(["en"]), "Hello", 5)).not.toContain("When you speak");
   });
+  it("asks for a natural, spoken manner", () => {
+    expect(buildSystemPrompt(ctx(["en"]), "Hello", 5)).toContain("not a script being read");
+  });
   it("includes the builder sections, filled in, only when written", () => {
     const p = buildSystemPrompt(ctx(["en"], { overview: "Scholarship test.", style: "Cheerful with {{contact_name}}.", rules: "Never promise." }), "Hello", 5);
     expect(p).toContain("About this call: Scholarship test.");

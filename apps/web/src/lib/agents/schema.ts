@@ -34,6 +34,9 @@ export const agentInputSchema = z.object({
   style: optionalText(1500, "How it should sound"),
   rules: optionalText(3000, "Always and never"),
   knowledgeText: optionalText(200_000, "Knowledge base text"),
+  voiceTuning: z.object({
+    pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1),
+  }).partial().default({}),
   fields: z.array(fieldSchema).max(30, "Too many fields (max 30)").default([]),
   outcomes: z.array(z.string().trim().min(1).max(60, "Outcome is too long (max 60 characters)")).max(20, "Too many outcomes (max 20)").default([]),
   transferNumber: z.string().trim().optional().transform(v => v || undefined),
@@ -47,6 +50,8 @@ export type AgentInput = z.input<typeof agentInputSchema>;
 export interface AgentConfig {
   job: string; voiceId?: string; languages: LanguageCode[]; openingLine: string; instructions: string;
   overview?: string; style?: string; rules?: string;
+  /** Only the settings moved away from the voice's own. */
+  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
   /** Knowledge pinned into this version (prioritised, <= 12000 chars joined). Campaigns pinned to the version keep exactly this. */
@@ -78,7 +83,7 @@ function fieldProblems(fields: FieldInput[]): string[] {
   return out;
 }
 
-const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "overview", "style", "rules", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "fields"]);
+const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "overview", "style", "rules", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "voiceTuning", "fields"]);
 function describeIssue(path: (string | number)[], message: string): string {
   const [a, i, b] = path;
   if (a === "fields" && typeof i === "number") return `Field ${i + 1}${b ? ` (${String(b)})` : ""}: ${message}`;
@@ -107,7 +112,7 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
     name: d.name, description: d.description, knowledgeText: d.knowledgeText,
     config: {
       job: d.job, voiceId: d.voiceId, languages: [...new Set(d.languages)], openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true),
-      instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields,
+      instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields,
     },
   };
 }

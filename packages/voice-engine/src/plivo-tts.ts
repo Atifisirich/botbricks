@@ -5,7 +5,7 @@
  */
 
 import type { Pcm } from "./audio";
-import type { TtsProvider } from "./providers";
+import type { TtsProvider, VoiceTuning } from "./providers";
 
 export class PlivoTtsError extends Error {
   constructor(message: string, readonly status?: number) { super(message); this.name = "PlivoTtsError"; }
@@ -30,7 +30,8 @@ export class PlivoTts implements TtsProvider {
   constructor(private readonly cfg: PlivoTtsConfig) {}
 
   /** `speaker` is a Koyal voice id. */
-  async synthesize(text: string, opts: { language: string; speaker: string; rate: number }, signal?: AbortSignal): Promise<Pcm> {
+  async synthesize(text: string, opts: { language: string; speaker: string; rate: number; tune?: VoiceTuning }, signal?: AbortSignal): Promise<Pcm> {
+    const pace = opts.tune?.pace ?? this.cfg.pace, volume = opts.tune?.volume;
     if (!RATES.includes(opts.rate)) throw new PlivoTtsError(`Plivo cannot produce ${opts.rate} Hz audio`);
     const url = `${(this.cfg.apiBase ?? "https://api.plivo.com").replace(/\/$/, "")}/v1/Account/${encodeURIComponent(this.cfg.authId)}/TTS/`;
     const res = await (this.cfg.fetchImpl ?? fetch)(url, {
@@ -39,7 +40,8 @@ export class PlivoTts implements TtsProvider {
       body: JSON.stringify({
         voice_id: opts.speaker, text: text.slice(0, 2400), model_id: "koyal-v1", language: language(opts.language),
         output_format: { container: "raw", encoding: "pcm_s16le", sample_rate: opts.rate },
-        ...(this.cfg.pace ? { pace: Math.min(1.2, Math.max(0.7, this.cfg.pace)) } : {}),
+        ...(pace ? { pace: Math.min(1.2, Math.max(0.7, pace)) } : {}),
+        ...(volume ? { volume: Math.min(2, Math.max(0.5, volume)) } : {}),
       }),
       // Short: if Plivo is slow the caller is already waiting, and the backup voice still has to speak.
       signal: AbortSignal.any([signal, AbortSignal.timeout(this.cfg.timeoutMs ?? 6_000)].filter((s): s is AbortSignal => !!s)),
