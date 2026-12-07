@@ -4,7 +4,7 @@ import {
   buildStreamXml, callToken, callTokenValid, verifySignedRequest,
   type CallContext, type ConversationResult, type PlivoApi, type VoiceResultEnvelope,
 } from "@botbricks/channels";
-import { resample, wavWrap, type VoiceProviders } from "@botbricks/voice-engine";
+import { addAmbience, resample, wavWrap, type VoiceProviders } from "@botbricks/voice-engine";
 import { CallEngine, RATE, type CallEnd, type EngineConfig } from "./engine";
 import { deliverEnvelope } from "./deliver";
 import { CallRegistry, callContextSchema, previewSchema, type CallEntry } from "./registry";
@@ -97,7 +97,8 @@ export function createVoiceServer(d: ServerDeps) {
         if (!p.success) return send(res, 400, "invalid preview");
         const { text, language, speaker, tune, phone } = p.data;
         // The same voice code and sample rate as a call, so what is heard here is what the call sends.
-        const pcm = await d.providersFor({} as CallContext).tts.synthesize(text, { language: `${language}-IN`, speaker, rate: RATE, tune });
+        const voice = await d.providersFor({} as CallContext).tts.synthesize(text, { language: `${language}-IN`, speaker, rate: RATE, tune });
+        const pcm = tune?.background ? addAmbience(voice, RATE, tune.background) : voice;
         res.writeHead(200, { "content-type": "audio/wav" });
         return void res.end(phone ? wavWrap(resample(pcm, RATE, 8000), 8000) : wavWrap(pcm, RATE));
       }

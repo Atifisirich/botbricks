@@ -35,7 +35,7 @@ export const agentInputSchema = z.object({
   rules: optionalText(3000, "Always and never"),
   knowledgeText: optionalText(200_000, "Knowledge base text"),
   voiceTuning: z.object({
-    pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1),
+    pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1), background: z.number().min(0).max(1),
   }).partial().default({}),
   fields: z.array(fieldSchema).max(30, "Too many fields (max 30)").default([]),
   outcomes: z.array(z.string().trim().min(1).max(60, "Outcome is too long (max 60 characters)")).max(20, "Too many outcomes (max 20)").default([]),
@@ -51,7 +51,7 @@ export interface AgentConfig {
   job: string; voiceId?: string; languages: LanguageCode[]; openingLine: string; instructions: string;
   overview?: string; style?: string; rules?: string;
   /** Only the settings moved away from the voice's own. */
-  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
+  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; background?: number };
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
   /** Knowledge pinned into this version (prioritised, <= 12000 chars joined). Campaigns pinned to the version keep exactly this. */

@@ -9,8 +9,7 @@ import {
 } from "@botbricks/channels";
 import {
   costOf, emptyUsage, pcmToBytes, rateCard, TurnDetector,
-  type ChatMessage, type RateCard, type TokenUsage, type Usage, type VoiceProviders,
-} from "@botbricks/voice-engine";
+  type ChatMessage, type RateCard, type TokenUsage, type Usage, type VoiceProviders, addAmbience, pcmFromBytes } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
 import { nextLanguage, preferredLanguage } from "./language";
 import { Player } from "./player";
@@ -108,6 +107,15 @@ export class CallEngine {
     this.started = true;
     this.startedAtMs = this.now();
     this.maxTimer = setTimeout(() => void this.wrapUp("max_duration"), this.d.ctx.agent.maxDurationSec * 1000);
+    const background = this.d.ctx.agent.voiceTuning?.background;
+    if (background) {
+      let at = 0;
+      this.player.startBackground((frame) => {
+        const mixed = pcmToBytes(addAmbience(pcmFromBytes(frame), RATE, background, at));
+        at += frame.length / 2;
+        return mixed;
+      });
+    }
     const ctl = new AbortController();
     this.turn = { ctl };
     // People say "hello" as they pick up; that must not swallow the opening.
@@ -348,7 +356,7 @@ export class CallEngine {
     if (this.ended) return this.done;
     this.ended = true;
     for (const t of [this.silenceTimer, this.maxTimer, this.graceTimer]) if (t) clearTimeout(t);
-    this.turn?.ctl.abort(); this.turn = null; this.player.clear();
+    this.turn?.ctl.abort(); this.turn = null; this.player.stop();
     if (reason !== "remote_hangup") this.d.transport.hangup();
     const endedAtMs = this.now(), startedAtMs = this.startedAtMs || endedAtMs;
     this.usage.streamSeconds = (endedAtMs - startedAtMs) / 1000;

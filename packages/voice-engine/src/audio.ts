@@ -83,9 +83,10 @@ export function concatPcm(parts: Pcm[]): Pcm {
 // --- Sample rate -------------------------------------------------------------
 
 /**
- * Changes the sample rate. Going down averages the input samples that fall into
- * each output sample, which is a cheap low-pass filter that avoids the harsh
- * aliasing of simply dropping samples. Going up interpolates between samples.
+ * Changes the sample rate. Going down filters out what the new rate cannot carry
+ * first (a windowed-sinc low-pass): averaging or dropping samples folds those
+ * high sounds back into the speech, which is heard as blur. Going up
+ * interpolates between samples.
  */
 export function resample(pcm: Pcm, from: number, to: number): Pcm {
   if (from === to || pcm.length === 0) return pcm;
@@ -93,18 +94,20 @@ export function resample(pcm: Pcm, from: number, to: number): Pcm {
   const out = new Int16Array(outLength);
   const ratio = from / to;
   if (ratio > 1) {
+    const cutoff = 0.47 / ratio; // cycles per input sample, just under what the new rate can carry
+    const half = Math.ceil(16 * ratio);
     for (let i = 0; i < outLength; i++) {
-      const start = i * ratio;
-      const end = Math.min(pcm.length, (i + 1) * ratio);
+      const centre = i * ratio;
       let sum = 0;
       let weight = 0;
-      for (let j = Math.floor(start); j < Math.ceil(end); j++) {
-        const w = Math.min(j + 1, end) - Math.max(j, start);
-        if (w <= 0) continue;
-        sum += pcm[j] * w;
+      for (let j = Math.ceil(centre - half); j <= Math.floor(centre + half); j++) {
+        const x = j - centre;
+        const sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
+        const w = sinc * (0.54 + 0.46 * Math.cos((Math.PI * x) / half));
+        sum += pcm[Math.min(pcm.length - 1, Math.max(0, j))] * w;
         weight += w;
       }
-      out[i] = weight > 0 ? Math.round(sum / weight) : 0;
+      out[i] = Math.max(-32768, Math.min(32767, Math.round(sum / weight)));
     }
   } else {
     for (let i = 0; i < outLength; i++) {

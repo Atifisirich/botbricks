@@ -144,7 +144,7 @@ export class HttpPlivoApi implements PlivoApi {
 
 export interface VoicePreview {
   text: string; language: string; speaker: string;
-  tune?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
+  tune?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; background?: number };
   /** Narrow the sound to what a phone line carries. */
   phone?: boolean;
 }

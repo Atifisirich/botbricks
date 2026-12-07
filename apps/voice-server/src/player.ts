@@ -21,28 +21,41 @@ export class Player {
   private t0 = 0;
   private sent = 0;
   private idleWaiters: (() => void)[] = [];
+  private bed: ((frame: Uint8Array) => Uint8Array) | null = null;
   framesSent = 0;
 
   constructor(private send: (frame: Uint8Array) => void, private now: () => number = Date.now) {}
 
-  get playing(): boolean { return this.queue.length > 0 || this.timer !== null; }
+  get playing(): boolean { return this.queue.length > 0 || (!this.bed && this.timer !== null); }
+
+  /** From now until stop(), a frame goes out every 20 ms: speech or silence, with `mix` adding the background. */
+  startBackground(mix: (frame: Uint8Array) => Uint8Array): void {
+    this.bed = mix;
+    if (!this.timer) this.begin();
+  }
+  stop(): void { this.bed = null; this.clear(); }
+  private begin(): void { this.t0 = this.now(); this.sent = 0; this.tick(); }
 
   enqueue(audio: Uint8Array, onStart?: () => void): void {
     const frames = toFrames(audio);
     if (!frames.length) { onStart?.(); return; }
     this.queue.push({ frames, i: 0, onStart });
-    if (!this.timer) { this.t0 = this.now(); this.sent = 0; this.tick(); }
+    if (!this.timer) this.begin();
   }
 
   private tick = (): void => {
     this.timer = null;
     const item = this.queue[0];
-    if (!item) { this.resolveIdle(); return; }
-    if (item.i === 0) item.onStart?.();
-    this.send(item.frames[item.i]!);
-    this.framesSent++; this.sent++; item.i++;
-    if (item.i >= item.frames.length) this.queue.shift();
-    if (this.queue.length === 0) { this.resolveIdle(); return; }
+    if (!item && !this.bed) { this.resolveIdle(); return; }
+    if (item && item.i === 0) item.onStart?.();
+    const frame = item ? item.frames[item.i]! : new Uint8Array(FRAME_BYTES);
+    this.send(this.bed ? this.bed(frame) : frame);
+    this.sent++;
+    if (item) {
+      this.framesSent++; item.i++;
+      if (item.i >= item.frames.length) this.queue.shift();
+    }
+    if (this.queue.length === 0) { this.resolveIdle(); if (!this.bed) return; }
     const wait = Math.max(0, this.t0 + this.sent * FRAME_MS - this.now());
     this.timer = setTimeout(this.tick, wait);
   };
@@ -50,7 +63,7 @@ export class Player {
   /** Drops unsent audio (barge-in). The caller is responsible for telling the far end (clearAudio). */
   clear(): void {
     this.queue = [];
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.timer && !this.bed) { clearTimeout(this.timer); this.timer = null; }
     this.resolveIdle();
   }
 

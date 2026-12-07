@@ -34,6 +34,16 @@ describe("opening", () => {
 });
 
 describe("audio out", () => {
+  it("keeps the office sound going between sentences and stops it when the call ends", async () => {
+    const { t, engine } = make({ ttsSamples: 640 }, { voiceTuning: { background: 0.5 } });
+    void engine.start();
+    await tick(300);
+    expect(t.frames.length).toBeGreaterThan(10); // two frames of speech, then background only
+    await engine.end("remote_hangup");
+    const after = t.frames.length;
+    await tick(200);
+    expect(t.frames.length).toBe(after);
+  });
   it("sends exact 640-byte frames paced at 20 ms", async () => {
     const { t, engine } = make({ ttsSamples: 3260 }); // 10.19 frames -> 11, last padded
     void engine.start(); await tick(1000);
