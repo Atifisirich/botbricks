@@ -1,13 +1,13 @@
 import type { Gst } from "@botbricks/core";
 import { withTx, systemClock, type Tx } from "./db";
 import { issueInvoice, sellerParty, type InvoiceKind, type InvoiceRow } from "./invoices";
-import type { BillingDeps } from "./orders";
+import { planExtrasLabel, type BillingDeps } from "./orders";
 import { loadSettings, type BillingSettings } from "./settings";
 import { applyUpgrade, getPack, latestSubscription, startTerm } from "./subscriptions";
 
 export interface PaymentRow {
   id: string; tenant_id: string; provider_order_id: string; provider_payment_id: string | null; purpose: "topup" | "pack" | "upgrade" | "renewal";
-  product_id: string | null; pack_id: string | null; extra_agents: number; base_paise: string | number; gst_paise: string | number; total_paise: string | number;
+  product_id: string | null; pack_id: string | null; extra_agents: number; extra_landlines: number; mobile_numbers: number; base_paise: string | number; gst_paise: string | number; total_paise: string | number;
   status: "created" | "paid" | "failed"; extra_payment_ids: string[]; invoice_id: string | null; paid_at: Date | null;
 }
 export type Settled =
@@ -70,13 +70,14 @@ async function applyPayment(c: Tx, pay: PaymentRow, s: BillingSettings, now: Dat
     const pack = (await getPack(c, pay.pack_id!))!;
     const prod = (await c.query<{ name: string }>("select name from products where id=$1", [pack.product_id])).rows[0]!;
     const extra = pay.extra_agents;
+    const numbers = { extraLandlines: pay.extra_landlines ?? 0, mobileNumbers: pay.mobile_numbers ?? 0 };
     if (pay.purpose === "upgrade") {
-      await applyUpgrade(c, { tenantId: pay.tenant_id, productId: pack.product_id, packId: pack.id, extraAgents: extra, now });
-      description = `${prod.name} - upgrade to ${pack.name} (pro-rated for remaining term)`;
+      await applyUpgrade(c, { tenantId: pay.tenant_id, productId: pack.product_id, packId: pack.id, extraAgents: extra, numbers, now });
+      description = `${prod.name} - upgrade to ${pack.name}${planExtrasLabel(extra, numbers.extraLandlines, numbers.mobileNumbers)} (pro-rated for remaining term)`;
     } else {
       const chain = pay.purpose === "renewal" ? await latestSubscription(c, pay.tenant_id, pack.product_id) : null;
-      await startTerm(c, { tenantId: pay.tenant_id, productId: pack.product_id, packId: pack.id, extraAgents: extra, now, chainFrom: chain });
-      description = `${prod.name} - ${pack.name} pack, 12 months${extra ? ` + ${extra} extra agent(s)` : ""}${pay.purpose === "renewal" ? " (renewal)" : ""}`;
+      await startTerm(c, { tenantId: pay.tenant_id, productId: pack.product_id, packId: pack.id, extraAgents: extra, numbers, now, chainFrom: chain });
+      description = `${prod.name} - ${pack.name} pack, 12 months${planExtrasLabel(extra, numbers.extraLandlines, numbers.mobileNumbers)}${pay.purpose === "renewal" ? " (renewal)" : ""}`;
     }
     kind = pay.purpose;
   }

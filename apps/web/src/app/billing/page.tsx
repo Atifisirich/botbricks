@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session";
 import { getProvider } from "@/lib/billing/deps";
 import { KIND_LABEL, dateIst, dateTimeIst, formatInr } from "@/lib/billing/format";
 import PayButton from "./PayButton";
+import NumbersPicker from "./NumbersPicker";
 
 export const dynamic = "force-dynamic";
 
@@ -38,16 +39,22 @@ export default async function BillingPage() {
             {ov.subscriptions.map(s => (
               <div key={s.id} className="rounded-lg border bg-white p-4 shadow-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="font-medium">{s.productName}: {s.packName}{s.extraAgents ? ` + ${s.extraAgents} extra agent(s)` : ""}</div>
+                  <div className="font-medium">{s.productName}: {s.packName}{s.extraAgents ? ` + ${s.extraAgents} extra agent(s)` : ""}{s.extraLandlines ? ` + ${s.extraLandlines} extra landline(s)` : ""}{s.mobileNumbers ? ` + ${s.mobileNumbers} mobile number(s)` : ""}</div>
                   <span className={`rounded px-2 py-0.5 text-xs ${s.access === "active" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>{s.access === "active" ? "Active" : s.access === "grace" ? "Expired (read-only)" : "Locked"}</span>
                 </div>
                 <div className="mt-1 text-sm text-slate-600">{s.access === "active" ? `Renews / expires on ${dateIst(s.endsAt)} (${s.daysLeft} days left)` : `Expired on ${dateIst(s.endsAt)}`}</div>
                 {ACCESS_NOTE[s.access] && <p className="mt-1 text-sm text-red-700">{ACCESS_NOTE[s.access]}</p>}
-                {s.entitlement && <div className="mt-1 text-sm text-slate-600">{s.entitlement.maxActiveAgents} agents, {s.entitlement.maxUsers} users, {s.entitlement.maxConcurrent} concurrent{s.entitlement.bundledRemaining > 0 ? `, ${s.entitlement.bundledRemaining} bundled minutes left` : ""}</div>}
-                {s.pendingPackName && <div className="mt-1 text-sm text-amber-800">Scheduled at renewal: {s.pendingPackName}{s.pendingExtraAgents ? ` + ${s.pendingExtraAgents} extra` : ""}</div>}
+                {s.entitlement && <div className="mt-1 text-sm text-slate-600">{s.entitlement.maxActiveAgents} agents, {s.entitlement.maxUsers} users, {s.entitlement.maxConcurrent} concurrent{s.entitlement.bundledRemaining > 0 ? `, ${s.entitlement.bundledRemaining} bundled minutes left` : ""}{s.entitlement.maxLandlines || s.entitlement.maxMobiles ? `, phone numbers: ${s.entitlement.maxLandlines} landline, ${s.entitlement.maxMobiles} mobile` : ""}</div>}
+                {s.pendingPackName && <div className="mt-1 text-sm text-amber-800">Scheduled at renewal: {s.pendingPackName}{s.pendingExtraAgents ? ` + ${s.pendingExtraAgents} extra` : ""}{s.pendingExtraLandlines ? ` + ${s.pendingExtraLandlines} extra landline(s)` : ""}{s.pendingMobileNumbers ? ` + ${s.pendingMobileNumbers} mobile number(s)` : ""}</div>}
                 {canPay && s.daysLeft <= 30 && (
-                  <div className="mt-2"><PayButton order={{ kind: "pack", packId: packs.find(p => p.slug === s.packSlug && p.productName === s.productName)?.id ?? "", extraAgents: s.extraAgents }} label="Renew" disabled={!packs.some(p => p.slug === s.packSlug && p.productName === s.productName)} /></div>
+                  <div className="mt-2"><PayButton order={{ kind: "pack", packId: packs.find(p => p.slug === s.packSlug && p.productName === s.productName)?.id ?? "", extraAgents: s.extraAgents, extraLandlines: s.extraLandlines, mobileNumbers: s.mobileNumbers }} label="Renew" disabled={!packs.some(p => p.slug === s.packSlug && p.productName === s.productName)} /></div>
                 )}
+                {(() => {
+                  const pack = packs.find(p => p.slug === s.packSlug && p.productName === s.productName);
+                  if (!pack || s.access !== "active" || (pack.landlinePricePaise <= 0 && pack.mobilePricePaise <= 0)) return null;
+                  return <NumbersPicker packId={pack.id} extraAgents={s.extraAgents} included={pack.includedNumbers} landlines={s.extraLandlines} mobiles={s.mobileNumbers}
+                    landlinePaise={pack.landlinePricePaise} mobilePaise={pack.mobilePricePaise} canPay={canPay} />;
+                })()}
               </div>
             ))}
           </div>
@@ -61,7 +68,7 @@ export default async function BillingPage() {
             <div key={p.id} className="rounded-lg border bg-white p-4 shadow-sm">
               <div className="font-medium">{p.productName}: {p.name}</div>
               <div className="text-lg">{formatInr(p.pricePaise)} <span className="text-xs text-slate-500">/ year + {settings.gstRatePct}% GST</span></div>
-              <ul className="mt-1 text-sm text-slate-600"><li>{p.maxActiveAgents} active agents</li><li>{p.maxUsers} users</li><li>{p.maxConcurrent} concurrent</li>{p.bundledUnits > 0 && <li>{p.bundledUnits} bundled minutes</li>}</ul>
+              <ul className="mt-1 text-sm text-slate-600"><li>{p.maxActiveAgents} active agents</li><li>{p.maxUsers} users</li><li>{p.maxConcurrent} concurrent</li>{p.bundledUnits > 0 && <li>{p.bundledUnits} bundled minutes</li>}{p.includedNumbers > 0 && <li>{p.includedNumbers} landline phone number{p.includedNumbers === 1 ? "" : "s"} included</li>}</ul>
               <div className="mt-2"><PayButton order={{ kind: "pack", packId: p.id }} label="Choose" variant="secondary" disabled={!canPay} /></div>
             </div>
           ))}

@@ -212,6 +212,22 @@ describe("super admin", () => {
     expect((await pool.query("select 1 from audit_logs where action='admin.pack_grant' and tenant_id=$1", [t])).rowCount).toBe(1);
     await expect(A.grantPack(pool, actor, t, pack, "again")).rejects.toThrow(/already has a running term/);
   });
+  it("phone numbers: allowance from the plan, over-allowance needs a reason, unique, removable, audited", async () => {
+    const add = (e164: string, numberType = "landline", extra: Record<string, unknown> = {}) =>
+      A.addTenantNumber(pool, actor, t, { e164, numberType, provider: "plivo", direction: "both", ...extra });
+    await expect(add("12345")).rejects.toThrow(/\+91/);
+    await add("040 1234 5678");                                    // the Single pack's included landline
+    await expect(add("+914012345679")).rejects.toThrow(/allows 1 landline/);
+    await expect(add("+914012345679", "landline", { overAllowance: true })).rejects.toThrow(/reason/i);
+    await add("+914012345679", "landline", { overAllowance: true, reason: "Pilot" });
+    await expect(add("+919876543210", "mobile")).rejects.toThrow(/allows 0 mobile/);
+    await expect(add("+914012345678", "landline", { overAllowance: true, reason: "x" })).rejects.toThrow(/already in use/);
+    const d = (await A.getTenantDetail(pool, t))!;
+    expect(d.numbers.map((n: { e164: string }) => n.e164)).toEqual(["+914012345678", "+914012345679"]);
+    await A.removeTenantNumber(pool, actor, t, d.numbers[1].id);
+    expect((await pool.query("select action from audit_logs where tenant_id=$1 and action like 'admin.phone_number%' order by created_at", [t])).rows.map(r => r.action))
+      .toEqual(["admin.phone_number_add", "admin.phone_number_add", "admin.phone_number_remove"]);
+  });
   it("tenant status, listing and detail", async () => {
     await A.setTenantStatus(pool, actor, t, "expired");
     expect((await A.listTenants(pool, { search: "wallet co", status: "expired" })).map(x => x.id)).toEqual([t]);

@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { canActivateAgent, type Entitlement } from "@botbricks/core";
-import { MockVoiceProvider, sarvamVoices, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
+import { femaleTeluguAllowed } from "@botbricks/jobs";
+import { isFemaleTeluguVoice, MockVoiceProvider, pipelineVoices, sarvamVoices, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
 import { pool } from "../db";
 import { assembleKnowledge, type KnowledgeBudget } from "./knowledge";
 import { branchAllowed, branchCond, chooseBranch, type BranchIds } from "../auth/branch";
@@ -16,11 +17,13 @@ export interface AgentDetail extends AgentRow { config: AgentConfig; fields: Fie
 /** One shared provider instance for the app (mock for now; swap by config later). */
 const g = globalThis as unknown as { __bbVoice?: VoiceProvider };
 export const getVoiceProvider = (): VoiceProvider => g.__bbVoice ?? (g.__bbVoice = new MockVoiceProvider());
-/** Voices the builder offers: the live provider's (Sarvam voices from SARVAM_VOICES) so the choice reaches real calls; mock otherwise. */
-export const listVoices = async (): Promise<VoiceInfo[]> =>
-  (process.env.VOICE_PROVIDER || "mock").trim().toLowerCase() === "sarvam"
-    ? sarvamVoices(process.env).map(({ id, name, languages }) => ({ id, name, languages }))
-    : getVoiceProvider().listVoices();
+/** Voices the builder offers: the live provider's, so the choice reaches real calls; mock otherwise. */
+export const listVoices = async (tenantId?: string): Promise<VoiceInfo[]> => {
+  const live = (process.env.VOICE_PROVIDER || "mock").trim().toLowerCase();
+  if (live === "pipeline") return pipelineVoices({ femaleTelugu: tenantId ? await femaleTeluguAllowed(pool, tenantId) : false });
+  if (live === "sarvam") return sarvamVoices(process.env).map(({ id, name, languages }) => ({ id, name, languages }));
+  return getVoiceProvider().listVoices();
+};
 export async function providerLanguages(): Promise<string[]> { return [...new Set((await listVoices()).flatMap(v => v.languages))]; }
 
 async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
@@ -177,6 +180,7 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
     if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
+    if (isFemaleTeluguVoice(n.config.voiceId) && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose another voice.");
     const bump = a.status === "active" || a.status === "paused";
     const version = bump ? a.current_version + 1 : a.current_version;
     await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);

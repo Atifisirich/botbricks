@@ -1,13 +1,12 @@
-export const FRAME_BYTES = 160; // 20 ms of G.711 mu-law at 8 kHz
+export const FRAME_BYTES = 640; // 20 ms of 16-bit audio at 16 kHz
 export const FRAME_MS = 20;
-const MULAW_SILENCE = 0xff;
 
-/** Cuts mu-law audio into exact 160-byte frames; the last frame is padded with silence. */
-export function toFrames(mulaw: Uint8Array): Uint8Array[] {
+/** Cuts 16-bit audio into exact 640-byte frames; the last frame is padded with silence. */
+export function toFrames(audio: Uint8Array): Uint8Array[] {
   const out: Uint8Array[] = [];
-  for (let at = 0; at < mulaw.length; at += FRAME_BYTES) {
-    const f = new Uint8Array(FRAME_BYTES).fill(MULAW_SILENCE);
-    f.set(mulaw.subarray(at, Math.min(at + FRAME_BYTES, mulaw.length)));
+  for (let at = 0; at < audio.length; at += FRAME_BYTES) {
+    const f = new Uint8Array(FRAME_BYTES);
+    f.set(audio.subarray(at, Math.min(at + FRAME_BYTES, audio.length)));
     out.push(f);
   }
   return out;
@@ -28,8 +27,8 @@ export class Player {
 
   get playing(): boolean { return this.queue.length > 0 || this.timer !== null; }
 
-  enqueue(mulaw: Uint8Array, onStart?: () => void): void {
-    const frames = toFrames(mulaw);
+  enqueue(audio: Uint8Array, onStart?: () => void): void {
+    const frames = toFrames(audio);
     if (!frames.length) { onStart?.(); return; }
     this.queue.push({ frames, i: 0, onStart });
     if (!this.timer) { this.t0 = this.now(); this.sent = 0; this.tick(); }

@@ -34,11 +34,11 @@ describe("opening", () => {
 });
 
 describe("audio out", () => {
-  it("sends exact 160-byte frames paced at 20 ms", async () => {
-    const { t, engine } = make({ ttsSamples: 1630 }); // 10.19 frames -> 11, last padded
+  it("sends exact 640-byte frames paced at 20 ms", async () => {
+    const { t, engine } = make({ ttsSamples: 3260 }); // 10.19 frames -> 11, last padded
     void engine.start(); await tick(1000);
     expect(t.frames).toHaveLength(11);
-    expect(t.frames.every((fr) => fr.len === 160)).toBe(true);
+    expect(t.frames.every((fr) => fr.len === 640)).toBe(true);
     const gaps = t.frames.slice(1).map((fr, i) => fr.at - t.frames[i]!.at);
     expect(gaps.every((g) => g >= 19 && g <= 21)).toBe(true);
   });
@@ -76,7 +76,7 @@ describe("turn taking", () => {
 
 describe("barge-in", () => {
   it("stops playback and sends clearAudio when the caller talks over the agent", async () => {
-    const { t, engine } = make({ ttsSamples: 16000 }); // 2 s opening = 100 frames
+    const { t, engine } = make({ ttsSamples: 32000 }); // 2 s opening = 100 frames
     void engine.start(); await tick(200);
     const sentBefore = t.frames.length;
     expect(sentBefore).toBeGreaterThan(5); expect(sentBefore).toBeLessThan(20);
@@ -177,4 +177,15 @@ describe("result and extraction", () => {
     expect(f.chatCalls.filter((m) => m[0]!.content.includes("analyse a phone call"))).toHaveLength(2);
   });
   it("parses JSON out of chatter", () => { expect(parseJsonObject('Sure! {"a":1} done')).toEqual({ a: 1 }); });
+});
+
+describe("unclear audio", () => {
+  it("asks the caller to repeat without calling the model, at most once per gap", async () => {
+    const { f, engine } = make({ texts: [""] });
+    void engine.start(); await tick(500);
+    await say(engine); await tick(500);
+    await say(engine); await tick(500);
+    expect(f.spoken.filter((s) => /say that again/i.test(s))).toHaveLength(1);
+    expect(f.chatCalls).toHaveLength(0);
+  });
 });

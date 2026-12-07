@@ -21,11 +21,29 @@ export function gstFor(taxablePaise: number, sellerState: string, buyerState: st
 }
 
 // ---------- plan changes ----------
-export interface PlanPricing { packPricePaise: number; extraAgents: number; addonPricePaise: number }
-export const planPricePaise = (p: PlanPricing) => p.packPricePaise + p.extraAgents * p.addonPricePaise;
+/**
+ * Phone numbers on a plan. The pack includes `included` landlines. A tenant adds `extraLandlines`, and `mobiles`;
+ * each mobile first takes the place of an included landline, so it costs (mobile - landline) until the included ones run out.
+ */
+export interface NumberPlan { included: number; extraLandlines: number; mobiles: number }
+export interface NumberPrices { landlinePaise: number; mobilePaise: number }
+export const numbersPricePaise = (n: NumberPlan, p: NumberPrices) =>
+  n.extraLandlines * p.landlinePaise + n.mobiles * p.mobilePaise - Math.min(n.included, n.mobiles) * p.landlinePaise;
+/** How many numbers of each type the plan allows. */
+export const numberAllowance = (n: NumberPlan) => ({ landlines: n.extraLandlines + Math.max(0, n.included - n.mobiles), mobiles: n.mobiles });
 
-export interface CurrentPlan { packId: string; extraAgents: number; pricePaise: number; startsAt: Date; endsAt: Date; pendingPackId?: string | null; pendingExtraAgents?: number | null }
-export interface TargetPlan { packId: string; extraAgents: number; pricePaise: number }
+export interface PlanPricing {
+  packPricePaise: number; extraAgents: number; addonPricePaise: number;
+  numbers?: NumberPlan; numberPrices?: NumberPrices;
+}
+export const planPricePaise = (p: PlanPricing) =>
+  p.packPricePaise + p.extraAgents * p.addonPricePaise + (p.numbers && p.numberPrices ? numbersPricePaise(p.numbers, p.numberPrices) : 0);
+
+export interface CurrentPlan {
+  packId: string; extraAgents: number; extraLandlines?: number; mobileNumbers?: number; pricePaise: number; startsAt: Date; endsAt: Date;
+  pendingPackId?: string | null; pendingExtraAgents?: number | null;
+}
+export interface TargetPlan { packId: string; extraAgents: number; extraLandlines?: number; mobileNumbers?: number; pricePaise: number }
 export type PlanChange =
   | { kind: "new"; payPaise: number }
   | { kind: "renew"; payPaise: number }
@@ -44,7 +62,8 @@ export function planChange(current: CurrentPlan | null, target: TargetPlan, now:
   if (!current) return { kind: "new", payPaise: target.pricePaise };
   const expired = current.endsAt <= now;
   if (expired) return { kind: "new", payPaise: target.pricePaise };
-  const same = current.packId === target.packId && current.extraAgents === target.extraAgents;
+  const same = current.packId === target.packId && current.extraAgents === target.extraAgents
+    && (current.extraLandlines ?? 0) === (target.extraLandlines ?? 0) && (current.mobileNumbers ?? 0) === (target.mobileNumbers ?? 0);
   if (same) {
     const left = current.endsAt.getTime() - now.getTime();
     if (left > RENEWAL_WINDOW_DAYS * DAY) return { kind: "none", reason: "Your plan is active. Renewal opens 30 days before expiry." };

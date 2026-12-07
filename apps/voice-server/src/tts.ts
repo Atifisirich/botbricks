@@ -1,0 +1,23 @@
+import { KOYAL_PREFIX, sarvamVoiceFor } from "@botbricks/channels";
+import type { TtsProvider } from "@botbricks/voice-engine";
+
+/**
+ * Sends each sentence to the vendor its voice belongs to: "koyal:<id>" to Plivo, anything else to Sarvam.
+ * If Plivo is off or fails, Sarvam says the sentence instead, so a call never goes silent.
+ */
+export function routedTts(sarvam: TtsProvider, plivo: TtsProvider | undefined, log?: (msg: string, extra?: unknown) => void): TtsProvider {
+  return {
+    async synthesize(text, opts, signal) {
+      if (!opts.speaker.startsWith(KOYAL_PREFIX)) return sarvam.synthesize(text, opts, signal);
+      const backup = () => sarvam.synthesize(text, { ...opts, speaker: sarvamVoiceFor(opts.language.split("-")[0]!) }, signal);
+      if (!plivo) return backup();
+      try {
+        return await plivo.synthesize(text, { ...opts, speaker: opts.speaker.slice(KOYAL_PREFIX.length) }, signal);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        log?.("plivo voice failed, using sarvam", e instanceof Error ? e.message : e);
+        return backup();
+      }
+    },
+  };
+}

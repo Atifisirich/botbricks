@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { toE164IN } from "@botbricks/core";
+import { femaleTeluguKey } from "@botbricks/channels";
+import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
 
@@ -39,14 +41,15 @@ export async function getTenantDetail(q: Q, id: string) {
   if (!isUuid(id)) return null;
   const t = (await q.query("select t.*, c.name as category_name from tenants t left join business_categories c on c.id=t.category_id where t.id=$1", [id])).rows[0];
   if (!t) return null;
-  const [wallet, subs, ents, members, txns] = await Promise.all([
+  const [wallet, subs, ents, members, txns, numbers] = await Promise.all([
     q.query("select balance_paise,credit_limit_paise,low_threshold_paise from wallets where tenant_id=$1", [id]),
-    q.query("select s.id,p.name as product,pk.name as pack,s.extra_agents,s.starts_at,s.ends_at,s.status from tenant_subscriptions s join products p on p.id=s.product_id join packs pk on pk.id=s.pack_id where s.tenant_id=$1 order by s.ends_at desc", [id]),
-    q.query("select p.name as product,e.max_active_agents,e.max_users,e.max_concurrent,e.bundled_remaining,e.expires_at from entitlements e join products p on p.id=e.product_id where e.tenant_id=$1", [id]),
+    q.query("select s.id,p.name as product,pk.name as pack,s.extra_agents,s.extra_landlines,s.mobile_numbers,s.starts_at,s.ends_at,s.status from tenant_subscriptions s join products p on p.id=s.product_id join packs pk on pk.id=s.pack_id where s.tenant_id=$1 order by s.ends_at desc", [id]),
+    q.query("select p.name as product,p.slug as product_slug,e.max_active_agents,e.max_users,e.max_concurrent,e.bundled_remaining,e.expires_at,e.max_landlines,e.max_mobiles from entitlements e join products p on p.id=e.product_id where e.tenant_id=$1", [id]),
     q.query("select m.user_id,m.role,pr.email,pr.full_name from memberships m left join profiles pr on pr.user_id=m.user_id where m.tenant_id=$1 order by m.role, pr.email", [id]),
     q.query("select id,amount_paise,kind,ref_type,balance_after_paise,created_at from wallet_transactions where tenant_id=$1 order by created_at desc limit 25", [id]),
+    q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
-  return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows };
+  return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id) };
 }
 
 export async function setTenantStatus(q: Q, actor: Actor, tenantId: string, status: string) {
@@ -55,6 +58,13 @@ export async function setTenantStatus(q: Q, actor: Actor, tenantId: string, stat
   if (!old) throw new UserError("Unknown tenant.");
   await q.query("update tenants set status=$2 where id=$1", [tenantId, status]);
   await writeAudit(q, { ...actor, tenantId }, "admin.tenant_status", "tenant", tenantId, { from: old.status, to: status });
+}
+
+/** Female Telugu voices come from Sarvam and cost more, so the platform admin decides client by client. Off unless set. */
+export async function setFemaleTelugu(q: Q, actor: Actor, tenantId: string, on: boolean) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [femaleTeluguKey(tenantId), JSON.stringify(on)]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.female_telugu_voice", "tenant", tenantId, { on });
 }
 
 /** Manual wallet adjustment: a wallet_transactions row (kind 'adjustment') + balance update, atomically, with a mandatory reason. */
@@ -100,13 +110,14 @@ export async function grantPack(db: Pool, actor: Actor, tenantId: string, packId
 }
 
 /* ---------------- packs / add-ons / rate cards ---------------- */
-export interface PackInput { name: string; pricePaise: number | string; maxActiveAgents: number | string; maxUsers: number | string; maxConcurrent: number | string; bundledUnits: number | string; active: boolean }
+export interface PackInput { name: string; pricePaise: number | string; maxActiveAgents: number | string; maxUsers: number | string; maxConcurrent: number | string; bundledUnits: number | string; includedNumbers?: number | string; active: boolean }
 export async function updatePack(q: Q, actor: Actor, id: string, i: PackInput) {
   if (!isUuid(id)) throw new UserError("Unknown pack.");
   const v = [cleanName(i.name, "Pack name", 60), int(i.pricePaise, "Price", 0), int(i.maxActiveAgents, "Active agents"), int(i.maxUsers, "Users"), int(i.maxConcurrent, "Concurrent calls"), int(i.bundledUnits, "Bundled units")];
-  const r = await q.query("update packs set name=$2, price_paise=$3, max_active_agents=$4, max_users=$5, max_concurrent=$6, bundled_units=$7, active=$8 where id=$1", [id, ...v, !!i.active]);
+  const included = i.includedNumbers === undefined ? null : int(i.includedNumbers, "Included numbers", 0, 100);   // omitted = unchanged
+  const r = await q.query("update packs set name=$2, price_paise=$3, max_active_agents=$4, max_users=$5, max_concurrent=$6, bundled_units=$7, active=$8, included_numbers=coalesce($9, included_numbers) where id=$1", [id, ...v, !!i.active, included]);
   if (!r.rowCount) throw new UserError("Unknown pack.");
-  await writeAudit(q, actor, "admin.pack_update", "pack", id, { name: v[0], price_paise: v[1], max_active_agents: v[2], max_users: v[3], max_concurrent: v[4], bundled_units: v[5], active: !!i.active });
+  await writeAudit(q, actor, "admin.pack_update", "pack", id, { name: v[0], price_paise: v[1], max_active_agents: v[2], max_users: v[3], max_concurrent: v[4], bundled_units: v[5], active: !!i.active, included_numbers: included });
 }
 export async function createPack(q: Q, actor: Actor, productId: string, slug: string, i: PackInput) {
   if (!isUuid(productId)) throw new UserError("Choose a product.");
@@ -114,8 +125,8 @@ export async function createPack(q: Q, actor: Actor, productId: string, slug: st
   if (!/^[a-z][a-z0-9_-]{1,30}$/.test(s)) throw new UserError("Slug: lowercase letters, digits, - or _ (2-31 characters).");
   const dup = await q.query("select 1 from packs where product_id=$1 and slug=$2", [productId, s]);
   if (dup.rowCount) throw new UserError("A pack with this slug already exists for the product.");
-  const id = (await q.query("insert into packs(product_id,slug,name,price_paise,max_active_agents,max_users,max_concurrent,bundled_units,active) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id",
-    [productId, s, cleanName(i.name, "Pack name", 60), int(i.pricePaise, "Price"), int(i.maxActiveAgents, "Active agents"), int(i.maxUsers, "Users"), int(i.maxConcurrent, "Concurrent calls"), int(i.bundledUnits, "Bundled units"), !!i.active])).rows[0].id as string;
+  const id = (await q.query("insert into packs(product_id,slug,name,price_paise,max_active_agents,max_users,max_concurrent,bundled_units,active,included_numbers) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id",
+    [productId, s, cleanName(i.name, "Pack name", 60), int(i.pricePaise, "Price"), int(i.maxActiveAgents, "Active agents"), int(i.maxUsers, "Users"), int(i.maxConcurrent, "Concurrent calls"), int(i.bundledUnits, "Bundled units"), !!i.active, int(i.includedNumbers ?? 0, "Included numbers", 0, 100)])).rows[0].id as string;
   await writeAudit(q, actor, "admin.pack_create", "pack", id, { slug: s });
   return id;
 }
@@ -126,10 +137,13 @@ export async function updateAddon(q: Q, actor: Actor, id: string, i: { name: str
   if (!r.rowCount) throw new UserError("Unknown add-on.");
   await writeAudit(q, actor, "admin.addon_update", "pack_addon", id, { name: v[0], extra_agents: v[1], price_paise: v[2] });
 }
-export async function createAddon(q: Q, actor: Actor, productId: string, i: { name: string; extraAgents: number | string; pricePaise: number | string }) {
+export const ADDON_KINDS = { agent: "Extra agents", landline: "Landline number", mobile: "Mobile number" } as const;
+export async function createAddon(q: Q, actor: Actor, productId: string, i: { name: string; extraAgents: number | string; pricePaise: number | string; kind?: string }) {
   if (!isUuid(productId)) throw new UserError("Choose a product.");
-  const id = (await q.query("insert into pack_addons(product_id,name,extra_agents,price_paise) values ($1,$2,$3,$4) returning id",
-    [productId, cleanName(i.name, "Add-on name", 80), int(i.extraAgents, "Extra agents", 1, 1000), int(i.pricePaise, "Price")])).rows[0].id as string;
+  const kind = i.kind || "agent";
+  if (!(kind in ADDON_KINDS)) throw new UserError("Choose an add-on type.");
+  const id = (await q.query("insert into pack_addons(product_id,name,extra_agents,price_paise,kind) values ($1,$2,$3,$4,$5) returning id",
+    [productId, cleanName(i.name, "Add-on name", 80), kind === "agent" ? int(i.extraAgents, "Extra agents", 1, 1000) : 1, int(i.pricePaise, "Price"), kind])).rows[0].id as string;
   await writeAudit(q, actor, "admin.addon_create", "pack_addon", id, {});
   return id;
 }
@@ -236,4 +250,50 @@ export async function queryAudit(q: Q, f: { tenantId?: string; action?: string; 
   if (f.impersonatedOnly) w.push("a.impersonating_admin_id is not null");
   p.push(Math.min(f.limit ?? 100, 500)); p.push(f.offset ?? 0);
   return (await q.query(`select a.*, t.name as tenant_name from audit_logs a left join tenants t on t.id=a.tenant_id ${w.length ? "where " + w.join(" and ") : ""} order by a.created_at desc, a.id limit $${p.length - 1} offset $${p.length}`, p)).rows;
+}
+
+/* ---------------- phone numbers ---------------- */
+/** A platform number in E.164: +91 and 10 digits (mobile, landline with STD code, or 140/1600 series). */
+export function platformNumberE164(raw: string): string | null {
+  let d = String(raw ?? "").replace(/[^\d+]/g, "");
+  if (d.startsWith("+91")) d = d.slice(3); else if (d.startsWith("0091")) d = d.slice(4); else if (d.startsWith("91") && d.length === 12) d = d.slice(2); else if (d.startsWith("0") && d.length === 11) d = d.slice(1);
+  return /^[1-9]\d{9}$/.test(d) ? `+91${d}` : null;
+}
+export const NUMBER_TYPES = ["landline", "mobile"] as const;
+export const NUMBER_PROVIDERS = ["plivo", "sarvam", "mock"] as const;
+export const NUMBER_DIRECTIONS = ["both", "inbound", "outbound"] as const;
+
+/**
+ * Give a tenant a phone number. The calling plan allows `max_landlines` landlines and `max_mobiles` mobiles (pack's
+ * included numbers plus add-ons); going over needs `overAllowance` and a reason, both audited.
+ */
+export async function addTenantNumber(db: Pool, actor: Actor, tenantId: string,
+  i: { e164: string; numberType: string; provider: string; direction: string; overAllowance?: boolean; reason?: string }): Promise<void> {
+  if (!isUuid(tenantId)) throw new UserError("Unknown tenant.");
+  const e164 = platformNumberE164(i.e164);
+  if (!e164) throw new UserError("Enter the number as +91 and 10 digits.");
+  const type = i.numberType as (typeof NUMBER_TYPES)[number], provider = i.provider as (typeof NUMBER_PROVIDERS)[number], direction = i.direction as (typeof NUMBER_DIRECTIONS)[number];
+  if (!NUMBER_TYPES.includes(type)) throw new UserError("Choose landline or mobile.");
+  if (!NUMBER_PROVIDERS.includes(provider)) throw new UserError("Choose a provider.");
+  if (!NUMBER_DIRECTIONS.includes(direction)) throw new UserError("Choose a direction.");
+  const reason = optText(i.reason, 200);
+  await tx(db, async (c) => {
+    if (!(await c.query("select 1 from tenants where id=$1 for update", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+    if ((await c.query("select 1 from phone_numbers where e164=$1", [e164])).rowCount) throw new UserError("That number is already in use.");
+    const ent = (await c.query("select e.max_landlines, e.max_mobiles from entitlements e join products p on p.id=e.product_id where e.tenant_id=$1 and p.slug='calling'", [tenantId])).rows[0];
+    const allowed = type === "mobile" ? Number(ent?.max_mobiles ?? 0) : Number(ent?.max_landlines ?? 0);
+    const used = Number((await c.query("select count(*) from phone_numbers where tenant_id=$1 and number_type=$2", [tenantId, type])).rows[0].count);
+    const over = used >= allowed;
+    if (over && !i.overAllowance) throw new UserError(`The plan allows ${allowed} ${type} number(s) and ${used} are in use. Tick "over the plan's allowance" to add it anyway.`);
+    if (over && !reason) throw new UserError("Give a reason for going over the plan's allowance.");
+    const id = (await c.query("insert into phone_numbers(tenant_id,e164,provider,direction,number_type) values ($1,$2,$3,$4,$5) returning id",
+      [tenantId, e164, provider, direction, type])).rows[0].id as string;
+    await writeAudit(c, { ...actor, tenantId }, "admin.phone_number_add", "phone_number", id, { e164, number_type: type, provider, direction, over_allowance: over, reason });
+  });
+}
+export async function removeTenantNumber(db: Pool, actor: Actor, tenantId: string, numberId: string): Promise<void> {
+  if (!isUuid(tenantId) || !isUuid(numberId)) throw new UserError("Unknown number.");
+  const r = await db.query("delete from phone_numbers where id=$1 and tenant_id=$2 returning e164", [numberId, tenantId]);
+  if (!r.rowCount) throw new UserError("Unknown number.");
+  await writeAudit(db, { ...actor, tenantId }, "admin.phone_number_remove", "phone_number", numberId, { e164: r.rows[0].e164 });
 }

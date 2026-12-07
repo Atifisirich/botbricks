@@ -15,7 +15,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
   const agent = await getAgent(s.tenantId, id, s.branchIds); // tenant-scoped: another tenant's id is simply "not found"
   if (!agent) notFound();
-  const [voices, langs, tenant] = await Promise.all([listVoices(), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId])]);
+  const [voices, langs, tenant] = await Promise.all([listVoices(s.tenantId), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId])]);
   const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
   const c = agent.config;
   const initial: BuilderInitial = {

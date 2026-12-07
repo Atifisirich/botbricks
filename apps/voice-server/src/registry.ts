@@ -13,7 +13,7 @@ export const callContextSchema = z.object({
 });
 
 export interface CallEntry {
-  ctx: CallContext; registeredAt: number; vobizCallId?: string;
+  ctx: CallContext; registeredAt: number; plivoCallId?: string;
   recordingUrl?: string; finalized: boolean; seenEvents: Set<string>;
 }
 
@@ -34,10 +34,10 @@ export class CallRegistry {
     this.m.set(ctx.conversationId, e); return e;
   }
   get(id: string): CallEntry | undefined { this.prune(); return this.m.get(id); }
-  bindCallId(callId: string, conversationId: string) { this.byCallId.set(callId, conversationId); const e = this.m.get(conversationId); if (e) e.vobizCallId = callId; }
-  byVobizCallId(callId: string): CallEntry | undefined { const id = this.byCallId.get(callId); return id ? this.get(id) : undefined; }
+  bindCallId(callId: string, conversationId: string) { this.byCallId.set(callId, conversationId); const e = this.m.get(conversationId); if (e) e.plivoCallId = callId; }
+  byPlivoCallId(callId: string): CallEntry | undefined { const id = this.byCallId.get(callId); return id ? this.get(id) : undefined; }
   private prune() {
     const cut = this.now() - this.ttlMs;
-    for (const [k, v] of this.m) if (v.registeredAt < cut) { this.m.delete(k); if (v.vobizCallId) this.byCallId.delete(v.vobizCallId); }
+    for (const [k, v] of this.m) if (v.registeredAt < cut) { this.m.delete(k); if (v.plivoCallId) this.byCallId.delete(v.plivoCallId); }
   }
 }

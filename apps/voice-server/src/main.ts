@@ -1,25 +1,38 @@
-import { HttpVobizApi, vobizEnv } from "@botbricks/channels";
-import { SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-engine";
+import { createServer } from "node:http";
+import { HttpPlivoApi, plivoEnv } from "@botbricks/channels";
+import { PlivoTts, SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-engine";
 import { createVoiceServer } from "./server";
+import { routedTts } from "./tts";
 
 const env = process.env;
-const need = (k: string) => { const v = env[k]; if (!v) { console.error(`Missing env ${k}`); process.exit(1); } return v; };
-const apiKey = need("SARVAM_API_KEY");
-const secret = need("WEBHOOK_SIGNING_SECRET");
-const publicUrl = need("VOICE_SERVER_PUBLIC_URL");
-const resultWebhookUrl = need("RESULT_WEBHOOK_URL"); // e.g. https://app.botbricks.in/api/webhooks/voice/vobiz
-const vb = vobizEnv(env);
+const port = Number(env.PORT) || 8080;
+const REQUIRED = ["SARVAM_API_KEY", "WEBHOOK_SIGNING_SECRET", "VOICE_SERVER_PUBLIC_URL", "RESULT_WEBHOOK_URL"];
+const missing = REQUIRED.filter((k) => !env[k]);
+const stopOn = (close: () => Promise<unknown>) => { for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void close().then(() => process.exit(0))); };
 
-const srv = createVoiceServer({
-  secret, publicUrl, resultWebhookUrl,
-  vobiz: vb ? new HttpVobizApi(vb) : undefined,
-  log: (m, x) => console.log(m, x ?? ""),
-  providersFor: () => ({
-    stt: new SarvamStt({ apiKey, model: env.VOICE_STT_MODEL || "saarika:v2.5", mode: env.VOICE_STT_MODE, timeoutMs: 20_000 }),
-    tts: new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace: Number(env.VOICE_TTS_PACE) || undefined, timeoutMs: 20_000 }),
-    chat: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
-  }),
-});
-const port = await srv.listen(Number(env.PORT) || 8080);
-console.log(`voice-server listening on ${port}`);
-for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void srv.close().then(() => process.exit(0)));
+if (missing.length) {
+  // Stay up so the host can be set up first; take no calls until every key is in place.
+  const waiting = createServer((req, res) => { res.writeHead(req.url === "/health" ? 200 : 503); res.end(req.url === "/health" ? "waiting for settings" : "not configured"); });
+  waiting.listen(port, () => console.log(`voice-server waiting for settings: ${missing.join(", ")}`));
+  stopOn(() => new Promise((r) => waiting.close(r)));
+} else {
+  const apiKey = env.SARVAM_API_KEY!;
+  const plivo = plivoEnv(env);
+  const pace = Number(env.VOICE_TTS_PACE) || undefined;
+  // Plivo speaks (cheaper); VOICE_TTS_PROVIDER=sarvam turns that off.
+  const koyal = plivo && env.VOICE_TTS_PROVIDER !== "sarvam" ? new PlivoTts({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace }) : undefined;
+  const srv = createVoiceServer({
+    secret: env.WEBHOOK_SIGNING_SECRET!, publicUrl: env.VOICE_SERVER_PUBLIC_URL!,
+    resultWebhookUrl: env.RESULT_WEBHOOK_URL!, // https://<app>/api/webhooks/voice/engine
+    plivo: plivo ? new HttpPlivoApi(plivo) : undefined,
+    log: (m, x) => console.log(m, x ?? ""),
+    providersFor: () => ({
+      stt: new SarvamStt({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE, timeoutMs: 20_000 }),
+      tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? "")),
+      chat: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
+    }),
+  });
+  await srv.listen(port);
+  console.log(`voice-server listening on ${port}`);
+  stopOn(() => srv.close());
+}

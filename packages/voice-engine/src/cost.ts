@@ -14,14 +14,16 @@ export interface RateCard {
   sttPerMinute: number;
   /** Sarvam Bulbul v4 Flash, per 1,000 characters. Sarvam's two pages say 1.00 and 2.00. */
   ttsPer1kChars: number;
+  /** Plivo Koyal, per 1,000 characters (Plivo console, Dec 2026; its blog says per minute, about the same). */
+  ttsKoyalPer1kChars: number;
   llmInputPerM: number;
   llmCachedPerM: number;
   llmOutputPerM: number;
-  /** Phone provider's voice rate per minute. Vobiz publishes no India rate yet (quote requested); 0.65 is the highest figure it shows. */
+  /** Phone provider's voice rate per minute. Plivo India: Rs 0.38 (Dec 2026). */
   telephonyPerMinute: number;
-  /** Vobiz bills WebSocket streaming separately: $0.0034 per minute per stream. */
+  /** Separate audio-streaming charge. Not confirmed for Plivo, so a cautious $0.0034 per minute is kept. */
   streamingPerMinute: number;
-  /** Phone minutes are rounded up to this many seconds. Unknown for Vobiz, so a whole minute is assumed. */
+  /** Phone minutes are rounded up to this many seconds. Not confirmed for Plivo, so a whole minute is assumed. */
   telephonyStepSec: number;
 }
 
@@ -38,14 +40,15 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
   return {
     sttPerMinute: num(env.VOICE_STT_INR_PER_MIN, 0.49),
     ttsPer1kChars: num(env.VOICE_TTS_INR_PER_1K, 2.0),
+    ttsKoyalPer1kChars: num(env.VOICE_TTS_KOYAL_INR_PER_1K, 0.65),
     // Sarvam 105B (introductory price, promised through the end of 2026): Rs 10 in, 0.25 cached, 25 out per million tokens.
     // Gemini 3.5 Flash-Lite: $0.30 in, $0.03 cached, $2.50 out per million tokens.
     llmInputPerM: num(env.VOICE_LLM_IN_INR_PER_M, sarvam ? 10 : 0.3 * usdInr),
     llmCachedPerM: num(env.VOICE_LLM_CACHED_INR_PER_M, sarvam ? 0.25 : 0.03 * usdInr),
     llmOutputPerM: num(env.VOICE_LLM_OUT_INR_PER_M, sarvam ? 25 : 2.5 * usdInr),
-    telephonyPerMinute: num(env.VOBIZ_VOICE_INR_PER_MIN, 0.65),
-    streamingPerMinute: num(env.VOBIZ_STREAM_INR_PER_MIN, 0.0034 * usdInr),
-    telephonyStepSec: num(env.VOBIZ_BILLING_STEP_SEC, 60) || 60,
+    telephonyPerMinute: num(env.PLIVO_VOICE_INR_PER_MIN, 0.38),
+    streamingPerMinute: num(env.PLIVO_STREAM_INR_PER_MIN, 0.0034 * usdInr),
+    telephonyStepSec: num(env.PLIVO_BILLING_STEP_SEC, 60) || 60,
   };
 }
 
@@ -63,7 +66,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function costOf(usage: Usage, card: RateCard): CostBreakdown {
   const stt = (usage.sttSeconds / 60) * card.sttPerMinute;
-  const tts = (usage.ttsChars / 1000) * card.ttsPer1kChars;
+  const tts = (usage.ttsChars / 1000) * card.ttsPer1kChars + (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars;
   const freshInput = Math.max(0, usage.llmInputTokens - usage.llmCachedTokens);
   const llm = (freshInput * card.llmInputPerM + usage.llmCachedTokens * card.llmCachedPerM + usage.llmOutputTokens * card.llmOutputPerM) / 1_000_000;
   const billedSeconds = usage.streamSeconds > 0 ? Math.ceil(usage.streamSeconds / card.telephonyStepSec) * card.telephonyStepSec : 0;

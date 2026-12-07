@@ -1,4 +1,4 @@
-import { mulawEncode, type ChatDelta, type ChatMessage, type VoiceProviders } from "@botbricks/voice-engine";
+import { pcmToBytes, type ChatDelta, type ChatMessage, type VoiceProviders } from "@botbricks/voice-engine";
 import type { AgentSnapshot, CallContext } from "@botbricks/channels";
 import type { CallTransport } from "../src/engine";
 
@@ -40,10 +40,12 @@ export function transport(): FakeTransport {
   return t;
 }
 
-/** 20 ms mu-law frames: a loud tone (speech) or digital silence. */
-const tone = mulawEncode(Int16Array.from({ length: 160 }, (_, i) => Math.round(9000 * Math.sin((i / 160) * Math.PI * 8))));
+/** 20 ms of 16 kHz audio: a loud tone (speech) or silence. */
+const tone = Int16Array.from({ length: 320 }, (_, i) => Math.round(9000 * Math.sin((i / 320) * Math.PI * 16)));
 export const speechFrame = () => tone;
-export const silenceFrame = () => new Uint8Array(160).fill(0xff);
-export function feed(engine: { onAudio(b: Uint8Array): void }, kind: "speech" | "silence", ms: number) {
+export const silenceFrame = () => new Int16Array(320);
+/** The same frame as the bytes on the wire. */
+export const wire = (pcm: Int16Array) => pcmToBytes(pcm).toString("base64");
+export function feed(engine: { onAudio(p: Int16Array): void }, kind: "speech" | "silence", ms: number) {
   for (let i = 0; i < ms / 20; i++) engine.onAudio(kind === "speech" ? speechFrame() : silenceFrame());
 }

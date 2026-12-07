@@ -2,13 +2,15 @@ import { requirePlatformAdminSession } from "@/lib/session";
 import { formatInr } from "@botbricks/core";
 import { notFound } from "next/navigation";
 import { pool } from "@/lib/db";
-import { getTenantDetail, grantablePacks } from "@/lib/auth/admin";
+import { NUMBER_DIRECTIONS, NUMBER_PROVIDERS, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { adjustWalletAction, grantPackAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantStatusAction, startImpersonationAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 const inr = (p: number | string) => formatInr(p);
 const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
+const numbersBought = (s: { extra_landlines?: number; mobile_numbers?: number }) =>
+  [s.extra_landlines ? `${s.extra_landlines} landline` : "", s.mobile_numbers ? `${s.mobile_numbers} mobile` : ""].filter(Boolean).join(", ") || "None";
 
 export default async function TenantDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   await requirePlatformAdminSession();   // layouts are not re-run on client navigation: every page checks itself
@@ -16,6 +18,8 @@ export default async function TenantDetail({ params, searchParams }: { params: P
   const [d, packs] = await Promise.all([getTenantDetail(pool, id), grantablePacks(pool)]);
   if (!d) notFound();
   const t = d.tenant;
+  const calling = d.entitlements.find(e => e.product_slug === "calling");
+  const used = (type: string) => d.numbers.filter(n => n.number_type === type).length;
   return (
     <Page nav={false} title={t.name} subtitle={`${t.category_name ?? "No category"} · state ${t.state_code ?? "?"} · GSTIN ${t.gstin ?? "none"} · status ${t.status}`} flash={{ error: one(sp.error), ok: one(sp.ok) }}>
       <div className="grid gap-4 md:grid-cols-2">
@@ -33,10 +37,10 @@ export default async function TenantDetail({ params, searchParams }: { params: P
       </div>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-2 font-medium">Subscriptions and entitlements</h2>
-        <table className="w-full text-sm"><thead><tr><th className={th}>Product</th><th className={th}>Pack</th><th className={th}>Extra agents</th><th className={th}>Term</th><th className={th}>Status</th></tr></thead>
-          <tbody>{d.subscriptions.map(s => <tr key={s.id} className="border-t"><td className="py-1">{s.product}</td><td>{s.pack}</td><td>{s.extra_agents}</td><td>{day(s.starts_at)} to {day(s.ends_at)}</td><td>{s.status}</td></tr>)}
-            {d.subscriptions.length === 0 && <tr><td colSpan={5} className="py-2 text-slate-500">No subscriptions.</td></tr>}</tbody></table>
-        {d.entitlements.map(e => <p key={e.product} className="mt-2 text-xs text-slate-600">{e.product}: {e.max_active_agents} agents, {e.max_users} users, {e.max_concurrent} concurrent{e.expires_at ? `, expires ${day(e.expires_at)}` : ""}</p>)}
+        <table className="w-full text-sm"><thead><tr><th className={th}>Product</th><th className={th}>Pack</th><th className={th}>Extra agents</th><th className={th}>Numbers bought</th><th className={th}>Term</th><th className={th}>Status</th></tr></thead>
+          <tbody>{d.subscriptions.map(s => <tr key={s.id} className="border-t"><td className="py-1">{s.product}</td><td>{s.pack}</td><td>{s.extra_agents}</td><td>{numbersBought(s)}</td><td>{day(s.starts_at)} to {day(s.ends_at)}</td><td>{s.status}</td></tr>)}
+            {d.subscriptions.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No subscriptions.</td></tr>}</tbody></table>
+        {d.entitlements.map(e => <p key={e.product} className="mt-2 text-xs text-slate-600">{e.product}: {e.max_active_agents} agents, {e.max_users} users, {e.max_concurrent} concurrent{e.max_landlines || e.max_mobiles ? `, numbers: ${e.max_landlines} landline, ${e.max_mobiles} mobile` : ""}{e.expires_at ? `, expires ${day(e.expires_at)}` : ""}</p>)}
         <form action={grantPackAction} className="mt-4 grid gap-2 border-t pt-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <input type="hidden" name="tenantId" value={id} />
           <div><label className={labelCls} htmlFor="packId">Grant a pack without payment (one year)</label>
@@ -46,6 +50,27 @@ export default async function TenantDetail({ params, searchParams }: { params: P
             </select></div>
           <Field label="Reason (audited)" name="reason" required placeholder="Owner testing" />
           <button className={btn}>Grant pack</button>
+        </form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Female Telugu voices: {d.femaleTelugu ? "On" : "Off"}</h2>
+        <p className="mb-2 text-xs text-slate-500">These come from Sarvam and cost about Rs 0.60 more per call minute than the other voices. When off, this client cannot choose them and agents already using one speak with the automatic voice. Applies to calls through your own pipeline.</p>
+        <form action={setFemaleTeluguAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="on" value={d.femaleTelugu ? "false" : "true"} /><button className={d.femaleTelugu ? btnDanger : btn}>{d.femaleTelugu ? "Switch off" : "Switch on"}</button></form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Phone numbers</h2>
+        <p className="mb-2 text-xs text-slate-500">{calling ? `The calling plan allows ${calling.max_landlines} landline and ${calling.max_mobiles} mobile number(s). In use: ${used("landline")} landline, ${used("mobile")} mobile.` : "No calling plan: any number added here is over the allowance."} Buy the number from Plivo and import it into Sarvam first, then add it here; the tenant points it at an agent.</p>
+        <table className="w-full text-sm"><thead><tr><th className={th}>Number</th><th className={th}>Type</th><th className={th}>Provider</th><th className={th}>Direction</th><th className={th}>Agent</th><th className={th} /></tr></thead>
+          <tbody>{d.numbers.map(n => <tr key={n.id} className="border-t"><td className="py-1 font-mono">{n.e164}</td><td>{n.number_type}</td><td>{n.provider}</td><td>{n.direction}</td><td>{n.agent_name ?? "Not attached"}</td>
+            <td className="text-right"><form action={removeTenantNumberAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="numberId" value={n.id} /><button className={btnDanger}>Remove</button></form></td></tr>)}
+            {d.numbers.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No numbers.</td></tr>}</tbody></table>
+        <form action={addTenantNumberAction} className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
+          <input type="hidden" name="tenantId" value={id} />
+          <Field label="Number" name="e164" required placeholder="+918064260890" />
+          <div><label className={labelCls} htmlFor="numberType">Type</label><select id="numberType" name="numberType" className={inputCls}><option value="landline">Landline</option><option value="mobile">Mobile</option></select></div>
+          <div><label className={labelCls} htmlFor="provider">Provider</label><select id="provider" name="provider" className={inputCls}>{NUMBER_PROVIDERS.map(p => <option key={p} value={p}>{p}</option>)}</select></div>
+          <div><label className={labelCls} htmlFor="direction">Direction</label><select id="direction" name="direction" className={inputCls}>{NUMBER_DIRECTIONS.map(p => <option key={p} value={p}>{p}</option>)}</select></div>
+          <label className="text-sm"><input type="checkbox" name="overAllowance" /> Over the plan&apos;s allowance</label>
+          <Field label="Reason (if over)" name="reason" />
+          <button className={btn}>Add number</button>
         </form></section>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">

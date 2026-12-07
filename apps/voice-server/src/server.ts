@@ -2,13 +2,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   buildStreamXml, callToken, callTokenValid, verifySignedRequest,
-  type CallContext, type ConversationResult, type VobizApi, type VoiceResultEnvelope,
+  type CallContext, type ConversationResult, type PlivoApi, type VoiceResultEnvelope,
 } from "@botbricks/channels";
 import type { VoiceProviders } from "@botbricks/voice-engine";
 import { CallEngine, type CallEnd, type EngineConfig } from "./engine";
 import { deliverEnvelope } from "./deliver";
 import { CallRegistry, callContextSchema, type CallEntry } from "./registry";
-import { encodeClearAudio, encodePlayAudio, encodeStop, parseInbound } from "./wire";
+import { encodeClearAudio, encodePlayAudio, parseInbound, PcmReader } from "./wire";
 
 export interface ServerDeps {
   /** Shared secret (WEBHOOK_SIGNING_SECRET): signs/verifies internal + result webhooks and derives per-call tokens. */
@@ -18,7 +18,7 @@ export interface ServerDeps {
   /** BotBricks endpoint receiving ConversationResult envelopes. */
   resultWebhookUrl: string;
   providersFor: (ctx: CallContext) => VoiceProviders;
-  vobiz?: VobizApi;
+  plivo?: PlivoApi;
   fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void>;
   engineConfig?: Partial<EngineConfig>; now?: () => number;
   webhookAttempts?: number; webhookBaseDelayMs?: number;
@@ -33,7 +33,7 @@ async function readBody(req: IncomingMessage, limit = 1_000_000): Promise<string
   for await (const c of req) { n += (c as Buffer).length; if (n > limit) throw new Error("body too large"); chunks.push(c as Buffer); }
   return Buffer.concat(chunks).toString("utf8");
 }
-/** Vobiz callbacks may be form-encoded or JSON. TODO(verify-against-docs): which one, and the field names used below. */
+/** Plivo posts callbacks form-encoded; JSON is accepted too. */
 function parseFields(raw: string, contentType: string | undefined): Fields {
   try {
     if ((contentType ?? "").includes("json") || raw.trim().startsWith("{")) {
@@ -46,6 +46,12 @@ function parseFields(raw: string, contentType: string | undefined): Fields {
 
 const NO_CONNECT: Record<string, ConversationResult["status"]> = { no_answer: "no_answer", noanswer: "no_answer", "no-answer": "no_answer", timeout: "no_answer", busy: "busy", failed: "failed", rejected: "failed", cancel: "failed", canceled: "failed", cancelled: "failed" };
 const ENDED = new Set(["completed", "hangup", "ended", "complete"]);
+/** Why a call that ended without ever opening a stream did not connect. */
+function unanswered(f: Fields): ConversationResult["status"] {
+  const cause = (pick(f, ["HangupCauseName", "HangupCause"]) ?? "").toLowerCase();
+  if (cause.includes("busy")) return "busy";
+  return /no.?answer|timeout|timed out|cancel/.test(cause) ? "no_answer" : "failed";
+}
 
 export function createVoiceServer(d: ServerDeps) {
   const registry = new CallRegistry(undefined, d.now);
@@ -73,7 +79,7 @@ export function createVoiceServer(d: ServerDeps) {
   const http = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://x");
-      if (req.method === "GET" && url.pathname === "/healthz") return send(res, 200, "ok");
+      if (req.method === "GET" && url.pathname === "/health") return send(res, 200, "ok");
       if (req.method !== "POST") return send(res, 405);
       const raw = await readBody(req);
 
@@ -93,29 +99,29 @@ export function createVoiceServer(d: ServerDeps) {
       const callId = pick(f, ["CallUUID", "call_uuid", "CallSid"]);
       if (callId) registry.bindCallId(callId, id);
 
-      if (url.pathname === "/vobiz/answer") {
-        // Idempotent: Vobiz may fetch the answer URL again; it always gets the same XML.
-        const xml = buildStreamXml({ wssUrl: `${wsBase}/ws?${q(id)}`, ...(entry.ctx.recording ? { recordCallbackUrl: `${base}/vobiz/recording?${q(id)}` } : {}), maxRecordSeconds: entry.ctx.agent.maxDurationSec + 60 });
+      if (url.pathname === "/plivo/answer") {
+        // Idempotent: Plivo may fetch the answer URL again; it always gets the same XML.
+        const xml = buildStreamXml({ wssUrl: `${wsBase}/ws?${q(id)}`, ...(entry.ctx.recording ? { recordCallbackUrl: `${base}/plivo/recording?${q(id)}` } : {}), maxRecordSeconds: entry.ctx.agent.maxDurationSec + 60 });
         return send(res, 200, xml, "text/xml");
       }
 
-      if (url.pathname === "/vobiz/events") {
-        const status = (pick(f, ["CallStatus", "call_status", "status", "Event"]) ?? "").toLowerCase();
-        const key = `${pick(f, ["EventId", "event_id"]) ?? callId ?? ""}:${status}`;
+      if (url.pathname === "/plivo/events") {
+        // Machine detection posts here too, with Machine=true while the call is still "in-progress".
+        const machine = pick(f, ["Machine"])?.toLowerCase() === "true";
+        const status = machine ? "machine" : (pick(f, ["CallStatus", "call_status", "status"]) ?? "").toLowerCase();
+        const key = `${callId ?? ""}:${status}`;
         if (entry.seenEvents.has(key)) return send(res, 200, "duplicate");
         entry.seenEvents.add(key);
         const live = sessions.get(id);
-        if (ENDED.has(status)) {
+        if (machine) { if (live) void live.engine.voicemailDetected(); }
+        else if (ENDED.has(status)) {
           if (live) void live.engine.end("remote_hangup");
-          else if (!entry.finalized) void finalizeWithoutCall(entry, "failed");
+          else if (!entry.finalized) void finalizeWithoutCall(entry, unanswered(f));
         } else if (NO_CONNECT[status] && !live && !entry.finalized) void finalizeWithoutCall(entry, NO_CONNECT[status]!);
-        // TODO(verify-against-docs): machine-detection event name -> live.engine.voicemailDetected()
-        else if (/machine|voicemail/.test(status) && live) void live.engine.voicemailDetected();
         return send(res, 200, "ok");
       }
 
-      if (url.pathname === "/vobiz/recording") {
-        // TODO(verify-against-docs): recording callback field name.
+      if (url.pathname === "/plivo/recording") {
         const rec = pick(f, ["RecordUrl", "record_url", "recording_url", "RecordingUrl", "url"]);
         if (!rec) return send(res, 400, "no recording url");
         if (entry.recordingUrl === rec) return send(res, 200, "duplicate");
@@ -143,6 +149,7 @@ export function createVoiceServer(d: ServerDeps) {
   function onConnection(ws: WebSocket, id: string) {
     const entry = registry.get(id)!;
     let engine: CallEngine | null = null, streamId: string | undefined, callId: string | undefined;
+    const pcm = new PcmReader();
     const safe = (s: string) => { if (ws.readyState === ws.OPEN) ws.send(s); };
     ws.on("message", (data) => {
       const m = parseInbound(data.toString());
@@ -156,13 +163,14 @@ export function createVoiceServer(d: ServerDeps) {
           transport: {
             sendFrame: (fr) => safe(encodePlayAudio(fr, streamId)),
             clearAudio: () => safe(encodeClearAudio(streamId)),
-            hangup: () => { safe(encodeStop(streamId)); if (callId && d.vobiz) void d.vobiz.hangup(callId).catch(() => undefined); setTimeout(() => ws.close(), 200).unref(); },
+            // Closing the stream ends the call (keepCallAlive); the API hangup covers a socket that lingers.
+            hangup: () => { if (callId && d.plivo) void d.plivo.hangup(callId).catch(() => undefined); setTimeout(() => ws.close(), 200).unref(); },
           },
         });
         sessions.set(id, { engine, ws });
         void engine.done.then((end) => finalize(entry, end));
         void engine.start();
-      } else if (m.type === "media") engine?.onAudio(m.audio);
+      } else if (m.type === "media") engine?.onAudio(pcm.read(m.audio));
       else if (m.type === "stop") void engine?.end("remote_hangup");
     });
     ws.on("close", () => { void engine?.end("remote_hangup"); });

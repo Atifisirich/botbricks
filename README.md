@@ -27,7 +27,7 @@ flowchart LR
   WK -->|VoiceProvider interface| P{Provider}
   P --> M[mock]
   P --> S[Sarvam managed agents]
-  P --> V[apps/voice-server<br/>Vobiz stream + STT/LLM/TTS]
+  P --> V[apps/voice-server<br/>Plivo stream + STT/LLM/TTS]
   S -->|signed webhook| W
   V --> DB
 ```
@@ -65,9 +65,9 @@ Copy `.env.example`; it is the source of truth and is commented.
 | `DEMO_TENANT_ID`, `DEMO_USER_ID`, `DEMO_ROLE` | until auth | Placeholder session |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | AI dashboards | OpenAI-compatible endpoint |
 | `GBP_ENABLED`, `GOOGLE_GBP_CLIENT_ID`, `GOOGLE_GBP_CLIENT_SECRET`, `GOOGLE_GBP_REDIRECT_URL`, `GBP_TOKEN_KEY` | Google Business Profile | Feature flag, OAuth client, 32-byte key encrypting per-tenant Google tokens (see DECISIONS GBP-1..10) |
-| `VOICE_PROVIDER_DEFAULT` | always | `mock`, `sarvam` or `vobiz_pipecat` |
+| `VOICE_PROVIDER` | always | `mock`, `sarvam` or `pipeline` |
 | `SARVAM_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`, `SARVAM_APP_VERSION`, `SARVAM_CONNECTION_ID`, `SARVAM_AGENT_NUMBER` | Sarvam | Managed agent app + telephony |
-| `VOBIZ_*`, `VOICE_SERVER_PUBLIC_URL`, `VOICE_STT_*`, `VOICE_TTS_*`, `VOICE_LLM_*`, `USD_INR`, `*_INR_*` | own pipeline | Vobiz telephony, voice server and cost meter |
+| `PLIVO_*`, `VOICE_SERVER_PUBLIC_URL`, `VOICE_STT_*`, `VOICE_TTS_*`, `VOICE_LLM_*`, `USD_INR`, `*_INR_*` | own pipeline | Plivo telephony, voice server and cost meter |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_ALLOW_TEST` | billing | Payments; test keys are refused in production unless allowed |
 | `RESEND_API_KEY`, `EMAIL_FROM`, `SENTRY_DSN` | reserved | Not read by code yet |
 
@@ -90,7 +90,7 @@ Full checklist: [DEPLOYMENT.md](DEPLOYMENT.md). Summary:
 `VOICE_PROVIDER_DEFAULT` picks the provider behind the `VoiceProvider` interface; agents and campaigns do not change.
 * `mock`: simulated calls, no network, deterministic; default for dev, demos and tests.
 * `sarvam`: Sarvam managed voice agents (adapter A). One shared Sarvam app serves all tenants.
-* `vobiz_pipecat`: our own pipeline (Vobiz telephony into `apps/voice-server`).
+* `pipeline`: our own pipeline (Plivo telephony into `apps/voice-server`). Outbound only.
 
 ### Sarvam setup
 1. Create an app in the Sarvam Voice Agents dashboard and paste the instructions from [docs/sarvam-app-instructions.md](docs/sarvam-app-instructions.md).
@@ -132,7 +132,7 @@ await safeEmit(() => emitWorkflowEvent(pool, { tenantId, type: "gbp.review.recei
 ## Roadmap
 1. Supabase auth, team invites, super-admin console.
 2. Runtime wiring: dispatcher + post-call in production, provider webhooks, cron routes.
-3. Own voice pipeline in production (Vobiz stream server).
+3. Own voice pipeline in production (host `apps/voice-server`, test with Plivo).
 4. WhatsApp Business agents, then Google Business Profile agents, then Workflow builder.
 5. Email notifications (Resend), Sentry, recording storage and signed playback.
 

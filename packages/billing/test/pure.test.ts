@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { chargeUsage, deductWallet, prorateUpgrade, computeGst, financialYear } from "@botbricks/core";
 import { RazorpayProvider, razorpayFromEnv, hmacMatches } from "../src/razorpay";
-import { accessState, dueReminder, financialYearIst, formatInr, gstFor, paiseToDecimal, planChange, planPricePaise, RENEWAL_WINDOW_DAYS } from "../src/pure";
+import { accessState, dueReminder, financialYearIst, formatInr, gstFor, numberAllowance, numbersPricePaise, paiseToDecimal, planChange, planPricePaise, RENEWAL_WINDOW_DAYS } from "../src/pure";
+import { planExtrasLabel } from "../src/orders";
 import { groupFinance, perUnitMargin, pct, toCsv, totalsOf, financeCsv, type FinanceRow } from "../src/finance";
 import { storedGst } from "../src/settle";
 import { FakeRazorpay, KEY_ID, KEY_SECRET, WEBHOOK_SECRET, checkoutSig, sign } from "./fake-razorpay";
@@ -177,5 +178,39 @@ describe("margin math", () => {
     expect(toCsv(["a", "b"], [['x,"y"', "=cmd()"], ["-5.00", "ok"]])).toBe('a,b\r\n"x,""y""",\'=cmd()\r\n-5.00,ok\r\n');
     const csv = financeCsv(groupFinance([row({ usageRevenuePaise: 1234, providerCostPaise: 234 })], "tenant"), "tenant");
     expect(csv).toContain("Acme,0.00,12.34,12.34,2.34,10.00,81.04,0,GST excluded");
+  });
+});
+
+describe("phone numbers on a plan", () => {
+  const prices = { landlinePaise: 900_000, mobilePaise: 1_800_000 };
+  it("the included landline is free; extras and mobiles are priced, a mobile first replacing an included landline", () => {
+    expect(numbersPricePaise({ included: 1, extraLandlines: 0, mobiles: 0 }, prices)).toBe(0);
+    expect(numbersPricePaise({ included: 1, extraLandlines: 1, mobiles: 0 }, prices)).toBe(900_000);
+    expect(numbersPricePaise({ included: 1, extraLandlines: 0, mobiles: 1 }, prices)).toBe(900_000);       // upgrade: 18,000 - 9,000
+    expect(numbersPricePaise({ included: 1, extraLandlines: 1, mobiles: 1 }, prices)).toBe(1_800_000);
+    expect(numbersPricePaise({ included: 1, extraLandlines: 0, mobiles: 2 }, prices)).toBe(2_700_000);
+    expect(numbersPricePaise({ included: 0, extraLandlines: 0, mobiles: 1 }, prices)).toBe(1_800_000);
+  });
+  it("allowance counts the included landlines a mobile did not replace", () => {
+    expect(numberAllowance({ included: 1, extraLandlines: 0, mobiles: 0 })).toEqual({ landlines: 1, mobiles: 0 });
+    expect(numberAllowance({ included: 1, extraLandlines: 0, mobiles: 1 })).toEqual({ landlines: 0, mobiles: 1 });
+    expect(numberAllowance({ included: 1, extraLandlines: 2, mobiles: 3 })).toEqual({ landlines: 2, mobiles: 3 });
+  });
+  it("plan price adds numbers to pack and agents", () => {
+    expect(planPricePaise({ packPricePaise: 3_000_000, extraAgents: 1, addonPricePaise: 1_000_000, numbers: { included: 1, extraLandlines: 1, mobiles: 0 }, numberPrices: prices })).toBe(4_900_000);
+    expect(planPricePaise({ packPricePaise: 3_000_000, extraAgents: 0, addonPricePaise: 0 })).toBe(3_000_000);
+  });
+  it("adding a number mid-term is a pro-rated upgrade; removing one waits for renewal; same numbers is not a change", () => {
+    const now = D("2026-07-01T00:00:00Z");
+    const cur = { packId: "p", extraAgents: 0, extraLandlines: 0, mobileNumbers: 0, pricePaise: 3_000_000, startsAt: D("2026-01-01T00:00:00Z"), endsAt: D("2027-01-01T00:00:00Z") };
+    const add = planChange(cur, { packId: "p", extraAgents: 0, extraLandlines: 1, mobileNumbers: 0, pricePaise: 3_900_000 }, now);
+    expect(add.kind).toBe("upgrade");
+    expect(add.kind === "upgrade" && add.payPaise > 0 && add.payPaise < 900_000).toBe(true);
+    expect(planChange({ ...cur, extraLandlines: 1, pricePaise: 3_900_000 }, { packId: "p", extraAgents: 0, extraLandlines: 0, mobileNumbers: 0, pricePaise: 3_000_000 }, now).kind).toBe("downgrade");
+    expect(planChange(cur, { packId: "p", extraAgents: 0, extraLandlines: 0, mobileNumbers: 0, pricePaise: 3_000_000 }, now).kind).toBe("none");
+  });
+  it("labels the extras on orders and invoices", () => {
+    expect(planExtrasLabel(0, 0, 0)).toBe("");
+    expect(planExtrasLabel(1, 2, 1)).toBe(" + 1 extra agent(s) + 2 extra landline(s) + 1 mobile number(s)");
   });
 });

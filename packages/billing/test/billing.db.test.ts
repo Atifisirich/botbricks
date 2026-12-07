@@ -211,6 +211,33 @@ describe("pack purchase, upgrade, downgrade, renewal, expiry", () => {
     expect((await pool.query("select status from tenants where id=$1", [t])).rows[0].status).toBe("active");
   });
 
+  it("phone numbers: one landline included, extras bought with the pack, a mobile added mid-year pro-rated, removal at renewal", async () => {
+    const t = await tenant("36");
+    expect((await buy(t, "single", 0, T0)).o.amountPaise).toBe(3_540_000);
+    expect(await ent(t)).toMatchObject({ max_landlines: 1, max_mobiles: 0 });
+
+    const t2 = await tenant("36");
+    const o = started(await startPackPurchase(deps(T0), { tenantId: t2, packId: pk.single!, extraLandlines: 1, mobileNumbers: 1 }));
+    expect(o.basePaise).toBe(3_000_000 + 900_000 + 1_800_000 - 900_000);     // pack + extra landline + mobile replacing the included landline
+    expect(o.description).toContain("1 extra landline(s) + 1 mobile number(s)");
+    await settlePayment(deps(T0), o.orderId, fake.pay(o.orderId).id);
+    expect(await ent(t2)).toMatchObject({ max_landlines: 1, max_mobiles: 1 });
+    expect((await sub(t2))[0]).toMatchObject({ extra_landlines: 1, mobile_numbers: 1 });
+
+    const mid = new Date(T0.getTime() + 182 * DAY);
+    const up = started(await startPackPurchase(deps(mid), { tenantId: t2, packId: pk.single!, extraLandlines: 1, mobileNumbers: 2 }));
+    expect(up.purpose).toBe("upgrade");
+    expect(up.basePaise).toBeGreaterThan(800_000); expect(up.basePaise).toBeLessThan(1_000_000);   // about half a year of Rs 18,000
+    await settlePayment(deps(mid), up.orderId, fake.pay(up.orderId).id);
+    expect(await ent(t2)).toMatchObject({ max_landlines: 1, max_mobiles: 2 });
+
+    const down = await startPackPurchase(deps(mid), { tenantId: t2, packId: pk.single!, extraLandlines: 0, mobileNumbers: 0 });
+    expect(down).toMatchObject({ ok: true, scheduled: true });
+    expect((await sub(t2))[0]).toMatchObject({ pending_extra_landlines: 0, pending_mobile_numbers: 0, mobile_numbers: 2 });
+    expect(await ent(t2)).toMatchObject({ max_mobiles: 2 });
+    expect(await startPackPurchase(deps(mid), { tenantId: t2, packId: pk.single!, mobileNumbers: 99 })).toMatchObject({ ok: false });
+  });
+
   it("extra agents add-on increases the agent cap and price", async () => {
     const t = await tenant();
     const { o } = await buy(t, "single", 2, T0);

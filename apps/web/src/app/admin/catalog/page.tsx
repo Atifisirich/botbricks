@@ -1,6 +1,7 @@
 import { requirePlatformAdminSession } from "@/lib/session";
 import { pool } from "@/lib/db";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, one, type SP } from "@/lib/auth/ui";
+import { ADDON_KINDS } from "@/lib/auth/admin";
 import { createAddonAction, createPackAction, deleteRateCardAction, saveRateCardAction, updateAddonAction, updatePackAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,7 @@ function PackFields({ p }: { p?: Record<string, any> }) {
     <Field label="Name" name="name" defaultValue={p?.name} required /><Field label="Price (Rs/yr)" name="priceRupees" defaultValue={p ? rs(p.price_paise) : "0"} required />
     <Field label="Agents" name="maxActiveAgents" defaultValue={p?.max_active_agents ?? 1} required /><Field label="Users" name="maxUsers" defaultValue={p?.max_users ?? 1} required />
     <Field label="Concurrent" name="maxConcurrent" defaultValue={p?.max_concurrent ?? 1} required /><Field label="Bundled units" name="bundledUnits" defaultValue={p?.bundled_units ?? 0} required />
+    <Field label="Included numbers" name="includedNumbers" defaultValue={p?.included_numbers ?? 0} required />
     <label className="text-sm"><input type="checkbox" name="active" defaultChecked={p ? p.active : true} /> Active</label></>;
 }
 function RateFields({ r }: { r?: Record<string, any> }) {
@@ -32,8 +34,9 @@ export default async function CatalogPage({ searchParams }: { searchParams: SP }
       <form action={createPackAction} className={`${cardCls} mb-8 flex flex-wrap items-end gap-2`}>
         <select name="productId" className="rounded border px-2 py-2 text-sm">{prod.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><Field label="Slug" name="slug" required /><PackFields /><button className={btn}>Create pack</button></form>
       <h2 className="mb-2 text-lg font-medium">Add-ons</h2>
-      {addons.rows.map(a => <form key={a.id} action={updateAddonAction} className={`${cardCls} mb-2 flex flex-wrap items-end gap-2`}><input type="hidden" name="id" value={a.id} /><Field label="Name" name="name" defaultValue={a.name} required /><Field label="Extra agents" name="extraAgents" defaultValue={a.extra_agents} required /><Field label="Price (Rs/yr)" name="priceRupees" defaultValue={rs(a.price_paise)} required /><button className={btnGhost}>Save</button></form>)}
-      <form action={createAddonAction} className={`${cardCls} mb-8 flex flex-wrap items-end gap-2`}><select name="productId" className="rounded border px-2 py-2 text-sm">{prod.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><Field label="Name" name="name" required /><Field label="Extra agents" name="extraAgents" defaultValue={1} required /><Field label="Price (Rs/yr)" name="priceRupees" required /><button className={btn}>Create add-on</button></form>
+      <p className="mb-2 text-xs text-slate-500">Prices are per year. A pack&apos;s included numbers are landlines; a mobile number takes the place of one, so the customer pays the mobile price minus the landline price for it.</p>
+      {addons.rows.map(a => <form key={a.id} action={updateAddonAction} className={`${cardCls} mb-2 flex flex-wrap items-end gap-2`}><input type="hidden" name="id" value={a.id} /><span className="self-center rounded bg-slate-100 px-2 py-1 text-xs">{ADDON_KINDS[a.kind as keyof typeof ADDON_KINDS] ?? a.kind}</span><Field label="Name" name="name" defaultValue={a.name} required />{a.kind === "agent" ? <Field label="Extra agents" name="extraAgents" defaultValue={a.extra_agents} required /> : <input type="hidden" name="extraAgents" value={1} />}<Field label="Price (Rs/yr)" name="priceRupees" defaultValue={rs(a.price_paise)} required /><button className={btnGhost}>Save</button></form>)}
+      <form action={createAddonAction} className={`${cardCls} mb-8 flex flex-wrap items-end gap-2`}><select name="productId" className="rounded border px-2 py-2 text-sm">{prod.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><select name="kind" aria-label="Add-on type" className="rounded border px-2 py-2 text-sm">{Object.entries(ADDON_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><Field label="Name" name="name" required /><Field label="Extra agents (agent add-ons)" name="extraAgents" defaultValue={1} required /><Field label="Price (Rs/yr)" name="priceRupees" required /><button className={btn}>Create add-on</button></form>
       <h2 className="mb-2 text-lg font-medium">Rate cards (platform defaults; per-pack)</h2>
       {rates.rows.map(r => <div key={r.id} className={`${cardCls} mb-2`}><div className="mb-1 text-xs text-slate-500">{r.pack_name ?? "All packs"}</div><div className="flex flex-wrap items-end gap-2">
         <form action={saveRateCardAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="productId" value={r.product_id} /><RateFields r={r} /><button className={btnGhost}>Save</button></form>

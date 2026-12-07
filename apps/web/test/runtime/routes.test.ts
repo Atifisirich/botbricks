@@ -61,7 +61,7 @@ describe("voice webhooks", () => {
   });
   it("engine: signed envelope required; recording then end; duplicates 200", async () => {
     const { POST } = await import("@/app/api/webhooks/voice/engine/route");
-    const a = await mkTenant(); await pool.query("update conversations set provider='vobiz_pipeline', provider_ref=$2 where id=$1", [a.conv, a.conv]);
+    const a = await mkTenant(); await pool.query("update conversations set provider='plivo_pipeline', provider_ref=$2 where id=$1", [a.conv, a.conv]);
     const send = (obj: unknown, sign = true) => { const raw = JSON.stringify(obj); return POST(new Request("http://x/api/webhooks/voice/engine", { method: "POST", body: raw, headers: sign ? signedHeaders(SECRET, raw) : {} })); };
     const result = { providerRef: a.conv, status: "completed", turns: [], extracted: { q: 1 }, usage: { unit: "minute", rawSeconds: 61, connected: true, providerCostPaise: 0 }, startedAt: new Date().toISOString(), endedAt: new Date().toISOString() };
     expect((await send({ type: "call.ended", conversationId: a.conv, result }, false)).status).toBe(401);

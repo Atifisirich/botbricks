@@ -1,17 +1,17 @@
 /**
- * Adapter B: Vobiz telephony + our own voice pipeline (apps/voice-server).
+ * Adapter B: Plivo telephony + our own voice pipeline (apps/voice-server).
  *
- * Flow: start() registers the call context with the voice server (HMAC-signed), then asks Vobiz to dial with an
- * answer_url on the voice server. When the callee answers, Vobiz fetches answer_url, gets
- * <Response><Stream .../></Response>, opens a WebSocket and streams G.711 mu-law 8 kHz audio. The voice server runs the
+ * Flow: start() registers the call context with the voice server (HMAC-signed), then asks Plivo to dial with an
+ * answer_url on the voice server. When the callee answers, Plivo fetches answer_url, gets
+ * <Response><Stream .../></Response>, opens a WebSocket and streams 16-bit 16 kHz audio. The voice server runs the
  * conversation and, when it ends, POSTs a signed envelope to the BotBricks webhook, which handleWebhook() verifies.
  *
- * Everything that talks to Vobiz is behind the VobizApi interface; request shapes not yet confirmed against the
- * official docs are marked TODO(verify-against-docs).
+ * Request and XML shapes follow plivo.com/docs (read 7 Dec 2026). Not yet exercised against a live Plivo call.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { AgentSnapshot, ConversationResult, InboundEvent, StartRequest } from "../types";
 import type { VoiceInfo, VoiceProvider } from "./provider";
+import { pipelineVoices } from "./pipeline-voices";
 import { CallServiceError, webhookToken, webhookTokenValid } from "./sarvam-agents";
 
 // --- signing (shared by both sides) ------------------------------------------------------------
@@ -39,7 +39,7 @@ export function verifySignedRequest(secret: string, headers: Record<string, stri
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Per-call token for Vobiz-facing URLs (answer/events/recording/ws). Same construction as the Sarvam webhook token. */
+/** Per-call token for Plivo-facing URLs (answer/events/recording/ws). Same construction as the Sarvam webhook token. */
 export const callToken = webhookToken;
 export const callTokenValid = webhookTokenValid;
 
@@ -49,17 +49,15 @@ const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").
 
 export interface StreamXmlOptions {
   wssUrl: string;
-  /** If set, the call is recorded and Vobiz posts the recording to this URL. */
+  /** If set, the call is recorded and Plivo posts the recording to this URL. */
   recordCallbackUrl?: string;
-  /** TODO(verify-against-docs): meaning of keepCallAlive when the WebSocket closes; the Vobiz-X-Pipecat sample uses "true". */
-  keepCallAlive?: boolean;
   maxRecordSeconds?: number;
 }
-/** Answer XML. Attributes follow the Vobiz-X-Pipecat sample README (Stream + Record elements). */
+/** Answer XML. keepCallAlive makes the stream the whole call: it ends when the WebSocket closes. */
 export function buildStreamXml(o: StreamXmlOptions): string {
   const record = o.recordCallbackUrl
-    ? `<Record fileFormat="wav" maxLength="${o.maxRecordSeconds ?? 3600}" recordSession="true" callbackUrl="${xmlEscape(o.recordCallbackUrl)}" callbackMethod="POST"></Record>` : "";
-  return `<?xml version="1.0" encoding="UTF-8"?><Response>${record}<Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-mulaw;rate=8000" keepCallAlive="${o.keepCallAlive === false ? "false" : "true"}">${xmlEscape(o.wssUrl)}</Stream></Response>`;
+    ? `<Record fileFormat="wav" maxLength="${o.maxRecordSeconds ?? 3600}" recordSession="true" redirect="false" callbackUrl="${xmlEscape(o.recordCallbackUrl)}" callbackMethod="POST"/>` : "";
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${record}<Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-l16;rate=16000" keepCallAlive="true">${xmlEscape(o.wssUrl)}</Stream></Response>`;
 }
 
 // --- call context pushed to the voice server ---------------------------------------------------
@@ -78,95 +76,94 @@ export interface VoiceResultEnvelope {
   doNotContact?: boolean;
 }
 
-// --- Vobiz API (isolated) ----------------------------------------------------------------------
+// --- Plivo API (isolated) ----------------------------------------------------------------------
 
-export interface PlaceCallRequest { from: string; to: string; answerUrl: string; answerMethod: "POST"; hangupUrl?: string; }
-export interface VobizApi {
-  /** Dial `to` from `from`; Vobiz fetches answerUrl when answered. Returns Vobiz's request uuid. */
+export interface PlaceCallRequest { from: string; to: string; answerUrl: string; answerMethod: "POST"; hangupUrl?: string; machineDetectionUrl?: string; }
+export interface PlivoApi {
+  /** Dial `to` from `from`; Plivo fetches answerUrl when answered. Returns Plivo's request uuid. */
   placeCall(req: PlaceCallRequest): Promise<{ requestUuid: string }>;
   /** Hang up a live call by uuid. */
   hangup(callUuid: string): Promise<void>;
 }
-export interface VobizEnv { authId: string; authToken: string; apiBase: string; fromNumber: string }
-export function vobizEnv(e: Record<string, string | undefined> = process.env): VobizEnv | null {
-  const env = { authId: e.VOBIZ_AUTH_ID || "", authToken: e.VOBIZ_AUTH_TOKEN || "", apiBase: (e.VOBIZ_API_BASE || "https://api.vobiz.ai").replace(/\/$/, ""), fromNumber: e.VOBIZ_FROM_NUMBER || "" };
+export interface PlivoEnv { authId: string; authToken: string; apiBase: string; fromNumber: string }
+export function plivoEnv(e: Record<string, string | undefined> = process.env): PlivoEnv | null {
+  const env = { authId: e.PLIVO_AUTH_ID || "", authToken: e.PLIVO_AUTH_TOKEN || "", apiBase: (e.PLIVO_API_BASE || "https://api.plivo.com").replace(/\/$/, ""), fromNumber: e.PLIVO_FROM_NUMBER || "" };
   return env.authId && env.authToken ? env : null;
 }
 export const isE164 = (n: string) => /^\+[1-9]\d{6,14}$/.test(n);
 
-/**
- * CONFIRMED (Vobiz-X-Pipecat README, via a summarising fetch): POST {base}/api/v1/Account/{AUTH_ID}/Call/ with headers
- * X-Auth-ID, X-Auth-Token, JSON body {from, to, answer_url, answer_method:"POST"}; success is HTTP 201 with request_uuid.
- * NOT CONFIRMED: everything marked TODO(verify-against-docs) below. docs.vobiz.ai was not reachable from the build sandbox.
- */
-export class HttpVobizApi implements VobizApi {
-  constructor(private env: VobizEnv, private fetchImpl: typeof fetch = fetch) {}
-  private headers() { return { "X-Auth-ID": this.env.authId, "X-Auth-Token": this.env.authToken, "Content-Type": "application/json" }; }
+export class HttpPlivoApi implements PlivoApi {
+  constructor(private env: PlivoEnv, private fetchImpl: typeof fetch = fetch) {}
+  private headers() { return { Authorization: `Basic ${Buffer.from(`${this.env.authId}:${this.env.authToken}`).toString("base64")}`, "Content-Type": "application/json" }; }
+  private callsUrl() { return `${this.env.apiBase}/v1/Account/${encodeURIComponent(this.env.authId)}/Call/`; }
   async placeCall(req: PlaceCallRequest) {
-    const url = `${this.env.apiBase}/api/v1/Account/${encodeURIComponent(this.env.authId)}/Call/`;
-    const body: Record<string, string> = { from: req.from, to: req.to, answer_url: req.answerUrl, answer_method: req.answerMethod };
-    // TODO(verify-against-docs): hangup_url / callback field names, machine_detection, time_limit, ring_timeout.
-    if (req.hangupUrl) body.hangup_url = req.hangupUrl;
-    const res = await this.fetchImpl(url, { method: "POST", headers: this.headers(), body: JSON.stringify(body) })
-      .catch(() => { throw new CallServiceError("Vobiz could not be reached.", "busy"); });
+    // Plivo takes numbers as country code + number, without the "+".
+    const body: Record<string, string> = { from: req.from.replace(/^\+/, ""), to: req.to.replace(/^\+/, ""), answer_url: req.answerUrl, answer_method: req.answerMethod };
+    if (req.hangupUrl) { body.hangup_url = req.hangupUrl; body.hangup_method = "POST"; }
+    // With a callback URL, detection runs alongside the call instead of delaying the answer.
+    if (req.machineDetectionUrl) { body.machine_detection = "true"; body.machine_detection_url = req.machineDetectionUrl; body.machine_detection_method = "POST"; }
+    const res = await this.fetchImpl(this.callsUrl(), { method: "POST", headers: this.headers(), body: JSON.stringify(body) })
+      .catch(() => { throw new CallServiceError("Plivo could not be reached.", "busy"); });
     const data = (await res.json().catch(() => ({}))) as { request_uuid?: string; message?: string; error?: string };
     if (!res.ok || !data.request_uuid) {
-      const msg = `Vobiz did not place the call (${res.status})${data.message || data.error ? `: ${data.message ?? data.error}` : ""}`;
-      // TODO(verify-against-docs): error status codes (insufficient balance, invalid caller id).
+      const why = data.error ?? data.message;
+      const msg = `Plivo did not place the call (${res.status})${why ? `: ${why}` : ""}`;
       if (res.status === 400 || res.status === 422) throw new Error(msg);
       throw new CallServiceError(msg, res.status === 402 || res.status === 403 ? "empty" : res.status === 401 ? "down" : "busy");
     }
     return { requestUuid: data.request_uuid };
   }
   async hangup(callUuid: string) {
-    // TODO(verify-against-docs): Plivo-style DELETE .../Call/{uuid}/ is assumed, not confirmed.
-    await this.fetchImpl(`${this.env.apiBase}/api/v1/Account/${encodeURIComponent(this.env.authId)}/Call/${encodeURIComponent(callUuid)}/`, { method: "DELETE", headers: this.headers() }).catch(() => undefined);
+    // Without a uuid this endpoint would hang up every call on the account.
+    if (!callUuid) return;
+    await this.fetchImpl(`${this.callsUrl()}${encodeURIComponent(callUuid)}/`, { method: "DELETE", headers: this.headers() }).catch(() => undefined);
   }
 }
 
 // --- the provider ------------------------------------------------------------------------------
 
-export interface VobizPipelineConfig {
+export interface PlivoPipelineConfig {
   /** Public https base URL of the voice server (VOICE_SERVER_PUBLIC_URL). */
   voiceServerUrl: string;
   /** Shared secret for signed internal + result webhooks (WEBHOOK_SIGNING_SECRET). */
   webhookSecret: string;
-  /** Default caller ID (a Vobiz number, E.164). */
+  /** Default caller ID (a Plivo number, E.164). */
   fromNumber: string;
   fetchImpl?: typeof fetch;
   businessNameOf?: (tenantId: string) => string;
   recording?: boolean;
 }
-export function vobizPipelineConfig(e: Record<string, string | undefined> = process.env): VobizPipelineConfig | null {
-  const c = { voiceServerUrl: e.VOICE_SERVER_PUBLIC_URL || "", webhookSecret: e.WEBHOOK_SIGNING_SECRET || "", fromNumber: e.VOBIZ_FROM_NUMBER || "" };
-  return c.voiceServerUrl && c.webhookSecret ? c : null;
+export function plivoPipelineConfig(e: Record<string, string | undefined> = process.env): PlivoPipelineConfig | null {
+  const c = { voiceServerUrl: e.VOICE_SERVER_PUBLIC_URL || "", webhookSecret: e.WEBHOOK_SIGNING_SECRET || "", fromNumber: e.PLIVO_FROM_NUMBER || "" };
+  return c.voiceServerUrl && c.webhookSecret && c.fromNumber ? c : null;
 }
 
-export class VobizPipelineProvider implements VoiceProvider {
-  readonly kind = "voice" as const; readonly provider = "vobiz_pipeline";
+export class PlivoPipelineProvider implements VoiceProvider {
+  readonly kind = "voice" as const; readonly provider = "plivo_pipeline";
   private results = new Map<string, ConversationResult>();
   private recordings = new Map<string, string>();
-  constructor(private cfg: VobizPipelineConfig, private api: VobizApi) {}
+  constructor(private cfg: PlivoPipelineConfig, private api: PlivoApi) {}
   private base() { return this.cfg.voiceServerUrl.replace(/\/$/, ""); }
   private f = (u: string, i: RequestInit) => (this.cfg.fetchImpl ?? fetch)(u, i);
 
   async upsertAgent(a: AgentSnapshot) { return { providerAgentId: `pipeline:${a.agentId}@${a.version}` }; } // content travels with each call
   async deleteAgent() {}
-  async listVoices(): Promise<VoiceInfo[]> { return []; } // TODO: list Sarvam Bulbul speakers
+  async listVoices(): Promise<VoiceInfo[]> { return pipelineVoices(); }
 
   async start(req: StartRequest) {
     const from = req.fromNumber || this.cfg.fromNumber;
-    if (!isE164(from)) throw new Error("Caller ID must be a Vobiz number in E.164 format (e.g. +91...).");
+    if (!isE164(from)) throw new Error("Caller ID must be a Plivo number in E.164 format (e.g. +91...).");
     if (!isE164(req.to)) throw new Error("Destination number must be in E.164 format.");
     const ctx: CallContext = { tenantId: req.tenantId, conversationId: req.conversationId, to: req.to, fromNumber: from, agent: req.agent, vars: req.vars,
-      businessName: this.cfg.businessNameOf?.(req.tenantId) ?? "the business", recording: this.cfg.recording ?? true };
+      businessName: req.vars.business_name || this.cfg.businessNameOf?.(req.tenantId) || "the business", recording: this.cfg.recording ?? true };
     const body = JSON.stringify(ctx);
     const reg = await this.f(`${this.base()}/internal/calls`, { method: "POST", headers: signedHeaders(this.cfg.webhookSecret, body), body })
       .catch(() => { throw new CallServiceError("Voice server could not be reached.", "down"); });
     if (!reg.ok) throw new CallServiceError(`Voice server refused the call context (${reg.status}).`, "down");
     const token = callToken(this.cfg.webhookSecret, req.conversationId);
     const q = `c=${encodeURIComponent(req.conversationId)}&t=${token}`;
-    await this.api.placeCall({ from, to: req.to, answerUrl: `${this.base()}/vobiz/answer?${q}`, answerMethod: "POST", hangupUrl: `${this.base()}/vobiz/events?${q}` });
+    const events = `${this.base()}/plivo/events?${q}`;
+    await this.api.placeCall({ from, to: req.to, answerUrl: `${this.base()}/plivo/answer?${q}`, answerMethod: "POST", hangupUrl: events, machineDetectionUrl: events });
     return { providerRef: req.conversationId };
   }
 

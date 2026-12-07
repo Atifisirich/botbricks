@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { callToken, signedHeaders, verifySignedRequest, type VoiceResultEnvelope } from "@botbricks/channels";
 import { createVoiceServer } from "../src/server";
+import { PcmReader } from "../src/wire";
 import { ctx, fakes } from "./helpers";
-import { speechFrame, silenceFrame } from "./helpers";
+import { speechFrame, silenceFrame, wire } from "./helpers";
 
 const SECRET = "test-secret";
 interface Hook { headers: Record<string, string>; body: string; env: VoiceResultEnvelope }
@@ -44,13 +45,13 @@ describe("auth", () => {
   });
   it("rejects bad or missing tokens on answer/events/recording", async () => {
     await register();
-    for (const p of ["/vobiz/answer", "/vobiz/events", "/vobiz/recording"]) {
+    for (const p of ["/plivo/answer", "/plivo/events", "/plivo/recording"]) {
       expect((await fetch(url(p), { method: "POST" })).status).toBe(401);
       expect((await fetch(url(p + qs("conv1", "bad")), { method: "POST" })).status).toBe(401);
       // a valid token for another call is not valid here
       expect((await fetch(url(p + qs("conv1", callToken(SECRET, "other"))), { method: "POST" })).status).toBe(401);
     }
-    expect((await fetch(url("/vobiz/answer" + qs("unknown")), { method: "POST" })).status).toBe(404);
+    expect((await fetch(url("/plivo/answer" + qs("unknown")), { method: "POST" })).status).toBe(404);
   });
   it("refuses WebSocket upgrades without a valid token", async () => {
     await register();
@@ -65,11 +66,11 @@ describe("auth", () => {
 describe("answer", () => {
   it("returns Stream XML with a signed wss url, and the same XML when asked again", async () => {
     await register();
-    const a = await (await fetch(url("/vobiz/answer" + qs()), { method: "POST", body: "CallUUID=abc" })).text();
+    const a = await (await fetch(url("/plivo/answer" + qs()), { method: "POST", body: "CallUUID=abc" })).text();
     expect(a).toContain("<Response>");
-    expect(a).toMatch(/<Stream [^>]*bidirectional="true"[^>]*contentType="audio\/x-mulaw;rate=8000"[^>]*>wss:\/\/voice\.example\.com\/ws\?c=conv1&amp;t=[\w-]+<\/Stream>/);
-    expect(a).toContain("/vobiz/recording?c=conv1&amp;t=");
-    const b = await (await fetch(url("/vobiz/answer" + qs()), { method: "POST" })).text();
+    expect(a).toMatch(/<Stream [^>]*bidirectional="true"[^>]*contentType="audio\/x-l16;rate=16000"[^>]*>wss:\/\/voice\.example\.com\/ws\?c=conv1&amp;t=[\w-]+<\/Stream>/);
+    expect(a).toContain("/plivo/recording?c=conv1&amp;t=");
+    const b = await (await fetch(url("/plivo/answer" + qs()), { method: "POST" })).text();
     expect(b).toBe(a);
   });
 });
@@ -88,11 +89,11 @@ describe("stream", () => {
     await register();
     const { ws, sent } = await connect();
     await until(() => sent.some((m) => m.event === "playAudio"));
-    expect(Buffer.from(sent.find((m) => m.event === "playAudio")!.media!.payload, "base64")).toHaveLength(160);
+    expect(Buffer.from(sent.find((m) => m.event === "playAudio")!.media!.payload, "base64")).toHaveLength(640);
     // wait for the opening to finish, then the caller speaks
     await wait(300);
-    for (let i = 0; i < 20; i++) ws.send(JSON.stringify({ event: "media", media: { payload: Buffer.from(speechFrame()).toString("base64") } }));
-    for (let i = 0; i < 40; i++) ws.send(JSON.stringify({ event: "media", media: { payload: Buffer.from(silenceFrame()).toString("base64") } }));
+    for (let i = 0; i < 20; i++) ws.send(JSON.stringify({ event: "media", media: { payload: wire(speechFrame()) } }));
+    for (let i = 0; i < 40; i++) ws.send(JSON.stringify({ event: "media", media: { payload: wire(silenceFrame()) } }));
     await until(() => hooks.length === 1);
     const h = hooks[0]!;
     expect(h.env).toMatchObject({ type: "call.ended", conversationId: "conv1", doNotContact: false });
@@ -101,7 +102,7 @@ describe("stream", () => {
     expect(verifySignedRequest(SECRET, h.headers, h.body)).toBe(true);
     expect(verifySignedRequest("other", h.headers, h.body)).toBe(false);
     expect(h.headers["x-botbricks-event-id"]).toBe("conv1:end");
-    expect(sent.some((m) => m.event === "stop")).toBe(true);
+    await until(() => ws.readyState === WebSocket.CLOSED); // closing the stream ends the call
     await wait(100); expect(hooks).toHaveLength(1);
     ws.terminate();
   });
@@ -128,22 +129,22 @@ describe("stream", () => {
 });
 
 describe("callbacks are idempotent", () => {
-  it("delivers a no-answer result once however often Vobiz repeats the event", async () => {
+  it("delivers a no-answer result once however often Plivo repeats the event", async () => {
     await register();
-    const post = () => fetch(url("/vobiz/events" + qs()), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "CallUUID=call-9&CallStatus=no-answer" });
+    const post = () => fetch(url("/plivo/events" + qs()), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "CallUUID=call-9&CallStatus=no-answer" });
     expect((await post()).status).toBe(200);
     expect(await (await post()).text()).toBe("duplicate");
     await until(() => hooks.length === 1); await wait(50);
     expect(hooks).toHaveLength(1);
     expect(hooks[0]!.env.result).toMatchObject({ status: "no_answer", usage: { connected: false, providerCostPaise: 0 } });
     // a different event after finalisation does not produce a second result
-    await fetch(url("/vobiz/events" + qs()), { method: "POST", body: JSON.stringify({ CallUUID: "call-9", CallStatus: "busy" }), headers: { "content-type": "application/json" } });
+    await fetch(url("/plivo/events" + qs()), { method: "POST", body: JSON.stringify({ CallUUID: "call-9", CallStatus: "busy" }), headers: { "content-type": "application/json" } });
     await wait(50); expect(hooks).toHaveLength(1);
   });
 
   it("stores a recording once and forwards a late one as an update", async () => {
     await register();
-    const rec = (u: string) => fetch(url("/vobiz/recording" + qs()), { method: "POST", body: JSON.stringify({ RecordUrl: u }), headers: { "content-type": "application/json" } });
+    const rec = (u: string) => fetch(url("/plivo/recording" + qs()), { method: "POST", body: JSON.stringify({ RecordUrl: u }), headers: { "content-type": "application/json" } });
     expect((await rec("https://rec.example/1.wav")).status).toBe(200);
     expect(await (await rec("https://rec.example/1.wav")).text()).toBe("duplicate");
     const { ws, sent } = await connect();
@@ -155,5 +156,34 @@ describe("callbacks are idempotent", () => {
     await until(() => hooks.length === 2);
     expect(hooks[1]!.env).toMatchObject({ type: "call.recording", recordingUrl: "https://rec.example/2.wav" });
     ws.terminate();
+  });
+
+  it("reads why an unanswered call did not connect from the hangup cause", async () => {
+    await register();
+    await fetch(url("/plivo/events" + qs()), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "CallUUID=call-8&CallStatus=completed&HangupCauseName=No+Answer" });
+    await until(() => hooks.length === 1);
+    expect(hooks[0]!.env.result!.status).toBe("no_answer");
+  });
+
+  it("applies the voicemail policy when Plivo reports a machine", async () => {
+    await register();
+    const { ws, sent } = await connect();
+    await until(() => sent.length > 0);
+    await fetch(url("/plivo/events" + qs()), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "CallUUID=call-1&Machine=true&CallStatus=in-progress" });
+    await until(() => hooks.length === 1);
+    expect(hooks[0]!.env.result!.status).toBe("voicemail");
+    ws.terminate();
+  });
+});
+
+describe("audio byte order", () => {
+  const samples = Int16Array.from({ length: 320 }, (_, i) => (i % 7) - 3); // quiet audio
+  const le = Buffer.from(samples.buffer.slice(0));
+  const be = Buffer.from(le).swap16();
+  it.each([["little-endian", le], ["big-endian", be]])("reads %s audio, ignoring leading digital silence", (_n, bytes) => {
+    const r = new PcmReader();
+    for (let i = 0; i < 40; i++) r.read(new Uint8Array(640));
+    for (let i = 0; i < 30; i++) r.read(bytes);
+    expect(Array.from(r.read(bytes))).toEqual(Array.from(samples));
   });
 });

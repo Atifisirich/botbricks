@@ -10,7 +10,8 @@ COPY apps/voice-server apps/voice-server
 RUN pnpm install --frozen-lockfile --filter @botbricks/voice-server...
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080
-HEALTHCHECK CMD node -e "fetch('http://localhost:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+HEALTHCHECK CMD node -e "fetch('http://localhost:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 WORKDIR /repo/apps/voice-server
-# Required env: SARVAM_API_KEY WEBHOOK_SIGNING_SECRET VOICE_SERVER_PUBLIC_URL RESULT_WEBHOOK_URL ; optional VOBIZ_AUTH_ID VOBIZ_AUTH_TOKEN VOBIZ_API_BASE
-CMD ["pnpm", "start"]
+# Required env: SARVAM_API_KEY WEBHOOK_SIGNING_SECRET VOICE_SERVER_PUBLIC_URL RESULT_WEBHOOK_URL ; optional PLIVO_AUTH_ID PLIVO_AUTH_TOKEN PLIVO_API_BASE
+# Node directly: starting through pnpm adds seconds to a cold start.
+CMD ["node", "--import", "tsx", "src/main.ts"]

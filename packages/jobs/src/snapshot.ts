@@ -1,10 +1,15 @@
 import type { Pool, PoolClient } from "pg";
-import type { AgentSnapshot, FieldSpec } from "@botbricks/channels";
+import { femaleTeluguKey, isFemaleTeluguVoice, SARVAM_DEFAULT_VOICE_ID, type AgentSnapshot, type FieldSpec } from "@botbricks/channels";
 type Q = Pool | PoolClient;
+
+/** Has the platform admin switched female Telugu voices on for this client? */
+export async function femaleTeluguAllowed(db: Q, tenantId: string): Promise<boolean> {
+  return (await db.query("select value from platform_settings where key=$1", [femaleTeluguKey(tenantId)])).rows[0]?.value === true;
+}
 
 /** Build the immutable agent snapshot a campaign runs with (agent_versions.config + collect_fields + knowledge). */
 export async function loadAgentSnapshot(db: Q, agentId: string, version: number): Promise<AgentSnapshot> {
-  const a = (await db.query("select a.id, a.name, v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=$2 where a.id=$1", [agentId, version])).rows[0];
+  const a = (await db.query("select a.id, a.name, a.tenant_id, v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=$2 where a.id=$1", [agentId, version])).rows[0];
   if (!a) throw new Error(`agent ${agentId} v${version} not found`);
   const c = a.config as Record<string, any>;
   // Fields are pinned inside the version's config so a running campaign keeps the fields it started with; older versions fall back to the live table.
@@ -13,6 +18,8 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // Knowledge is pinned inside the version's config at save/upload time (prioritised, <= 12000 chars). Only versions that pre-date pinning read live docs.
   const kb: string[] = Array.isArray(c.knowledge) ? c.knowledge as string[]
     : (await db.query("select content from knowledge_docs where agent_id=$1 or (agent_id is null and tenant_id=(select tenant_id from agents where id=$1)) order by created_at, id", [agentId])).rows.map(r => r.content as string);
-  return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", languages: c.languages ?? ["en"], voiceId: c.voiceId,
+  // Switched off after the agent was saved: calls go back to the automatic voice.
+  const voiceId = isFemaleTeluguVoice(c.voiceId) && !(await femaleTeluguAllowed(db, a.tenant_id)) ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
+  return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", languages: c.languages ?? ["en"], voiceId,
     fields, outcomes: c.outcomes ?? [], maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

@@ -7,7 +7,8 @@ import { loadSettings } from "./settings";
 export interface TenantSubscriptionView {
   id: string; productId: string; productName: string; packName: string; packSlug: string; extraAgents: number; startsAt: Date; endsAt: Date; autoRenew: boolean;
   daysLeft: number; access: Access; pendingPackName: string | null; pendingExtraAgents: number | null;
-  entitlement: { maxActiveAgents: number; maxUsers: number; maxConcurrent: number; bundledRemaining: number } | null;
+  extraLandlines: number; mobileNumbers: number; pendingExtraLandlines: number | null; pendingMobileNumbers: number | null;
+  entitlement: { maxActiveAgents: number; maxUsers: number; maxConcurrent: number; bundledRemaining: number; maxLandlines: number; maxMobiles: number } | null;
 }
 export interface BillingOverview {
   subscriptions: TenantSubscriptionView[];
@@ -37,7 +38,10 @@ export async function getTenantBillingOverview(q: Queryable, tenantId: string, n
         id: r.id, productId: r.product_id, productName: r.product_name, packName: r.pack_name, packSlug: r.pack_slug, extraAgents: r.extra_agents,
         startsAt: new Date(r.starts_at), endsAt: ends, autoRenew: r.auto_renew, daysLeft: daysLeft(ends, now), access: accessState(ends, now, s.graceDays),
         pendingPackName: r.pending_pack_name ?? null, pendingExtraAgents: r.pending_extra_agents ?? null,
-        entitlement: e ? { maxActiveAgents: e.max_active_agents, maxUsers: e.max_users, maxConcurrent: e.max_concurrent, bundledRemaining: Number(e.bundled_remaining) } : null,
+        extraLandlines: r.extra_landlines ?? 0, mobileNumbers: r.mobile_numbers ?? 0,
+        pendingExtraLandlines: r.pending_extra_landlines ?? null, pendingMobileNumbers: r.pending_mobile_numbers ?? null,
+        entitlement: e ? { maxActiveAgents: e.max_active_agents, maxUsers: e.max_users, maxConcurrent: e.max_concurrent, bundledRemaining: Number(e.bundled_remaining),
+          maxLandlines: e.max_landlines ?? 0, maxMobiles: e.max_mobiles ?? 0 } : null,
       };
     }),
     wallet: { balancePaise: Number(w?.balance_paise ?? 0), creditLimitPaise: Number(w?.credit_limit_paise ?? 0), lowThresholdPaise: Number(w?.low_threshold_paise ?? 50000) },
@@ -51,12 +55,15 @@ export async function getTenantBillingOverview(q: Queryable, tenantId: string, n
 /** Packs a tenant can buy (catalogue is platform-wide). Prices are GST-exclusive. */
 export async function listPurchasablePacks(q: Queryable) {
   const r = await q.query<any>(
-    `select k.id, k.slug, k.name, k.price_paise, k.max_active_agents, k.max_users, k.max_concurrent, k.bundled_units, p.name as product_name, p.slug as product_slug,
-            (select min(a.price_paise / greatest(a.extra_agents,1)) from pack_addons a where a.product_id=k.product_id) as addon_price_paise
+    `select k.id, k.slug, k.name, k.price_paise, k.max_active_agents, k.max_users, k.max_concurrent, k.bundled_units, k.included_numbers, p.name as product_name, p.slug as product_slug,
+            (select min(a.price_paise / greatest(a.extra_agents,1)) from pack_addons a where a.product_id=k.product_id and a.kind='agent') as addon_price_paise,
+            (select min(a.price_paise) from pack_addons a where a.product_id=k.product_id and a.kind='landline') as landline_price_paise,
+            (select min(a.price_paise) from pack_addons a where a.product_id=k.product_id and a.kind='mobile') as mobile_price_paise
        from packs k join products p on p.id=k.product_id where k.active and not k.is_custom and p.launched order by p.sort_order, k.price_paise`);
   return r.rows.map((x: any) => ({ id: x.id as string, slug: x.slug as string, name: x.name as string, productName: x.product_name as string, productSlug: x.product_slug as string,
     pricePaise: Number(x.price_paise), maxActiveAgents: x.max_active_agents as number, maxUsers: x.max_users as number, maxConcurrent: x.max_concurrent as number,
-    bundledUnits: Number(x.bundled_units), addonPricePaise: x.addon_price_paise === null ? 0 : Number(x.addon_price_paise) }));
+    bundledUnits: Number(x.bundled_units), addonPricePaise: x.addon_price_paise === null ? 0 : Number(x.addon_price_paise),
+    includedNumbers: Number(x.included_numbers ?? 0), landlinePricePaise: Number(x.landline_price_paise ?? 0), mobilePricePaise: Number(x.mobile_price_paise ?? 0) }));
 }
 
 /** Invoice for a tenant, or null. Tenant scoping is in the query: one tenant can never fetch another's invoice. */

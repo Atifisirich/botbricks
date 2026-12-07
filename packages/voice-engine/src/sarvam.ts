@@ -4,7 +4,6 @@
  *   docs.sarvam.ai/api-reference/speech-to-text/transcribe
  *   docs.sarvam.ai/api-reference/text-to-speech/convert
  *   docs.sarvam.ai/api/token-factory/chat-completions
- *   docs.sarvam.ai/api/integration/build-voice-agent-with-vobiz
  */
 
 import { resample, unwrapWav, wavWrap, concatPcm, type Pcm } from './audio';

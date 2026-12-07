@@ -1,30 +1,38 @@
 /**
  * CallEngine: one phone call. Generalised from Edcruiter's interviewEngine turn loop (STT -> chat streamed -> TTS
- * sentence by sentence), but driven by raw 8 kHz mu-law frames with VAD and barge-in instead of browser uploads, and
+ * sentence by sentence), but driven by raw 16 kHz 16-bit frames with VAD and barge-in instead of browser uploads, and
  * working for any tenant agent. Transport-agnostic: the WebSocket glue lives in server.ts.
  */
-import { isOptOut, type CallContext, type ConversationResult, type Turn } from "@botbricks/channels";
 import {
-  costOf, emptyUsage, mulawDecode, mulawEncode, rateCard, TurnDetector,
+  defaultVoiceFor, isOptOut, KOYAL_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceSpeaks,
+  type CallContext, type ConversationResult, type Turn,
+} from "@botbricks/channels";
+import {
+  costOf, emptyUsage, pcmToBytes, rateCard, TurnDetector,
   type ChatMessage, type RateCard, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
 import { Player } from "./player";
 import { buildSystemPrompt, CLOSING, langCode, openingLine, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
 
-export const RATE = 8000;
+export const RATE = 16000;
+
+/** The voice used when the agent has none of its own. VOICE_TTS_SPEAKER_<LANG> overrides, e.g. _HI. */
+const callVoice = (lang: string) => process.env[`VOICE_TTS_SPEAKER_${lang.toUpperCase()}`] || defaultVoiceFor(lang);
 
 export interface CallTransport {
   sendFrame(frame: Uint8Array): void;
-  /** Tell the far end to discard audio it has buffered (Vobiz clearAudio). */
+  /** Tell the far end to discard audio it has buffered (Plivo clearAudio). */
   clearAudio(): void;
   /** Engine-initiated hangup. */
   hangup(): void;
 }
 export interface EngineConfig {
   silenceTimeoutSec: number; maxSilences: number; bargeInMs: number; wrapUpGraceMs: number;
+  /** Shortest sound treated as speech, and the least time between two "say that again" prompts. */
+  minSpeechMs: number; sorryGapMs: number;
 }
-export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 10, maxSilences: 2, bargeInMs: 300, wrapUpGraceMs: 15_000 };
+export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 400, sorryGapMs: 8_000 };
 
 export type EndReason = "agent_end" | "opt_out" | "max_duration" | "silence" | "remote_hangup" | "voicemail" | "error";
 export interface CallEnd { result: ConversationResult; doNotContact: boolean; reason: EndReason }
@@ -68,7 +76,8 @@ export class CallEngine {
   private cfg: EngineConfig;
   private now: () => number;
   private player: Player;
-  private vad = new TurnDetector({ rate: RATE });
+  private vad: TurnDetector;
+  private lastSorryAt = -Infinity;
   private usage: Usage = emptyUsage();
   private llm: TokenUsage[] = [];
   private turn: ActiveTurn | null = null;
@@ -83,6 +92,7 @@ export class CallEngine {
   constructor(private d: EngineDeps) {
     this.cfg = { ...DEFAULT_ENGINE_CONFIG, ...d.config };
     this.now = d.now ?? Date.now;
+    this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs });
     this.lang = d.ctx.agent.languages[0] ?? "en";
     this.opening = openingLine(d.ctx);
     this.system = buildSystemPrompt(d.ctx, this.opening, Math.max(1, Math.round(d.ctx.agent.maxDurationSec / 60)));
@@ -106,10 +116,10 @@ export class CallEngine {
 
   // --- incoming audio -----------------------------------------------------------------------------
 
-  onAudio(mulaw: Uint8Array): void {
+  onAudio(pcm: Int16Array): void {
     if (this.ended || !this.started) return;
     this.vad.startMsOverride = this.agentBusy ? this.cfg.bargeInMs : null;
-    for (const ev of this.vad.push(mulawDecode(mulaw))) {
+    for (const ev of this.vad.push(pcm)) {
       if (this.wrapping) continue;
       if (ev.type === "speech_start") this.onSpeechStart();
       else if (ev.type === "speech_end") void this.onUtterance(ev.pcm);
@@ -119,7 +129,7 @@ export class CallEngine {
   private onSpeechStart(): void {
     this.clearSilence();
     if (this.agentBusy) {
-      // Barge-in: stop generating, stop playback, tell Vobiz to drop what it buffered.
+      // Barge-in: stop generating, stop playback, tell Plivo to drop what it buffered.
       this.turn?.ctl.abort(); this.turn = null;
       this.player.clear();
       this.d.transport.clearAudio();
@@ -135,7 +145,7 @@ export class CallEngine {
       this.usage.sttSeconds += pcm.length / RATE;
       const text = await this.transcribe(pcm, ctl.signal);
       if (ctl.signal.aborted) return;
-      if (!text) { if (this.turn?.ctl === ctl) { this.turn = null; this.armSilence(); } return; }
+      if (!text) { await this.sayAgain(ctl); return; }
       this.pushTurn("user", text); this.userTurns++;
       if (this.userTurns <= 2 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
@@ -148,6 +158,16 @@ export class CallEngine {
       if (this.turn?.ctl === ctl) this.turn = null;
       await this.afterAgentAudio(ctl);
     }
+  }
+
+  /** Nothing clear was heard: ask again without troubling the model, but not over and over. */
+  private async sayAgain(ctl: AbortController): Promise<void> {
+    if (this.now() - this.lastSorryAt >= this.cfg.sorryGapMs) {
+      this.lastSorryAt = this.now();
+      await this.speakFixed(pick(REPEAT, this.lang), ctl.signal);
+    }
+    if (this.turn?.ctl === ctl) this.turn = null;
+    await this.afterAgentAudio(ctl);
   }
 
   private async transcribe(pcm: Int16Array, signal: AbortSignal): Promise<string> {
@@ -164,13 +184,21 @@ export class CallEngine {
   // --- speaking -----------------------------------------------------------------------------------
 
   private async synth(text: string, signal: AbortSignal): Promise<Uint8Array> {
-    const pcm = await this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: this.d.speaker ?? this.d.ctx.agent.voiceId ?? "", rate: RATE }, signal);
-    this.usage.ttsChars += text.length;
-    return mulawEncode(pcm);
+    const chosen = this.d.speaker ?? this.d.ctx.agent.voiceId ?? "";
+    // "sarvam-default" is our placeholder for "no particular voice", not a speaker name.
+    const speaker = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID || !voiceSpeaks(chosen, this.lang) ? callVoice(this.lang) : chosen;
+    const speak = (s: string) => this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: s, rate: RATE }, signal);
+    const pcm = await speak(speaker).catch((e: unknown) => {
+      // A voice the model does not know must not silence the call: use the model's own default.
+      if (!speaker || signal.aborted || (e as { status?: number }).status !== 400) throw e;
+      return speak("");
+    });
+    if (speaker.startsWith(KOYAL_PREFIX)) this.usage.ttsKoyalChars += text.length; else this.usage.ttsChars += text.length;
+    return pcmToBytes(pcm);
   }
   /** Records the sentence in the transcript at the moment its first frame is sent, so interrupted speech is not claimed. */
-  private enqueueSpoken(mulaw: Uint8Array, text: string, spoken: { turn?: Turn }): void {
-    this.player.enqueue(mulaw, () => {
+  private enqueueSpoken(audio: Uint8Array, text: string, spoken: { turn?: Turn }): void {
+    this.player.enqueue(audio, () => {
       if (!spoken.turn) { spoken.turn = this.pushTurn("agent", text); } else spoken.turn.text += " " + text;
     });
   }
@@ -279,7 +307,7 @@ export class CallEngine {
 
   // --- voicemail / ending -------------------------------------------------------------------------
 
-  /** Hook for Vobiz machine-detection events (and the transcript heuristic). Applies the agent's voicemail policy. */
+  /** Hook for Plivo machine-detection events (and the transcript heuristic). Applies the agent's voicemail policy. */
   async voicemailDetected(): Promise<void> {
     if (this.ended || this.voicemail) return;
     this.voicemail = true; this.clearSilence();

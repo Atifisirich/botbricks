@@ -21,6 +21,10 @@ export async function setTenantStatusAction(f: FormData) {
   const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
   return guarded(to, async () => { const { actor } = await ctx(); await admin.setTenantStatus(pool, actor, id, str(f, "status")); return back(to, "Status updated."); });
 }
+export async function setFemaleTeluguAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => { const { actor } = await ctx(); const on = bool(f, "on"); await admin.setFemaleTelugu(pool, actor, id, on); return back(to, on ? "Female Telugu voices switched on." : "Female Telugu voices switched off."); });
+}
 export async function adjustWalletAction(f: FormData) {
   const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
   return guarded(to, async () => {
@@ -39,6 +43,23 @@ export async function grantPackAction(f: FormData) {
     const { actor } = await ctx();
     const r = await admin.grantPack(pool, actor, id, str(f, "packId"), str(f, "reason"));
     return back(to, `Pack granted until ${r.endsAt.toISOString().slice(0, 10)}.`);
+  });
+}
+
+export async function addTenantNumberAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => {
+    const { actor } = await ctx();
+    await admin.addTenantNumber(pool, actor, id, { e164: str(f, "e164"), numberType: str(f, "numberType"), provider: str(f, "provider"), direction: str(f, "direction"), overAllowance: bool(f, "overAllowance"), reason: str(f, "reason") });
+    return back(to, "Number added.");
+  });
+}
+export async function removeTenantNumberAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => {
+    const { actor } = await ctx();
+    await admin.removeTenantNumber(pool, actor, id, str(f, "numberId"));
+    return back(to, "Number removed.");
   });
 }
 
@@ -67,10 +88,10 @@ export async function stopImpersonationAction() {
 }
 
 /* ---- catalogue ---- */
-const packInput = (f: FormData) => ({ name: str(f, "name"), pricePaise: admin.rupeesToPaise(str(f, "priceRupees"), "Price"), maxActiveAgents: str(f, "maxActiveAgents"), maxUsers: str(f, "maxUsers"), maxConcurrent: str(f, "maxConcurrent"), bundledUnits: str(f, "bundledUnits"), active: bool(f, "active") });
+const packInput = (f: FormData) => ({ name: str(f, "name"), pricePaise: admin.rupeesToPaise(str(f, "priceRupees"), "Price"), maxActiveAgents: str(f, "maxActiveAgents"), maxUsers: str(f, "maxUsers"), maxConcurrent: str(f, "maxConcurrent"), bundledUnits: str(f, "bundledUnits"), includedNumbers: str(f, "includedNumbers") || 0, active: bool(f, "active") });
 export async function updatePackAction(f: FormData) { return guarded("/admin/catalog", async () => { const { actor } = await ctx(); await admin.updatePack(pool, actor, str(f, "id"), packInput(f)); return back("/admin/catalog", "Pack saved."); }); }
 export async function createPackAction(f: FormData) { return guarded("/admin/catalog", async () => { const { actor } = await ctx(); await admin.createPack(pool, actor, str(f, "productId"), str(f, "slug"), packInput(f)); return back("/admin/catalog", "Pack created."); }); }
-const addonInput = (f: FormData) => ({ name: str(f, "name"), extraAgents: str(f, "extraAgents"), pricePaise: admin.rupeesToPaise(str(f, "priceRupees"), "Price") });
+const addonInput = (f: FormData) => ({ name: str(f, "name"), extraAgents: str(f, "extraAgents") || 1, pricePaise: admin.rupeesToPaise(str(f, "priceRupees"), "Price"), kind: str(f, "kind") || undefined });
 export async function updateAddonAction(f: FormData) { return guarded("/admin/catalog", async () => { const { actor } = await ctx(); await admin.updateAddon(pool, actor, str(f, "id"), addonInput(f)); return back("/admin/catalog", "Add-on saved."); }); }
 export async function createAddonAction(f: FormData) { return guarded("/admin/catalog", async () => { const { actor } = await ctx(); await admin.createAddon(pool, actor, str(f, "productId"), addonInput(f)); return back("/admin/catalog", "Add-on created."); }); }
 const rateInput = (f: FormData) => ({ ratePaise: admin.rupeesToPaise(str(f, "rateRupees"), "Rate"), floorPaise: admin.rupeesToPaise(str(f, "floorRupees"), "Floor"), pulseSeconds: str(f, "pulseSeconds"), chargeUnanswered: bool(f, "chargeUnanswered") });
