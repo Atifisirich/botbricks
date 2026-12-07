@@ -117,7 +117,7 @@ export async function getAgent(tenantId: string, agentId: string, branchIds?: Br
   const cfg = v?.config ?? ({} as Partial<AgentConfig>);
   return {
     ...mapAgent(a),
-    config: { job: cfg.job ?? "", voiceId: cfg.voiceId, languages: cfg.languages ?? ["en"], openingLine: cfg.openingLine ?? "", instructions: cfg.instructions ?? "", outcomes: cfg.outcomes ?? [],
+    config: { job: cfg.job ?? "", voiceId: cfg.voiceId, languages: cfg.languages ?? ["en"], openingLine: cfg.openingLine ?? "", instructions: cfg.instructions ?? "", overview: cfg.overview ?? "", style: cfg.style ?? "", rules: cfg.rules ?? "", outcomes: cfg.outcomes ?? [],
       transferNumber: cfg.transferNumber, voicemail: cfg.voicemail ?? "hangup", maxDurationSec: cfg.maxDurationSec ?? 300, fields: [] },
     fields: fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.options ?? undefined, required: f.required })),
     knowledgeText: typed?.content ?? "",

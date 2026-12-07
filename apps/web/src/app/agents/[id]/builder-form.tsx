@@ -5,7 +5,7 @@ import { saveAgentAction, type SaveResult } from "../actions";
 
 export interface FieldRow { key: string; label: string; type: FieldType; options?: string[]; required: boolean; keyTouched?: boolean }
 export interface BuilderInitial {
-  name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; knowledgeText: string;
+  name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; overview: string; style: string; rules: string; knowledgeText: string;
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
 }
 export interface VoiceOption { id: string; name: string; languages: string[]; sampleUrl?: string }
@@ -46,14 +46,14 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
     set(k, (text.slice(0, at) + token + text.slice(end)).slice(0, k === "openingLine" ? 500 : 8000));
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + token.length, at + token.length); });
   };
-  const missing = columnVarsIn(v.openingLine, v.instructions).filter(k => !contactColumns.includes(k));
+  const missing = columnVarsIn(v.openingLine, v.instructions, v.overview, v.style, v.rules).filter(k => !contactColumns.includes(k));
   const previewVars = { ...(sampleContact?.custom ?? {}), contact_name: sampleContact?.name ?? "Mrs. Rao", name: sampleContact?.name ?? "Mrs. Rao", business_name: businessName };
 
   const setField = (i: number, patch: Partial<FieldRow>) => set("fields", v.fields.map((f, j) => j === i ? { ...f, ...patch } : f));
   const save = () => start(async () => {
     const r = await saveAgentAction(agentId, {
       name: v.name, job: v.job, description: v.description, voiceId: v.voiceId, languages: v.languages as never, openingLine: v.openingLine, instructions: v.instructions,
-      knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
+      overview: v.overview, style: v.style, rules: v.rules, knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
       fields: v.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.type === "choice" ? (f.options ?? []).filter(o => o.trim()) : undefined, required: f.required })),
     });
     setRes(r);
@@ -129,10 +129,23 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             </p>
           )}
           <div className="mt-4">
-            <label className={label} htmlFor="ins">Instructions / script</label>
+            <label className={label} htmlFor="overview">About this call</label>
+            <textarea id="overview" className={input} rows={3} value={v.overview} onChange={e => set("overview", e.target.value)} maxLength={2000} placeholder="Who is being called, why, and what a good call achieves." />
+          </div>
+          <div className="mt-4">
+            <label className={label} htmlFor="ins">Conversation steps</label>
             <InsertBar columns={contactColumns} onPick={k => insert("instructions", insRef, k)} />
             <textarea ref={insRef} id="ins" className={input} rows={8} value={v.instructions} onChange={e => set("instructions", e.target.value)} maxLength={8000} placeholder="Describe the goal, what to ask, how to handle common answers. Use the Insert buttons to add contact details." />
             <p className="mt-1 text-xs text-slate-500">{v.instructions.length}/8000</p>
+          </div>
+          <div className="mt-4">
+            <label className={label} htmlFor="style">How it should sound</label>
+            <textarea id="style" className={input} rows={3} value={v.style} onChange={e => set("style", e.target.value)} maxLength={1500} placeholder="e.g. Warm and cheerful, call parents sir or madam, speak slowly." />
+            <p className="mt-1 text-xs text-slate-500">This shapes the words the agent chooses. In Hindi or Telugu it already mixes in everyday English such as "free scholarship test".</p>
+          </div>
+          <div className="mt-4">
+            <label className={label} htmlFor="rules">Always and never</label>
+            <textarea id="rules" className={input} rows={4} value={v.rules} onChange={e => set("rules", e.target.value)} maxLength={3000} placeholder={"One per line, e.g.\nAlways repeat the test date before ending.\nNever promise a scholarship."} />
           </div>
           {missing.length > 0 && (
             <p role="status" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">

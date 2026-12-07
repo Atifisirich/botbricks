@@ -124,6 +124,8 @@ export async function assistantQuestions(ctx: Ctx, brief: Brief, ask: Ask = mode
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** The model sometimes returns lines as an array. */
+const lines = (v: unknown) => (Array.isArray(v) ? v.filter(x => typeof x === "string").join("\n") : typeof v === "string" ? v : "").trim();
 
 /** Whatever the model returned, shaped into something the builder accepts. */
 export function toAgentInput(raw: Record<string, unknown>, languages: LanguageCode[]): AgentInput {
@@ -144,7 +146,7 @@ export function toAgentInput(raw: Record<string, unknown>, languages: LanguageCo
   if (!instructions) throw new AppError(UNAVAILABLE);
   return {
     name: str(raw.name, 120) || "New agent", job: str(raw.job, 200), description: str(raw.description, 1000), languages,
-    openingLine: str(raw.openingLine, 400), instructions, knowledgeText: str(raw.knowledge, 8000), fields,
+    openingLine: str(raw.openingLine, 400), instructions, overview: str(raw.overview, 2000), style: str(raw.style, 1500), rules: lines(raw.rules).slice(0, 3000), knowledgeText: str(raw.knowledge, 8000), fields,
     outcomes: outcomes.length ? outcomes : ["Interested", "Not interested", "Call back later", "Wrong number"],
     voicemail: "hangup", maxDurationSec: 300,
   };
@@ -171,8 +173,12 @@ export async function assistantDraft(ctx: Ctx, brief: Brief, branchId?: string, 
     `You write the setup for an automated phone calling agent for a ${c.category} called ${data(c.business)} in India.
 Reply with only one JSON object with these keys:
 "name": short agent name. "job": a few words. "description": one sentence.
-"openingLine": at most two short spoken sentences in ${first}. It must greet {{contact_name}}, contain the exact English words "automated assistant", name ${data(c.business)}, say why you are calling and ask if it is a good time.
-"instructions": the script, in plain English: the goal, what to ask one question at a time, how to answer common replies, and how to close. The agent speaks ${b.languages.map(label).join(" or ")}.
+"openingLine": at most two short spoken sentences in ${first}. It must greet {{contact_name}}, contain the exact English words "automated assistant", name ${data(c.business)}, say why you are calling and ask if it is a good time. If it is not in English, write it the way people really speak: everyday words such as free, scholarship, test, school and admission stay in English letters, not translated.
+"overview": two to four sentences: who is being called, why, and what a successful call achieves.
+"instructions": the conversation, in plain English, as numbered steps: what to say and ask, one question at a time, how to answer each common reply or objection, and how to close. The agent speaks ${b.languages.map(label).join(" or ")}.
+"style": how it should sound: tone, politeness, pace and any words or phrases to use.
+"rules": things it must always do and never do on this call, one per line.
+Cover every point asked for in the request, answers and document: every question, condition, objection and closing line. Do not summarise any away.
 "knowledge": ${knowledgeRule(b)}
 "fields": up to 6 things to record, each {"label": "...", "type": "yes_no" | "choice" | "date" | "number" | "rating" | "text", "options": ["..."] only for choice}.
 "outcomes": 3 to 6 short call results.

@@ -20,6 +20,8 @@ export interface ChannelAdapter {
 export interface FieldSpec { key: string; label: string; type: "yes_no" | "choice" | "date" | "number" | "rating" | "text"; options?: string[]; required?: boolean }
 export interface AgentSnapshot {
   agentId: string; version: number; name: string; openingLine: string; instructions: string; languages: string[];
+  /** Optional builder sections: what the call is about, how to sound, and what to always or never do. */
+  overview?: string; style?: string; rules?: string;
   voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
   knowledge: string[]; voicemail: "hangup" | "hangup_and_retry" | "leave_message";
 }

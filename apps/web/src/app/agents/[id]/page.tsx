@@ -27,7 +27,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const c = agent.config;
   const initial: BuilderInitial = {
     name: agent.name, job: c.job, description: agent.description ?? "", voiceId: c.voiceId ?? "", languages: c.languages, openingLine: c.openingLine, instructions: c.instructions,
-    knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
+    overview: c.overview ?? "", style: c.style ?? "", rules: c.rules ?? "", knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
   };
   const badge = agent.status === "active" ? "bg-green-100 text-green-800" : agent.status === "paused" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
   return (

@@ -19,7 +19,7 @@ export async function simulateCall(ctx: Ctx, agentId: string): Promise<Simulatio
   const a = await getAgent(ctx.tenantId, agentId, ctx.branchIds);
   if (!a) throw new AppError("We could not find that agent.", "not_found");
   const snapshot: AgentSnapshot = {
-    agentId: a.id, version: a.currentVersion, name: a.name, openingLine: a.config.openingLine, instructions: a.config.instructions, languages: a.config.languages,
+    agentId: a.id, version: a.currentVersion, name: a.name, openingLine: a.config.openingLine, instructions: a.config.instructions, overview: a.config.overview, style: a.config.style, rules: a.config.rules, languages: a.config.languages,
     voiceId: a.config.voiceId, fields: a.fields.map(f => ({ ...f })), outcomes: a.config.outcomes, maxDurationSec: a.config.maxDurationSec,
     transferNumber: a.config.transferNumber, knowledge: [], voicemail: a.config.voicemail,
   };

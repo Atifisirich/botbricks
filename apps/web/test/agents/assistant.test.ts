@@ -78,6 +78,10 @@ describe("agent assistant", () => {
     expect(a.config.openingLine).toMatch(/automated assistant/i);
     expect(a.knowledgeText).toBe("Visit is on Saturday.");
   });
+  it("fills the overview, style and rules sections", async () => {
+    const id = await assistantDraft(ctx(), brief, undefined, reply({ instructions: "x", overview: "Invite parents.", style: "Warm.", rules: ["Always thank them.", "Never promise."] }));
+    expect((await getAgent(tenant, id))!.config).toMatchObject({ overview: "Invite parents.", style: "Warm.", rules: "Always thank them.\nNever promise." });
+  });
   it("builds from an uploaded requirements file and keeps the file as knowledge", async () => {
     let sent = "";
     const ask: Ask = async (_s, user) => { sent = user; return JSON.stringify({ name: "Admissions", openingLine: "Hello {{contact_name}}.", instructions: "Follow the file." }); };

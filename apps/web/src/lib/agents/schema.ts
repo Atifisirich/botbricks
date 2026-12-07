@@ -30,6 +30,9 @@ export const agentInputSchema = z.object({
   languages: z.array(z.enum(LANG_CODES, { errorMap: () => ({ message: "Unsupported language" }) })).min(1, "Pick at least one language"),
   openingLine: optionalText(500, "Opening line"),
   instructions: optionalText(8000, "Instructions"),
+  overview: optionalText(2000, "About this call"),
+  style: optionalText(1500, "How it should sound"),
+  rules: optionalText(3000, "Always and never"),
   knowledgeText: optionalText(200_000, "Knowledge base text"),
   fields: z.array(fieldSchema).max(30, "Too many fields (max 30)").default([]),
   outcomes: z.array(z.string().trim().min(1).max(60, "Outcome is too long (max 60 characters)")).max(20, "Too many outcomes (max 20)").default([]),
@@ -43,6 +46,7 @@ export type AgentInput = z.input<typeof agentInputSchema>;
 /** What is stored in agent_versions.config (camelCase keys are what the worker's snapshot loader reads). */
 export interface AgentConfig {
   job: string; voiceId?: string; languages: LanguageCode[]; openingLine: string; instructions: string;
+  overview?: string; style?: string; rules?: string;
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
   /** Knowledge pinned into this version (prioritised, <= 12000 chars joined). Campaigns pinned to the version keep exactly this. */
@@ -74,7 +78,7 @@ function fieldProblems(fields: FieldInput[]): string[] {
   return out;
 }
 
-const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "fields"]);
+const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "overview", "style", "rules", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "fields"]);
 function describeIssue(path: (string | number)[], message: string): string {
   const [a, i, b] = path;
   if (a === "fields" && typeof i === "number") return `Field ${i + 1}${b ? ` (${String(b)})` : ""}: ${message}`;
@@ -103,7 +107,7 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
     name: d.name, description: d.description, knowledgeText: d.knowledgeText,
     config: {
       job: d.job, voiceId: d.voiceId, languages: [...new Set(d.languages)], openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true),
-      instructions: d.instructions, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields,
+      instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields,
     },
   };
 }

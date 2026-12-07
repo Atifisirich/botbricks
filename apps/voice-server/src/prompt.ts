@@ -14,6 +14,19 @@ export function openingLine(ctx: CallContext): string {
 export const END_TAG = "[END]";
 export const DNC_TAG = "[DNC]";
 
+const EXAMPLE: Record<string, string> = {
+  hi: "आपके बच्चे के लिए हमारे school में free scholarship test है, क्या आप Sunday को आ सकते हैं?",
+  te: "మీ బాబు కోసం మా school లో free scholarship test ఉంది, మీరు Sunday రాగలరా?",
+};
+/** Left alone, the model translates everything into formal Hindi or Telugu, which nobody speaks. */
+function mixedSpeech(languages: string[]): string {
+  const local = languages.filter((l) => l !== "en");
+  if (!local.length) return "";
+  const examples = local.map((l) => EXAMPLE[l]).filter(Boolean).map((e) => `"${e}"`).join(" ");
+  return `
+When you speak ${local.map((l) => LANG_NAME[l] ?? l).join(" or ")}, talk the way people really talk on the phone in India, mixed with everyday English. Words such as free, scholarship, test, school, class, admission, fees, date, time, form, online, result, and the names of programmes and places, stay in English and in English letters: never translate them into formal words. Write only the other words in the local script.${examples ? ` Like this: ${examples}` : ""}`;
+}
+
 /** Same guardrails as docs/sarvam-app-instructions.md, plus what a self-run loop needs: spoken-style output and control tags. */
 export function buildSystemPrompt(ctx: CallContext, opening: string, maxMinutes: number): string {
   const a: AgentSnapshot = ctx.agent;
@@ -21,12 +34,14 @@ export function buildSystemPrompt(ctx: CallContext, opening: string, maxMinutes:
   const langs = a.languages.map((l) => LANG_NAME[l] ?? l).join(", ");
   const fields = a.fields.map((f) => `- ${f.label} (${f.type}${f.options ? ": " + f.options.join("/") : ""})`).join("\n") || "None.";
   const knowledge = a.knowledge.join("\n\n").slice(0, 12000) || "Nothing extra.";
+  const part = (title: string, text: string | undefined) => (text?.trim() ? `\n${title}: ${fill(text.trim(), ctx.vars)}` : "");
   return `You are ${a.name}, an automated (AI) assistant speaking on a phone call on behalf of ${ctx.businessName}.
-${a.languages.length > 1 ? `You can speak: ${langs}. A note at the end of each of the person's messages says which of these to reply in; follow it, in that language's own script.` : `Speak ${lang}.`}
-Everything you write is spoken aloud: plain short sentences, no lists, no markdown, no emojis, no brackets except the control tags below. At most two short sentences per turn.
+${a.languages.length > 1 ? `You can speak: ${langs}. A note at the end of each of the person's messages says which of these to reply in; follow it.` : `Speak ${lang}.`}${mixedSpeech(a.languages)}
+Everything you write is spoken aloud: plain short sentences, no lists, no markdown, no emojis, no brackets except the control tags below. Usually one or two short sentences per turn; when the person asks for details, give all of them, in up to four short sentences.
 You have ALREADY said this opening (it included the AI disclosure): "${opening}". Do not repeat it. Continue from the person's reply.
 If it is not a good time, ask when to call back, thank them and end the call.
-Your job on this call: ${fill(a.instructions, ctx.vars)}
+${part("About this call", a.overview)}
+Your job on this call (cover every step and point, do not skip any): ${fill(a.instructions, ctx.vars)}${part("How you should sound (this wins over the speaking style above)", a.style)}${part("The business says you must always follow these", a.rules)}
 Answer questions ONLY from the facts between <knowledge> tags; otherwise say the team will follow up. Never promise anything outside them.
 <knowledge>
 ${knowledge}
