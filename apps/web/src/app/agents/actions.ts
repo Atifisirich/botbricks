@@ -6,6 +6,7 @@ import { AppError, type AgentInput } from "@/lib/agents/schema";
 import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeKnowledgeDoc, saveAgent, type Ctx } from "@/lib/agents/store";
 import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
 import { extractDocumentText } from "@/lib/agents/extract";
+import { voiceSample, type PreviewInput } from "@/lib/agents/preview";
 import { guarded, requireCtx } from "@/lib/campaigns/action";
 import { createOnDemandCall } from "@/lib/campaigns/service";
 import { dialNow } from "@/lib/campaigns/dial";
@@ -19,6 +20,11 @@ function plain(e: unknown): string {
 }
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 const enc = encodeURIComponent;
+
+export async function voiceSampleAction(input: PreviewInput): Promise<{ ok: true; audio: string } | { ok: false; message: string }> {
+  try { return { ok: true, audio: `data:audio/wav;base64,${Buffer.from(await voiceSample(await ctx(), input)).toString("base64")}` }; }
+  catch (e) { return { ok: false, message: plain(e) }; }
+}
 
 export async function createAgentAction(form: FormData): Promise<void> {
   let id: string;

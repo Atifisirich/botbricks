@@ -140,6 +140,22 @@ export class HttpPlivoApi implements PlivoApi {
   }
 }
 
+// --- hearing a voice before choosing it ---------------------------------------------------------
+
+export interface VoicePreview {
+  text: string; language: string; speaker: string;
+  tune?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
+  /** Narrow the sound to what a phone line carries. */
+  phone?: boolean;
+}
+/** A WAV made by the voice server with the same voice code a call uses. */
+export async function previewVoice(cfg: Pick<PlivoPipelineConfig, "voiceServerUrl" | "webhookSecret">, p: VoicePreview, fetchImpl: typeof fetch = fetch): Promise<Uint8Array> {
+  const body = JSON.stringify(p);
+  const res = await fetchImpl(`${cfg.voiceServerUrl.replace(/\/$/, "")}/internal/preview`, { method: "POST", headers: signedHeaders(cfg.webhookSecret, body), body, signal: AbortSignal.timeout(25_000) });
+  if (!res.ok) throw new Error(`voice preview failed (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 // --- the provider ------------------------------------------------------------------------------
 
 export interface PlivoPipelineConfig {

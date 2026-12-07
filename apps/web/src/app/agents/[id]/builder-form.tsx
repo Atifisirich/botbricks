@@ -1,7 +1,16 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
 import { FIELD_TYPES, FIELD_TYPE_LABELS, LANGUAGES, MAX_DURATION_MAX, MAX_DURATION_MIN, VOICEMAIL_LABELS, VOICEMAIL_MODES, columnVarsIn, fillPlaceholders, slugifyKey, type FieldType, type VoicemailMode } from "@/lib/agents/constants";
-import { saveAgentAction, type SaveResult } from "../actions";
+import { saveAgentAction, voiceSampleAction, type SaveResult } from "../actions";
+
+/** Said for languages the opening line is not written in. */
+const SAMPLE: Record<string, string> = {
+  en: "Hello! There is a free scholarship test on Sunday. Which class is your child in?",
+  hi: "Namaste जी! Sunday को free scholarship test है। आपका बच्चा किस class में है?",
+  te: "నమస్కారం అండీ! Sunday న free scholarship test ఉంది. మీ పిల్లలు ఏ class చదువుతున్నారు?",
+  kn: "ನಮಸ್ಕಾರ! Sunday ದಿನ free scholarship test ಇದೆ. ನಿಮ್ಮ ಮಗು ಯಾವ class ಓದುತ್ತಿದೆ?",
+  ta: "வணக்கம்! Sunday அன்று free scholarship test இருக்கிறது. உங்கள் குழந்தை எந்த class படிக்கிறார்?",
+};
 
 export interface FieldRow { key: string; label: string; type: FieldType; options?: string[]; required: boolean; keyTouched?: boolean }
 type Tuning = { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
@@ -54,6 +63,16 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
   const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:");
   const tune = (k: keyof Tuning) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
+  const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(true), [hearing, setHearing] = useState(false), [hearError, setHearError] = useState("");
+  const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
+  const hear = async () => {
+    setHearing(true); setHearError("");
+    const text = heard === v.languages[0] && v.openingLine.trim() ? fillPlaceholders(v.openingLine, previewVars) : SAMPLE[heard] ?? SAMPLE.en!;
+    const r = await voiceSampleAction({ voiceId: v.voiceId, languages: v.languages, language: heard, text, tune: v.voiceTuning, phone: onPhone }).catch(() => ({ ok: false as const, message: "We could not make that sample just now. Please try again." }));
+    setHearing(false);
+    if (!r.ok) { setHearError(r.message); return; }
+    if (audio.current) { audio.current.src = r.audio; void audio.current.play().catch(() => setHearError("Your browser blocked the sound. Press Hear it again.")); }
+  };
   const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant/i.test(v.openingLine);
 
   const openRef = useRef<HTMLTextAreaElement>(null), insRef = useRef<HTMLTextAreaElement>(null);
@@ -97,11 +116,21 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
               <div className="flex gap-2">
                 <select id="voice" className={input} value={v.voiceId} onChange={e => set("voiceId", e.target.value)}>
                   <option value="">Choose a voice…</option>
-                  {voices.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  {voices.filter(x => voiceEngine !== "sarvam" || x.id === v.voiceId || x.id === "sarvam-default" || x.id.startsWith("multi:")).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
                 {voice?.sampleUrl && <button type="button" className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50" onClick={() => { if (audio.current) { audio.current.src = voice.sampleUrl!; void audio.current.play(); } }}>Play sample</button>}
               </div>
-              {voice && !voice.sampleUrl && <p className="mt-1 text-xs text-slate-500">This provider does not offer voice samples. Use the test call below to hear how the agent flows.</p>}
+              {voiceEngine && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <select aria-label="Language to hear" className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" value={heard} onChange={e => setHearLang(e.target.value)}>
+                    {v.languages.map(l => <option key={l} value={l}>{LANGUAGES.find(x => x.code === l)?.label}</option>)}
+                  </select>
+                  <button type="button" disabled={hearing} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear()}>{hearing ? "Making sample…" : "Hear it"}</button>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onPhone} onChange={e => setOnPhone(e.target.checked)} />As heard on a phone</label>
+                  <p className="w-full text-xs text-slate-500">Uses this voice and the settings below, exactly as a call would. No need to save first.</p>
+                  {hearError && <p role="alert" className="w-full text-xs text-red-700">{hearError}</p>}
+                </div>
+              )}
               <audio ref={audio} className="hidden" />
               {plan && v.languages.length > 0 && (
                 <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
@@ -133,14 +162,14 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
         <section className={card}>
           <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-medium">How the voice sounds</h2>
             <button type="button" className="text-sm text-brand hover:underline" onClick={() => set("voiceTuning", {})}>Reset to normal</button></div>
-          <p className="mt-1 text-sm text-slate-600">Save, then use Call my phone to hear it.</p>
+          <p className="mt-1 text-sm text-slate-600">Move a setting, then press Hear it above.</p>
           <div className="mt-3 grid gap-5 sm:grid-cols-2">
             <Slider id="pace" title="Speed" low="Slower" high="Faster" min={sarvamVoice ? 0.5 : 0.7} max={sarvamVoice ? 2 : 1.2} normal={1} value={v.voiceTuning.pace} onChange={tune("pace")} />
             <Slider id="volume" title="Loudness" low="Softer" high="Louder" min={0.5} max={2} normal={1} value={v.voiceTuning.volume} onChange={tune("volume")} />
             <Slider id="pitch" title="Pitch" low="Deeper" high="Higher" min={-0.5} max={0.5} normal={0} value={v.voiceTuning.pitch} disabled={!sarvamVoice} onChange={tune("pitch")} />
             <Slider id="expr" title="Expressiveness" low="Steady" high="Lively" min={0.1} max={1} normal={0.6} value={v.voiceTuning.expressiveness} disabled={!sarvamVoice} onChange={tune("expressiveness")} />
           </div>
-          {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">Plivo voices can change speed and loudness only. For pitch and expressiveness choose Shubh (male) or Ishita (female) as the voice.</p>}
+          {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">Plivo voices can change speed and loudness only. For pitch and expressiveness choose one of the "all languages" voices.</p>}
         </section>
 
         <section className={card}>

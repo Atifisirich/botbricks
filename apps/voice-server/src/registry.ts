@@ -2,12 +2,14 @@ import { z } from "zod";
 import type { CallContext } from "@botbricks/channels";
 
 const field = z.object({ key: z.string(), label: z.string(), type: z.enum(["yes_no", "choice", "date", "number", "rating", "text"]), options: z.array(z.string()).optional(), required: z.boolean().optional() });
+const tuning = z.object({ pace: z.number().optional(), volume: z.number().optional(), pitch: z.number().optional(), expressiveness: z.number().optional() }).optional();
+export const previewSchema = z.object({ text: z.string().min(1).max(300), language: z.string().min(2).max(3), speaker: z.string().max(120), tune: tuning, phone: z.boolean().optional() });
 export const callContextSchema = z.object({
   tenantId: z.string().min(1), conversationId: z.string().min(1).max(128), to: z.string(), fromNumber: z.string().optional(),
   vars: z.record(z.string()), businessName: z.string(), recording: z.boolean(),
   agent: z.object({
     agentId: z.string(), version: z.number(), name: z.string(), openingLine: z.string(), instructions: z.string(), overview: z.string().optional(), style: z.string().optional(), rules: z.string().optional(),
-    voiceTuning: z.object({ pace: z.number().optional(), volume: z.number().optional(), pitch: z.number().optional(), expressiveness: z.number().optional() }).optional(), languages: z.array(z.string()).min(1),
+    voiceTuning: tuning, languages: z.array(z.string()).min(1),
     voiceId: z.string().optional(), fields: z.array(field), outcomes: z.array(z.string()), maxDurationSec: z.number().int().min(10).max(3600),
     transferNumber: z.string().optional(), knowledge: z.array(z.string()), voicemail: z.enum(["hangup", "hangup_and_retry", "leave_message"]),
   }),

@@ -36,6 +36,15 @@ beforeEach(async () => {
 afterEach(async () => { await srv.close(); });
 
 describe("auth", () => {
+  it("makes a signed voice sample as a WAV, narrowed for a phone when asked", async () => {
+    const send = (extra: object, secret = SECRET) => { const body = JSON.stringify({ text: "Hello", language: "hi", speaker: "multi:ishita", ...extra }); return fetch(url("/internal/preview"), { method: "POST", headers: signedHeaders(secret, body), body }); };
+    expect((await send({}, "wrong")).status).toBe(401);
+    expect((await send({ text: "x".repeat(301) })).status).toBe(400);
+    const rate = async (r: Response) => Buffer.from(await r.arrayBuffer()).readUInt32LE(24);
+    expect(await rate(await send({}))).toBe(16000);
+    expect(await rate(await send({ phone: true }))).toBe(8000);
+  });
+
   it("rejects internal registration with a bad signature, accepts a good one", async () => {
     const body = JSON.stringify(ctx());
     expect((await fetch(url("/internal/calls"), { method: "POST", headers: { ...signedHeaders("wrong", body) }, body })).status).toBe(401);

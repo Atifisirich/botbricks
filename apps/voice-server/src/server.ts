@@ -4,10 +4,10 @@ import {
   buildStreamXml, callToken, callTokenValid, verifySignedRequest,
   type CallContext, type ConversationResult, type PlivoApi, type VoiceResultEnvelope,
 } from "@botbricks/channels";
-import type { VoiceProviders } from "@botbricks/voice-engine";
-import { CallEngine, type CallEnd, type EngineConfig } from "./engine";
+import { resample, wavWrap, type VoiceProviders } from "@botbricks/voice-engine";
+import { CallEngine, RATE, type CallEnd, type EngineConfig } from "./engine";
 import { deliverEnvelope } from "./deliver";
-import { CallRegistry, callContextSchema, type CallEntry } from "./registry";
+import { CallRegistry, callContextSchema, previewSchema, type CallEntry } from "./registry";
 import { encodeClearAudio, encodePlayAudio, parseInbound, PcmReader } from "./wire";
 
 export interface ServerDeps {
@@ -89,6 +89,17 @@ export function createVoiceServer(d: ServerDeps) {
         if (!parsed.success) return send(res, 400, "invalid call context");
         registry.register(parsed.data as CallContext);
         return send(res, 204);
+      }
+
+      if (url.pathname === "/internal/preview") {
+        if (!verifySignedRequest(d.secret, req.headers, raw, new Date((d.now ?? Date.now)()))) return send(res, 401, "bad signature");
+        const p = previewSchema.safeParse(JSON.parse(raw));
+        if (!p.success) return send(res, 400, "invalid preview");
+        const { text, language, speaker, tune, phone } = p.data;
+        // The same voice code and sample rate as a call, so what is heard here is what the call sends.
+        const pcm = await d.providersFor({} as CallContext).tts.synthesize(text, { language: `${language}-IN`, speaker, rate: RATE, tune });
+        res.writeHead(200, { "content-type": "audio/wav" });
+        return void res.end(phone ? wavWrap(resample(pcm, RATE, 8000), 8000) : wavWrap(pcm, RATE));
       }
 
       const id = url.searchParams.get("c") ?? "", tok = url.searchParams.get("t") ?? "";
