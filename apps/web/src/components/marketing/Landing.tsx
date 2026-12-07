@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import Script from "next/script";
+import { COMPANY } from "@botbricks/config";
 import { formatInr } from "@botbricks/core";
 import { Logo, LogoMark } from "@/components/brand/Logo";
 import ThemeToggle from "@/components/brand/ThemeToggle";
@@ -241,8 +242,10 @@ export default function Landing({ packs, products = [] }: { packs: PublicPack[];
               <Link href="/login" className="mk-link py-1 hover:text-snow">Sign in</Link>
               <Link href="/legal/privacy" className="mk-link py-1 hover:text-snow">Privacy</Link>
               <Link href="/legal/terms" className="mk-link py-1 hover:text-snow">Terms</Link>
+              <Link href="/legal/refunds" className="mk-link py-1 hover:text-snow">Refunds</Link>
+              <Link href="/contact" className="mk-link py-1 hover:text-snow">Contact us</Link>
             </nav>
-            <p>© {new Date().getFullYear()} BotBricks. Product names and logos belong to their owners.</p>
+            <p>© {new Date().getFullYear()} BotBricks, a unit of {COMPANY.legalName}. Product names and logos belong to their owners.</p>
           </div>
         </div>
       </footer>

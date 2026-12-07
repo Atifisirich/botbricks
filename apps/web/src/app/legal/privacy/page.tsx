@@ -1,11 +1,11 @@
-import { BRAND } from "@botbricks/config";
+import { BRAND, COMPANY } from "@botbricks/config";
 import { LegalPage } from "../Legal";
 
 export const metadata = { title: "Privacy policy" };
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="4 December 2026">
+    <LegalPage title="Privacy policy" updated="7 December 2026">
       <p>This explains what personal data {BRAND.name} handles, why, and what you can do about it. It is written to follow India&apos;s Digital Personal Data Protection Act, 2023 (DPDP).</p>
       <h2>Who is responsible</h2>
       <p>For the contacts you upload and the calls your agents make, <strong>you (the business) decide why and how the data is used and {BRAND.name} processes it on your behalf</strong>. For your own account details and billing, {BRAND.name} is responsible.</p>
@@ -33,7 +33,7 @@ export default function Privacy() {
       <h2>Security</h2>
       <p>Data is separated per business and protected by access rules in the database. Connections are encrypted. Staff access is logged.</p>
       <h2>Contact</h2>
-      <p>Grievance contact: see the support email on your invoice. [Placeholder: add grievance officer name and email.]</p>
+      <p>For questions or complaints about your data, write to {COMPANY.email} or call {COMPANY.phone}. {BRAND.name} is a unit of {COMPANY.legalName}, {COMPANY.address}.</p>
     </LegalPage>
   );
 }

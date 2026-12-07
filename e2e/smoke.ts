@@ -36,6 +36,8 @@ const PAGES: { path: string; text: string; shot?: string }[] = [
   { path: "/legal/privacy", text: "Privacy policy" },
   { path: "/legal/terms", text: "Terms of service" },
   { path: "/legal/consent", text: "Consent, recording and AI disclosure" },
+  { path: "/legal/refunds", text: "Refunds and cancellation" },
+  { path: "/contact", text: "Contact us" },
 ];
 
 const sh = (cmd: string, env: NodeJS.ProcessEnv) => execSync(cmd, { cwd: root, env, stdio: "inherit" });

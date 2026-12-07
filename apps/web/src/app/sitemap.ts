@@ -4,5 +4,5 @@ const site = (process.env.APP_BASE_URL ?? "https://botbricks.vercel.app").replac
 
 /** Public pages only. Everything else needs a sign-in, so search engines have nothing to read there. */
 export default function sitemap(): MetadataRoute.Sitemap {
-  return ["", "/signup", "/legal/privacy", "/legal/terms", "/legal/consent"].map((path) => ({ url: `${site}${path || "/"}` }));
+  return ["", "/signup", "/legal/privacy", "/legal/terms", "/legal/consent", "/legal/refunds", "/contact"].map((path) => ({ url: `${site}${path || "/"}` }));
 }
