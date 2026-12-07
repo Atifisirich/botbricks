@@ -48,6 +48,18 @@ describe("which model writes the draft", () => {
     expect(s.sent[0]!.headers["api-subscription-key"]).toBe("s");
     await expect(modelAsk({}, s.doFetch)("sys", "user")).rejects.toThrow(/not switched on/);
   });
+  it("moves to the next model when one is overloaded, and gives up only after the last", async () => {
+    const tried: string[] = [];
+    const busyUntil = (ok: string) => (async (_url: string, init: RequestInit) => {
+      const { model } = JSON.parse(init.body as string) as { model: string };
+      tried.push(model);
+      return model === ok ? new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] })) : new Response("high demand", { status: 503 });
+    }) as typeof fetch;
+    const env = { GEMINI_API_KEY: "g", SARVAM_API_KEY: "s" };
+    expect(await modelAsk(env, busyUntil("sarvam-105b"))("sys", "user")).toBe("ok");
+    expect(tried).toEqual(["gemini-3.8-flash", "gemini-3.6-flash", "sarvam-105b"]);
+    await expect(modelAsk(env, busyUntil("none"))("sys", "user")).rejects.toThrow(/could not write/);
+  });
 });
 
 describe("agent assistant", () => {

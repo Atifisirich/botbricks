@@ -19,34 +19,58 @@ export type Ask = (system: string, user: string) => Promise<string>;
 const DAILY_LIMIT = 40;
 const UNAVAILABLE = "The assistant could not write a draft just now. Please try again, or start from a template.";
 
-/** Gemini when GEMINI_API_KEY is set, otherwise Sarvam (already configured for calls). */
-function modelRequest(env: Record<string, string | undefined>): { url: string; headers: Record<string, string>; body: { model: string } & Record<string, unknown> } {
-  if (env.GEMINI_API_KEY) return {
+type ModelRequest = { url: string; headers: Record<string, string>; body: { model: string } & Record<string, unknown> };
+
+/** Who to ask, in order: Gemini, an older Gemini for when the new one is overloaded, then Sarvam (already configured for calls). */
+function modelRequests(env: Record<string, string | undefined>): ModelRequest[] {
+  const gemini = (model: string): ModelRequest => ({
     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     headers: { authorization: `Bearer ${env.GEMINI_API_KEY}` },
     // Gemini's thinking cannot be switched off and counts against max_tokens, so keep it low and leave room.
-    body: { model: env.GEMINI_MODEL || "gemini-3.8-flash", reasoning_effort: "low", max_tokens: 8000 },
-  };
-  if (env.SARVAM_API_KEY) return {
+    body: { model, reasoning_effort: "low", max_tokens: 8000 },
+  });
+  const all = env.GEMINI_API_KEY ? [...new Set([env.GEMINI_MODEL || "gemini-3.8-flash", "gemini-3.6-flash"])].map(gemini) : [];
+  if (env.SARVAM_API_KEY) all.push({
     url: "https://api.sarvam.ai/v1/chat/completions",
     headers: { "api-subscription-key": env.SARVAM_API_KEY },
     // reasoning_effort null: no hidden "thinking", which is billed as output and slows the page.
     body: { model: env.ASSISTANT_MODEL || "sarvam-105b", reasoning_effort: null, max_tokens: 3000, temperature: 0.3 },
-  };
-  throw new AppError("The assistant is not switched on yet. Start from a template instead.");
+  });
+  if (!all.length) throw new AppError("The assistant is not switched on yet. Start from a template instead.");
+  return all;
 }
 
-export const modelAsk = (env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch): Ask => async (system, user) => {
-  const m = modelRequest(env);
+/** All attempts together must finish inside the page's 60 seconds; one slow model may not use them all. */
+const TOTAL_MS = 52_000, ATTEMPT_MS = 35_000;
+
+async function askModel(m: ModelRequest, system: string, user: string, ms: number, doFetch: typeof fetch): Promise<string> {
   const res = await doFetch(m.url, {
     method: "POST",
     headers: { "content-type": "application/json", ...m.headers },
     body: JSON.stringify({ ...m.body, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
-    signal: AbortSignal.timeout(50_000),
-  }).catch((e: unknown) => { console.error("assistant request failed", e); throw new AppError(UNAVAILABLE); });
-  if (!res.ok) { console.error("assistant model error", m.body.model, res.status, (await res.text().catch(() => "")).slice(0, 300)); throw new AppError(UNAVAILABLE); }
+    signal: AbortSignal.timeout(ms),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
   const body = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
-  return body.choices?.[0]?.message?.content ?? "";
+  const text = body.choices?.[0]?.message?.content;
+  if (!text) throw new Error("empty reply");
+  return text;
+}
+
+export const modelAsk = (env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch): Ask => async (system, user) => {
+  const models = modelRequests(env), end = Date.now() + TOTAL_MS;
+  for (const [i, m] of models.entries()) {
+    const left = end - Date.now();
+    if (left < 3000) break;
+    try {
+      const text = await askModel(m, system, user, i < models.length - 1 ? Math.min(left, ATTEMPT_MS) : left, doFetch);
+      console.log("assistant answered by", m.body.model);
+      return text;
+    } catch (e) {
+      console.error("assistant model error", m.body.model, e instanceof Error ? e.message : e);
+    }
+  }
+  throw new AppError(UNAVAILABLE);
 };
 
 /** The first {...} object in a reply, whatever surrounds it. */
