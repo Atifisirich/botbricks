@@ -37,16 +37,13 @@ describe("which model writes the draft", () => {
     }) as typeof fetch;
     return { sent, doFetch };
   };
-  it("prefers Gemini, falls back to Sarvam, and says so when neither is set", async () => {
+  it("uses Gemini only, and says so when its key is not set", async () => {
     const g = spy();
     expect(await modelAsk({ GEMINI_API_KEY: "g", SARVAM_API_KEY: "s" }, g.doFetch)("sys", "user")).toBe("ok");
     expect(g.sent[0]!.url).toContain("generativelanguage.googleapis.com");
     expect(g.sent[0]!.headers.authorization).toBe("Bearer g");
     expect(g.sent[0]!.body.model).toBe("gemini-3.8-flash");
-    const s = spy();
-    await modelAsk({ SARVAM_API_KEY: "s" }, s.doFetch)("sys", "user");
-    expect(s.sent[0]!.headers["api-subscription-key"]).toBe("s");
-    await expect(modelAsk({}, s.doFetch)("sys", "user")).rejects.toThrow(/not switched on/);
+    await expect(modelAsk({ SARVAM_API_KEY: "s" }, g.doFetch)("sys", "user")).rejects.toThrow(/not switched on/);
   });
   it("moves to the next model when one is overloaded, and gives up only after the last", async () => {
     const tried: string[] = [];
@@ -55,9 +52,9 @@ describe("which model writes the draft", () => {
       tried.push(model);
       return model === ok ? new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] })) : new Response("high demand", { status: 503 });
     }) as typeof fetch;
-    const env = { GEMINI_API_KEY: "g", SARVAM_API_KEY: "s" };
-    expect(await modelAsk(env, busyUntil("sarvam-105b"))("sys", "user")).toBe("ok");
-    expect(tried).toEqual(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "sarvam-105b"]);
+    const env = { GEMINI_API_KEY: "g" };
+    expect(await modelAsk(env, busyUntil("gemini-3.5-flash-lite"))("sys", "user")).toBe("ok");
+    expect(tried).toEqual(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]);
     await expect(modelAsk(env, busyUntil("none"))("sys", "user")).rejects.toThrow(/could not write/);
   });
 });

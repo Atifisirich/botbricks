@@ -21,23 +21,15 @@ const UNAVAILABLE = "The assistant could not write a draft just now. Please try 
 
 type ModelRequest = { url: string; headers: Record<string, string>; body: { model: string } & Record<string, unknown> };
 
-/** Who to ask, in order: Gemini, an older and then a lighter Gemini for when it is overloaded or slow, then Sarvam. */
+/** Who to ask, in order: Gemini, then an older and a lighter Gemini for when it is overloaded or slow. */
 function modelRequests(env: Record<string, string | undefined>): ModelRequest[] {
-  const gemini = (model: string): ModelRequest => ({
+  if (!env.GEMINI_API_KEY) throw new AppError("The assistant is not switched on yet. Start from a template instead.");
+  return [...new Set([env.GEMINI_MODEL || "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])].map(model => ({
     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     headers: { authorization: `Bearer ${env.GEMINI_API_KEY}` },
     // Gemini's thinking cannot be switched off and counts against max_tokens, so keep it low and leave room.
     body: { model, reasoning_effort: "low", max_tokens: 8000 },
-  });
-  const all = env.GEMINI_API_KEY ? [...new Set([env.GEMINI_MODEL || "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])].map(gemini) : [];
-  if (env.SARVAM_API_KEY) all.push({
-    url: "https://api.sarvam.ai/v1/chat/completions",
-    headers: { "api-subscription-key": env.SARVAM_API_KEY },
-    // reasoning_effort null: no hidden "thinking", which is billed as output and slows the page.
-    body: { model: env.ASSISTANT_MODEL || "sarvam-105b", reasoning_effort: null, max_tokens: 3000, temperature: 0.3 },
-  });
-  if (!all.length) throw new AppError("The assistant is not switched on yet. Start from a template instead.");
-  return all;
+  }));
 }
 
 /** All attempts together must finish inside the page's maxDuration (300s); a long script takes well over half a minute. */
