@@ -57,7 +57,7 @@ describe("which model writes the draft", () => {
     }) as typeof fetch;
     const env = { GEMINI_API_KEY: "g", SARVAM_API_KEY: "s" };
     expect(await modelAsk(env, busyUntil("sarvam-105b"))("sys", "user")).toBe("ok");
-    expect(tried).toEqual(["gemini-3.8-flash", "gemini-3.6-flash", "sarvam-105b"]);
+    expect(tried).toEqual(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "sarvam-105b"]);
     await expect(modelAsk(env, busyUntil("none"))("sys", "user")).rejects.toThrow(/could not write/);
   });
 });

@@ -6,7 +6,7 @@ import DescribeForm from "./describe-form";
 
 export const dynamic = "force-dynamic";
 // Writing a draft waits on the model; give the action up to a minute.
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export default async function DescribeAgent({ searchParams }: { searchParams: Promise<{ branch?: string; upload?: string }> }) {
   const sp = await searchParams, s = await getSession();

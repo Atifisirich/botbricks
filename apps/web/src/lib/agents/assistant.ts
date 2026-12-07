@@ -21,7 +21,7 @@ const UNAVAILABLE = "The assistant could not write a draft just now. Please try 
 
 type ModelRequest = { url: string; headers: Record<string, string>; body: { model: string } & Record<string, unknown> };
 
-/** Who to ask, in order: Gemini, an older Gemini for when the new one is overloaded, then Sarvam (already configured for calls). */
+/** Who to ask, in order: Gemini, an older and then a lighter Gemini for when it is overloaded or slow, then Sarvam. */
 function modelRequests(env: Record<string, string | undefined>): ModelRequest[] {
   const gemini = (model: string): ModelRequest => ({
     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
@@ -29,7 +29,7 @@ function modelRequests(env: Record<string, string | undefined>): ModelRequest[] 
     // Gemini's thinking cannot be switched off and counts against max_tokens, so keep it low and leave room.
     body: { model, reasoning_effort: "low", max_tokens: 8000 },
   });
-  const all = env.GEMINI_API_KEY ? [...new Set([env.GEMINI_MODEL || "gemini-3.8-flash", "gemini-3.6-flash"])].map(gemini) : [];
+  const all = env.GEMINI_API_KEY ? [...new Set([env.GEMINI_MODEL || "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])].map(gemini) : [];
   if (env.SARVAM_API_KEY) all.push({
     url: "https://api.sarvam.ai/v1/chat/completions",
     headers: { "api-subscription-key": env.SARVAM_API_KEY },
@@ -40,8 +40,8 @@ function modelRequests(env: Record<string, string | undefined>): ModelRequest[] 
   return all;
 }
 
-/** All attempts together must finish inside the page's 60 seconds; one slow model may not use them all. */
-const TOTAL_MS = 52_000, ATTEMPT_MS = 35_000;
+/** All attempts together must finish inside the page's maxDuration (300s); a long script takes well over half a minute. */
+const TOTAL_MS = 270_000, ATTEMPT_MS = 100_000;
 
 async function askModel(m: ModelRequest, system: string, user: string, ms: number, doFetch: typeof fetch): Promise<string> {
   const res = await doFetch(m.url, {

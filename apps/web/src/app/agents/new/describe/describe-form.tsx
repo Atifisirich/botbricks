@@ -76,7 +76,7 @@ export default function DescribeForm({ languages, branchId, upload }: { language
         )}
       </fieldset>
       {error && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-      <button disabled={pending} className={primary}>{pending ? "Working… this can take a minute" : questions ? "Write the draft" : "Continue"}</button>
+      <button disabled={pending} className={primary}>{pending ? "Working… this can take a few minutes" : questions ? "Write the draft" : "Continue"}</button>
     </form>
   );
 }
