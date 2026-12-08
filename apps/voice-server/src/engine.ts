@@ -102,7 +102,7 @@ export class CallEngine {
   private lang: string; private opening: string; private system: string;
   private startedAtMs = 0;
   private ended = false; private wrapping = false; private started = false;
-  /** While the opening line (with the AI disclosure) is being made and spoken, the caller cannot cut it off. */
+  /** While the opening line is being made and spoken, the caller cannot cut it off. */
   private greeting = false;
   private doNotContact = false; private voicemail = false; private silences = 0; private failures = 0; private userTurns = 0;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -122,7 +122,7 @@ export class CallEngine {
 
   private get agentBusy() { return this.turn !== null || this.player.playing; }
 
-  /** Call answered and the stream is open: speak the opening line (with the AI disclosure) first. */
+  /** Call answered and the stream is open: speak the opening line first. */
   async start(): Promise<void> {
     if (this.started || this.ended) return;
     this.started = true;

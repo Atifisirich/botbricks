@@ -16,20 +16,19 @@ const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 async function say(engine: CallEngine) { feed(engine, "speech", 400); feed(engine, "silence", 800); await tick(50); }
 
 describe("opening", () => {
-  it("speaks the AI-disclosure opening line first, before any model call", async () => {
+  it("speaks the opening line first, before any model call", async () => {
     const { f, t, engine } = make();
     void engine.start(); await tick(500);
-    expect(f.spoken[0]).toMatch(/automated assistant/i);
     expect(f.spoken[0]).toContain("Ravi");
     expect(f.spoken[0]).toMatch(/recorded/i);
     expect(f.chatCalls).toHaveLength(0);
     expect(engine.transcript[0]).toMatchObject({ role: "agent" });
     expect(t.frames.length).toBeGreaterThan(0);
   });
-  it("adds the disclosure even if the tenant removed it", async () => {
+  it("says the business's own opening, adding only the recording notice", async () => {
     const { f, engine } = make({}, { openingLine: "Hello, about your fee." });
     void engine.start(); await tick(100);
-    expect(f.spoken[0]).toMatch(/^Hello, this is an automated assistant calling on behalf of Sunrise School/);
+    expect(f.spoken[0]).toBe("Hello, about your fee. This call may be recorded.");
   });
 });
 
@@ -176,7 +175,7 @@ describe("voicemail", () => {
     const { f, engine } = make({}, { voicemail: "leave_message" });
     void engine.start(); await tick(300);
     const p = engine.voicemailDetected(); await tick(1000); await p;
-    expect(f.spoken.at(-1)).toMatch(/automated assistant/);
+    expect(f.spoken.at(-1)).toMatch(/call from Sunrise School/);
     expect((await engine.done).result.status).toBe("voicemail");
   });
   it("notices voicemail greetings in the transcript", async () => {

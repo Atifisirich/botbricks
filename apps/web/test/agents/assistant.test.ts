@@ -69,13 +69,13 @@ describe("agent assistant", () => {
     expect(n.fields).toMatchObject([{ key: "will_visit", type: "yes_no" }, { key: "will_visit_2", type: "text" }, { key: "day", type: "text" }]);
     expect(n.outcomes!.length).toBeGreaterThan(0);
   });
-  it("saves an inactive draft with the AI disclosure, in the ticked language order", async () => {
+  it("saves an inactive draft with the recording notice, in the ticked language order", async () => {
     const id = await assistantDraft(ctx(), brief, undefined, reply({ name: "Visit invite", openingLine: "Hello {{contact_name}}, is this a good time?", instructions: "Invite them.", knowledge: "Visit is on Saturday.", outcomes: ["Coming", "Not coming"] }));
     const a = (await getAgent(tenant, id))!;
     expect(a.status).toBe("draft");
     expect(a.name).toBe("Visit invite");
     expect(a.config.languages).toEqual(["te", "en"]);
-    expect(a.config.openingLine).toMatch(/automated assistant/i);
+    expect(a.config.openingLine).toBe("Hello {{contact_name}}, is this a good time? This call may be recorded.");
     expect(a.knowledgeText).toBe("Visit is on Saturday.");
   });
   it("fills the overview, style and rules sections", async () => {

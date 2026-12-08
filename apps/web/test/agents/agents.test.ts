@@ -30,27 +30,24 @@ beforeAll(async () => {
 });
 afterAll(async () => { await pool.end(); });
 
-describe("disclosure enforcement", () => {
-  it("adds the AI disclosure when the opening line has none", () => {
-    const n = normalizeAgentInput(valid(), { businessName: "Sunrise School", providerLanguages: ["en", "hi"] });
-    expect(isDisclosed(n.config.openingLine)).toBe(true);
-    expect(n.config.openingLine).toContain("Sunrise School");
-    expect(n.config.openingLine).toMatch(/recorded/);
+describe("opening line", () => {
+  it("keeps the business's own words and adds only the recording notice", () => {
+    const n = normalizeAgentInput(valid({ openingLine: "Hi, is this Ravi?" }), { businessName: "Sunrise School", providerLanguages: ["en", "hi"] });
+    expect(n.config.openingLine).toBe("Hi, is this Ravi? This call may be recorded.");
   });
-  it("cannot be bypassed with an empty opening line", () => {
+  it("is never empty", () => {
     const n = normalizeAgentInput(valid({ openingLine: "" }), { businessName: "X", providerLanguages: ["en"] });
-    expect(isDisclosed(n.config.openingLine)).toBe(true);
+    expect(n.config.openingLine).toMatch(/^Hello, this is a call from X\./);
   });
   it("does not double-disclose the template wording 'automated AI assistant'", () => {
     const line = "Hello, this is an automated AI assistant calling on behalf of X. This call may be recorded.";
     expect(ensureDisclosure(line, "X")).toBe(line);
   });
-  it("is enforced on save in the database", async () => {
+  it("is saved as written, with the recording notice", async () => {
     const id = await createAgent(ctx(tenantA), {});
     await saveAgent(ctx(tenantA), id, valid({ openingLine: "Hi there, quick question." }));
     const a = await getAgent(tenantA, id);
-    expect(isDisclosed(a!.config.openingLine)).toBe(true);
-    expect(a!.config.openingLine).toContain("Hi there, quick question.");
+    expect(a!.config.openingLine).toBe("Hi there, quick question. This call may be recorded.");
   });
 });
 
@@ -213,7 +210,6 @@ describe("templates, knowledge, simulation", () => {
     const r = await simulateCall(ctx(tenantA), id);
     expect(r.status).toBe("completed");
     expect(r.turns.length).toBeGreaterThan(1);
-    expect(r.disclosureOk).toBe(true);
     expect(r.extracted.map(e => e.key)).toEqual(["interested", "grade"]);
     expect(r.extracted[0]!.label).toBe("Interested");
   });

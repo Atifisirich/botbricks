@@ -7,7 +7,7 @@ export default function Consent() {
     <LegalPage title="Consent, recording and AI disclosure" updated="4 December 2026">
       <p>Plain-language guidance for businesses using calling agents.</p>
       <h2>What the person hears</h2>
-      <p>Every call begins with a line saying the caller is an automated AI assistant calling on behalf of your business, and that the call may be recorded. The platform adds this automatically if it is missing and the agent cannot be saved without it.</p>
+      <p>Every recorded call says near the start that it may be recorded; the platform adds this if it is missing. The agent never claims to be human, and whenever a person asks, it says honestly that it is an AI assistant. Whether the opening line also says it is AI is the business's choice.</p>
       <h2>Your consent duty</h2>
       <ul>
         <li>Upload only numbers of people who have a relationship with you (for example parents of enrolled students or people who made an enquiry) and who would expect a call about that.</li>

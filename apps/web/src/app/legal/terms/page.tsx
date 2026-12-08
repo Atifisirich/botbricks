@@ -20,7 +20,7 @@ export default function Terms() {
       <ul>
         <li>Call only people you have a lawful reason to call, and respect the do-not-call list and the 9 am to 9 pm calling window.</li>
         <li>Do not use agents to mislead, harass, collect card or OTP details, or give medical, legal or financial advice.</li>
-        <li>Do not remove the AI and recording disclosure from the opening of a call.</li>
+        <li>Do not remove the recording notice from a call, and do not instruct an agent to claim it is a human.</li>
         <li>Keep your login and API keys safe. You are responsible for what happens under your account.</li>
       </ul>
       <h2>AI limits</h2>

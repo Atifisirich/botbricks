@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import { MockVoiceProvider, enforceDisclosure, hasDisclosure, isOptOut, type AgentSnapshot } from "../src";
 const agent: AgentSnapshot = { agentId: "a1", version: 1, name: "Fees", openingLine: "Hello", instructions: "", languages: ["en"], fields: [{ key: "promise_date", label: "d", type: "date" }, { key: "paid", label: "p", type: "yes_no" }], outcomes: ["Promised", "Paid"], maxDurationSec: 300, knowledge: [], voicemail: "hangup" };
 describe("disclosure", () => {
-  it("is always enforced", () => {
-    expect(hasDisclosure(enforceDisclosure("Hello", "Sloka School", true))).toBe(true);
+  it("adds only the recording notice, and never leaves the opening empty", () => {
+    expect(enforceDisclosure("Hello", "Sloka School", true)).toBe("Hello This call may be recorded.");
+    expect(enforceDisclosure("", "Sloka School", false)).toBe("Hello, this is a call from Sloka School.");
+    expect(hasDisclosure("I am Sloka's AI assistant")).toBe(true);
     expect(enforceDisclosure("Hi", "X", true)).toMatch(/recorded/);
     expect(enforceDisclosure("Hi, I am an automated assistant for X.", "X", false)).toBe("Hi, I am an automated assistant for X.");
   });

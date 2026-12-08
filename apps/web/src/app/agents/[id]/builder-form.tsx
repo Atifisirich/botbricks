@@ -76,7 +76,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
     if (!r.ok) { setHearError(r.message); return; }
     if (audio.current) { audio.current.src = r.audio; void audio.current.play().catch(() => setHearError("Your browser blocked the sound. Press Hear it again.")); }
   };
-  const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant|\bAI\s+assistant/i.test(v.openingLine);
+  const disclosed = /record/i.test(v.openingLine);
 
   const openRef = useRef<HTMLTextAreaElement>(null), insRef = useRef<HTMLTextAreaElement>(null);
   const insert = (k: "openingLine" | "instructions", ref: React.RefObject<HTMLTextAreaElement | null>, key: string) => {
@@ -210,9 +210,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             <label className={label} htmlFor="open">Opening line</label>
             <InsertBar columns={contactColumns} onPick={k => insert("openingLine", openRef, k)} />
             <textarea ref={openRef} id="open" className={input} rows={3} value={v.openingLine} onChange={e => set("openingLine", e.target.value)} maxLength={500} />
-            <p className={`mt-1 text-xs ${disclosed ? "text-green-700" : "text-amber-700"}`}>
-              {disclosed ? "Includes the required AI disclosure." : `Calls must say they are from an automated assistant. We will add "this is an automated assistant calling on behalf of ${businessName || "your business"}" when you save.`}
-            </p>
+            <p className="mt-1 text-xs text-slate-500">If someone asks whether they are talking to a person, the agent always says honestly that it is an AI assistant.{disclosed ? "" : " A note that the call is recorded is added when you save."}</p>
           </div>
           {v.openingLine.includes("{{") && (
             <p className="mt-2 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">

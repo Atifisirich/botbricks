@@ -38,7 +38,6 @@ export default function TestPanel({ agentId, disabled, hasUnsaved }: { agentId: 
               ))}
               {!done && <p className="text-xs text-slate-400">{shown === 0 ? "Connecting…" : "On the call…"}</p>}
             </div>
-            {!res.disclosureOk && <p className="mt-2 text-sm text-red-700">Warning: the opening line is missing the AI disclosure. Save the agent to add it.</p>}
           </div>
           {done && (
             <aside className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">

@@ -173,7 +173,7 @@ export async function assistantDraft(ctx: Ctx, brief: Brief, branchId?: string, 
     `You write the setup for an automated phone calling agent for a ${c.category} called ${data(c.business)} in India.
 Reply with only one JSON object with these keys:
 "name": short agent name. "job": a few words. "description": one sentence.
-"openingLine": at most two short spoken sentences in ${first}. It must greet {{contact_name}}, contain the exact English words "automated assistant", name ${data(c.business)}, say why you are calling and ask if it is a good time. If it is not in English, write it the way people really speak: everyday words such as free, scholarship, test, school and admission stay in English letters, not translated.
+"openingLine": at most two short spoken sentences in ${first}. It must greet {{contact_name}}, name ${data(c.business)}, say why you are calling and ask if it is a good time. If it is not in English, write it the way people really speak: everyday words such as free, scholarship, test, school and admission stay in English letters, not translated.
 "overview": two to four sentences: who is being called, why, and what a successful call achieves.
 "instructions": the conversation, in plain English, as numbered steps: what to say and ask, one question at a time, how to answer each common reply or objection, and how to close. The agent speaks ${b.languages.map(label).join(" or ")}.
 "style": how it should sound: tone, politeness, pace and any words or phrases to use.

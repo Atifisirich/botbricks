@@ -26,7 +26,7 @@ const TOOLS = ["Calling hours and retries", "Do-not-call checks", "Excel and CSV
 
 const FAQ = [
   ["Do I need any technical skills?", "No. Pick a ready-made agent, upload a sheet and test-call your own phone before anyone else is called."],
-  ["Will customers know they are talking to AI?", "Yes. Every call opens by saying it is an automated assistant and that the call may be recorded."],
+  ["Will customers know they are talking to AI?", "If they ask, always. The agent never claims to be human, and says honestly that it is an AI assistant whenever someone asks. Each business decides whether the opening line says so too."],
   ["How is calling billed?", "Your plan covers the platform for a year. Call time is billed per minute from a prepaid wallet you top up when you like."],
   ["Can it connect to my software?", "Yes. Send contacts in and get results out through the API, a webhook when each call ends, or scheduled reports by email."],
 ] as const;

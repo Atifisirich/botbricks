@@ -25,7 +25,7 @@ export default async function DataPrivacy({ searchParams }: { searchParams: Prom
       <section className="card" aria-labelledby="calls">
         <h2 id="calls" className="card-title">Call recording and AI disclosure</h2>
         <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-slate-700">
-          <li>Every agent opens by saying it is an automated AI assistant and that the call may be recorded. This cannot be switched off.</li>
+          <li>Every recorded call says near the start that it may be recorded. The agent never claims to be human and always says it is an AI assistant when asked. Whether the opening line also says so is your choice.</li>
           <li>You are responsible for having a lawful reason to call each person. Numbers on the do-not-call list are never called, and calls only happen between 9 am and 9 pm India time.</li>
           <li>If a person asks not to be called, the agent confirms and the number is added to your do-not-call list.</li>
           <li>Recordings and transcripts are available to your team in Results and are deleted after the retention period below.</li>

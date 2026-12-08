@@ -65,7 +65,7 @@ export interface NormalizeCtx { businessName: string; recording?: boolean; /** L
 
 /** Looser than hasDisclosure(): also accepts the "automated AI assistant" wording our templates use, so we do not double-disclose. */
 export function isDisclosed(line: string) { return hasDisclosure(line) || /\bautomated\s+(ai\s+)?(voice\s+)?assistant\b|\bAI\s+assistant\b/i.test(line); }
-/** Always returns an opening line that contains the AI disclosure (and recording notice). */
+/** The opening line with the recording notice added when calls are recorded. Saying it is AI is the business's choice. */
 export function ensureDisclosure(opening: string, businessName: string, recording = true): string {
   if (isDisclosed(opening)) {
     let line = opening.trim();

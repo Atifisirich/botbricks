@@ -1,10 +1,11 @@
-/** AI disclosure is mandatory (spec §10) and cannot be removed from the opening line. */
+/** The business chooses whether the opening line says it is AI. The agent never claims to be human, and says it is AI when asked (see the call prompt). */
 export const AI_DISCLOSURE = "automated assistant";
 /** Accepts "automated assistant", "automated AI assistant" and "AI assistant". */
 const DISCLOSURE_RE = /automated\s+(ai\s+)?assistant|\bAI\s+assistant/i;
+/** Adds the recording notice when the call is recorded. The name is kept for its callers. */
 export function enforceDisclosure(opening: string, businessName: string, recording: boolean): string {
   let line = opening.trim();
-  if (!DISCLOSURE_RE.test(line)) line = `Hello, this is an automated assistant calling on behalf of ${businessName}. ${line}`;
+  if (!line) line = `Hello, this is a call from ${businessName}.`;
   if (recording && !/record/i.test(line)) line += " This call may be recorded.";
   return line;
 }
