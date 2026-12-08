@@ -4,35 +4,61 @@ import { notFound } from "next/navigation";
 import { Shell, StatusBadge, btnGhost } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
 import { getCampaign, getProgress } from "@/lib/campaigns/service";
+import { applyFilter, inBucket, loadPeople, readFilter } from "@/lib/dashboards/buckets";
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
+import { BucketBoard, Breakdown, PeopleList } from "./People";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Campaign dashboard" };
 
-export default async function CampaignDashboardPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+const NOT_PICKED_UP = new Set(["new", "waiting", "unreached"]);
+
+export default async function CampaignDashboardPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { ctx, db } = await requireCtx();
   const c = await getCampaign(db, ctx.tenantId, id, ctx.branchIds);
   if (!c) notFound();
-  const [widgets, progress] = await Promise.all([campaignDashboard(db, ctx.tenantId, c, ctx.branchIds), getProgress(db, ctx.tenantId, id, ctx.branchIds)]);
+  const [{ people, buckets, facets }, widgets, progress, tenant] = await Promise.all([
+    loadPeople(db, ctx.tenantId, c, ctx.branchIds),
+    campaignDashboard(db, ctx.tenantId, c, ctx.branchIds),
+    getProgress(db, ctx.tenantId, id, ctx.branchIds),
+    db.query("select exports_enabled from tenants where id=$1", [ctx.tenantId]),
+  ]);
   if (!progress) notFound();
   const live = progress.status === "running" || progress.dialing > 0;
+  const base = `/campaigns/${id}/dashboard`;
+  const filter = readFilter(sp);
+  // Bucket counts follow the search and sheet filters, so choosing one branch shows that branch's numbers.
+  const matching = applyFilter(people, filter);
+  const counted = buckets.map(b => ({ ...b, count: matching.filter(p => p.bucket === b.key).length }));
+  const branch = facets.find(f => /branch|campus|centre|center|location/i.test(f.key));
+  const pickedUp = matching.filter(p => p.calls > 0 && !NOT_PICKED_UP.has(p.bucket)).length;
   return (
-    <Shell title={c.name} back={{ href: `/campaigns/${id}`, label: "Back to the campaign" }}
+    <Shell title={c.name} back={{ href: `/campaigns/${id}`, label: "Back to the campaign" }} flash={{ error: typeof sp.error === "string" ? sp.error : undefined }}
       subtitle={<><StatusBadge status={progress.status} /> <span className="ml-2">Only this campaign&apos;s calls · Agent {c.agent_name}{live ? " · updates every 20 seconds" : ""}</span></>}
       actions={<Link className={btnGhost} href={`/results/campaign/${id}`}>View results</Link>}>
       {live && <AutoRefresh seconds={20} />}
-      <p className="mb-3 text-sm text-slate-600">{progress.total} contacts · {progress.callsPlaced} calls placed · {progress.answered} answered · {progress.pending + progress.retry} still to call</p>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-12">
-        {widgets.map(w => (
-          <section key={w.id} aria-label={w.config.title} style={{ "--span": w.layout.w, height: w.layout.h * 44 } as CSSProperties}
-            className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft lg:[grid-column:span_var(--span)/span_var(--span)] ${w.config.type === "kpi" ? "col-span-1" : "col-span-2"}`}>
-            <h2 className="px-4 pb-1 pt-3 text-sm font-semibold text-slate-700">{w.config.title}</h2>
-            <div className="min-h-0 flex-1 overflow-auto px-4 pb-3"><WidgetBody config={w.config} data={w.data} /></div>
-          </section>))}
-      </div>
+      <p className="mb-3 text-sm text-slate-600">
+        {matching.length === people.length ? `${people.length} people in the list.` : `${matching.length} of ${people.length} people match your filters.`}
+        {` ${pickedUp} picked up. ${progress.callsPlaced} calls placed so far. Tap a group to see who is in it.`}
+      </p>
+      <BucketBoard base={base} filter={filter} buckets={counted} />
+      <PeopleList base={base} filter={filter} buckets={counted} facets={facets} people={inBucket(matching, buckets, filter.bucket)} page={Number(sp.page) || 1}
+        canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} />
+      {branch && <Breakdown base={base} filter={filter} facet={branch} buckets={buckets} people={people} />}
+      <details className="mb-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-700">Charts for the whole campaign</summary>
+        <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-12">
+          {widgets.map(w => (
+            <section key={w.id} aria-label={w.config.title} style={{ "--span": w.layout.w, height: w.layout.h * 44 } as CSSProperties}
+              className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-soft lg:[grid-column:span_var(--span)/span_var(--span)] ${w.config.type === "kpi" ? "col-span-1" : "col-span-2"}`}>
+              <h2 className="px-4 pb-1 pt-3 text-sm font-semibold text-slate-700">{w.config.title}</h2>
+              <div className="min-h-0 flex-1 overflow-auto px-4 pb-3"><WidgetBody config={w.config} data={w.data} /></div>
+            </section>))}
+        </div>
+      </details>
     </Shell>
   );
 }

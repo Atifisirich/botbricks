@@ -1,3 +1,5 @@
+import { applyFilter, inBucket, loadPeople, peopleCsv, readFilter } from "../../src/lib/dashboards/buckets";
+import { updateFollowUp } from "../../src/lib/results/queries";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkConcurrency, clampCampaignWindow, estimateCost, validateWindow } from "../../src/lib/campaigns/rules";
 import {
@@ -216,5 +218,48 @@ describe("campaign dashboard", () => {
     };
     expect(await calls(one)).toBe(1);
     expect(await calls(two)).toBe(2);
+  });
+});
+
+describe("campaign buckets", () => {
+  it("puts each person in exactly one bucket, by their best answer", async () => {
+    const s = await mkTenant();
+    const list = await mkList(s.t, [0, 1, 2, 3, 4, 5].map(i => ({ name: `Parent ${i}`, phone: phone(970 + i) })));
+    await pool.query("update contacts set custom = jsonb_build_object('branch', case when name in ('Parent 0','Parent 1') then 'North' else 'South' end, 'class', case when name='Parent 0' then '2 and 6' else '4' end) where list_id=$1", [list]);
+    const id = (await createCampaign(pool, s.admin, base(s, list))).id;
+    await pool.query(`insert into campaign_contacts(tenant_id,campaign_id,contact_id)
+      select $1,$2,id from contacts where list_id=$3 on conflict do nothing`, [s.t, id, list]);
+    const cc = (await pool.query("select cc.id, cc.contact_id, ct.name from campaign_contacts cc join contacts ct on ct.id=cc.contact_id where cc.campaign_id=$1 order by ct.name", [id])).rows;
+    const set = (i: number, status: string) => pool.query("update campaign_contacts set status=$2 where id=$1", [cc[i].id, status]);
+    const call = (i: number, status: string, outcome: string | null, minutesAgo: number) =>
+      mkCall(s, { campaign: id, cc: cc[i].id, contact: cc[i].contact_id, status, outcome, values: {}, at: new Date(Date.now() - minutesAgo * 60_000).toISOString() });
+    // mkCall fills in a default outcome, so unanswered calls are cleared by hand.
+    const quiet = async (i: number, status: string, minutesAgo: number) => pool.query("update conversations set outcome=null where id=$1", [await call(i, status, null, minutesAgo)]);
+    await call(0, "completed", "Interested", 60); await quiet(0, "no_answer", 1); await set(0, "done");
+    await call(1, "completed", "Not interested", 5); await set(1, "done");
+    await call(2, "completed", "opted_out", 5); await set(2, "done");
+    await quiet(3, "completed", 5); await set(3, "done");
+    await quiet(4, "busy", 5); await set(4, "retry");
+
+    const c = { id, agent_id: s.agent };
+    const { people, buckets, facets } = await loadPeople(pool, s.t, c);
+    expect(people.map(p => p.bucket)).toEqual(["o:Interested", "o:Not interested", "dnc", "silent", "waiting", "new"]);
+    expect(buckets.reduce((n, b) => n + b.count, 0)).toBe(6);
+    expect(buckets.find(b => b.key === "o:Interested")!.group).toBe("act");
+    expect(buckets.find(b => b.key === "o:Not interested")!.group).toBe("no");
+    expect(facets.find(f => f.key === "class")!.options).toEqual(["2", "4", "6"]);
+
+    const f = readFilter({ f_class: "6", q: "" });
+    expect(applyFilter(people, f).map(p => p.name)).toEqual(["Parent 0"]);
+    expect(applyFilter(people, readFilter({ f_branch: "South" }))).toHaveLength(4);
+    expect(inBucket(people, buckets, "group:open").map(p => p.name)).toEqual(["Parent 3", "Parent 4", "Parent 5"]);
+
+    // Ticking someone off shows up in the follow-up filter.
+    await updateFollowUp(pool, s.admin, people[0]!.callId!, { actioned: true });
+    expect(applyFilter((await loadPeople(pool, s.t, c)).people, readFilter({ follow: "done" })).map(p => p.name)).toEqual(["Parent 0"]);
+    const csv = peopleCsv(inBucket(people, buckets, "o:Interested"), buckets, facets);
+    expect(csv).toContain("Parent 0");
+    expect(csv).not.toContain("Parent 1");
+    expect((await loadPeople(pool, (await mkTenant()).t, c)).people).toHaveLength(0);
   });
 });
