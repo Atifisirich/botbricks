@@ -1,0 +1,79 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { pool } from "../../src/lib/db";
+import type { Ask } from "../../src/lib/agents/assistant";
+import { applyProposal, chatTurn } from "../../src/lib/agents/builder-chat";
+import { calledPersonDetail } from "../../src/lib/agents/constants";
+import { createAgent, getAgent, type Ctx } from "../../src/lib/agents/store";
+import { applyMapping, guessMapping } from "../../src/lib/contacts/mapping";
+
+let tenant: string;
+const ctx = (role: Ctx["role"] = "tenant_admin"): Ctx => ({ tenantId: tenant, userId: randomUUID(), role });
+const reply = (o: unknown): Ask => async () => JSON.stringify(o);
+const say = (text: string) => [{ role: "user" as const, text }];
+
+beforeAll(async () => { tenant = (await pool.query("insert into tenants(name) values ('Chat School') returning id")).rows[0].id; });
+afterAll(async () => { await pool.end(); });
+
+describe("one name column in the contact sheet", () => {
+  it("takes the parent's name as the person called, never the child's", () => {
+    expect(calledPersonDetail([{ key: "child_name" }, { key: "parent_name" }])?.key).toBe("parent_name");
+    expect(calledPersonDetail([{ key: "child_name" }, { key: "student_name" }])).toBeUndefined();
+  });
+  it("imports that sheet with the parent as the contact and {{parent_name}} still filled", () => {
+    const m = guessMapping(["Parent name", "Phone", "Child name", "Stage"]);
+    expect(m.name).toBe("Parent name");
+    expect(applyMapping([{ "Parent name": "Mrs Rao", Phone: "9876543210", "Child name": "Anu", Stage: "4" }], m)[0])
+      .toMatchObject({ name: "Mrs Rao", parent_name: "Mrs Rao", child_name: "Anu", stage: "4" });
+  });
+});
+
+describe("AI side panel", () => {
+  it("proposes without saving, then saves only what was applied", async () => {
+    const id = await createAgent(ctx(), { name: "Check-in" });
+    const before = (await getAgent(tenant, id))!;
+    const turn = await chatTurn(ctx(), id, say("Call parents to ask if the child is happy."), reply({
+      reply: "I have prepared this.", questions: ["Who is calling?"],
+      changes: {
+        openingLine: "Hello, am I speaking with {{parent_name}}?", instructions: "1. Ask if the child is happy. [END]",
+        details: [{ key: "parent_name", label: "Parent name" }, { label: "Name" }],
+        fields: [{ label: "Child happy", type: "yes_no" }],
+        results: [{ name: "Happy", group: "closed", when: "all is well" }, { name: "Callback", group: "act", when: "they are busy" }],
+        languages: ["en", "ur"],
+      },
+    }));
+    expect(turn.questions).toEqual(["Who is calling?"]);
+    expect(turn.proposal!.patch.openingLine).toContain("recorded");
+    expect(turn.proposal!.patch.details).toEqual([{ key: "parent_name", label: "Parent name", example: "" }]);
+    expect((await getAgent(tenant, id))!.config.instructions).toBe(before.config.instructions);
+
+    await applyProposal(ctx(), id, turn.proposal!.patch);
+    const a = (await getAgent(tenant, id))!;
+    expect(a.status).toBe("draft"); // never switched on by the assistant
+    expect(a.config.instructions).toContain("child is happy");
+    expect(a.config.outcomes).toEqual(["Happy", "Callback"]);
+    expect(a.config.languages).toEqual(["en"]);
+    expect(a.config.voiceId).toBeTruthy(); // can be switched on without opening the voice list
+    expect(a.fields).toMatchObject([{ key: "child_happy", type: "yes_no" }]);
+  });
+  it("leaves untouched parts alone and ignores empty lists and blank text", async () => {
+    const id = await createAgent(ctx(), { name: "Keep" });
+    await applyProposal(ctx(), id, { instructions: "Greet them.", style: "Warm." });
+    const turn = await chatTurn(ctx(), id, say("Be brisk"), reply({ reply: "Ok", changes: { style: "Brisk.", instructions: "", results: [], fields: [] } }));
+    expect(Object.keys(turn.proposal!.patch)).toEqual(["style"]);
+    await applyProposal(ctx(), id, turn.proposal!.patch);
+    expect((await getAgent(tenant, id))!.config).toMatchObject({ instructions: "Greet them.", style: "Brisk." });
+  });
+  it("only talks when there is nothing to change", async () => {
+    const id = await createAgent(ctx(), { name: "Ask" });
+    expect(await chatTurn(ctx(), id, say("Can you send WhatsApp?"), reply({ reply: "Not during the call.", changes: {} }))).toEqual({ reply: "Not during the call.", questions: [], proposal: null });
+  });
+  it("refuses viewers, other businesses and an empty message", async () => {
+    const id = (await pool.query("select id from agents where tenant_id=$1 limit 1", [tenant])).rows[0].id as string;
+    await expect(chatTurn(ctx("viewer"), id, say("hi"), reply({}))).rejects.toThrow(/read-only/);
+    await expect(applyProposal(ctx("viewer"), id, { style: "x" })).rejects.toThrow(/read-only/);
+    await expect(chatTurn({ ...ctx(), tenantId: randomUUID() }, id, say("hi"), reply({}))).rejects.toThrow(/could not find/);
+    await expect(chatTurn(ctx(), id, [], reply({}))).rejects.toThrow(/Type what/);
+    await expect(applyProposal(ctx(), id, {})).rejects.toThrow(/nothing to apply/);
+  });
+});

@@ -10,7 +10,7 @@ export interface ColumnMapping {
   custom: Record<string, string>;
 }
 
-const NAME_HINTS = ["name", "full name", "contact name", "parent name", "customer name"];
+const NAME_HINTS = ["name", "full name", "contact name", "parent name", "customer name", "guardian name", "patient name", "member name"];
 const PHONE_HINTS = ["phone", "mobile", "mobile number", "phone number", "contact number", "whatsapp", "number", "contact no", "mobile no"];
 
 /** `Fee Due (₹)` -> `fee_due`. Always matches the collect_fields key pattern ^[a-z_][a-z0-9_]{0,63}$. */

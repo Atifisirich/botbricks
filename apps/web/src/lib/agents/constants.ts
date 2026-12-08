@@ -17,6 +17,9 @@ export const MAX_DURATION_MIN = 30, MAX_DURATION_MAX = 1800;
 /** Placeholders every call fills by itself; any other {{key}} comes from a column in the contact list. */
 export const BUILT_IN_VARS = ["contact_name", "name", "business_name"] as const;
 const PLACEHOLDER = /\{\{\s*(\w+)\s*\}\}/g;
+/** Details that mean "the person being called". The sheet's name column takes their heading, so a name is never typed twice. */
+export const CALLED_PERSON_KEYS = ["parent_name", "guardian_name", "customer_name", "patient_name", "member_name", "full_name"] as const;
+export const calledPersonDetail = <T extends { key: string }>(details: T[]): T | undefined => details.find(d => (CALLED_PERSON_KEYS as readonly string[]).includes(d.key));
 /** Distinct {{keys}} used in the given texts, in order of first use. */
 export const placeholdersIn = (...texts: string[]): string[] => [...new Set(texts.flatMap(t => [...t.matchAll(PLACEHOLDER)].map(m => m[1]!)))];
 /** The same filling a real call does: an unknown or empty value becomes nothing. */

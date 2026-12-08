@@ -9,7 +9,7 @@ import { Banner } from "../ui";
 import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
 import CallMyPhone from "./call-my-phone";
-import ChangeBox from "./change-box";
+import AiPanel from "./ai-panel";
 import { ruleFor } from "@botbricks/channels";
 import { contactVars } from "@/lib/agents/contact-vars";
 import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
@@ -20,6 +20,8 @@ import { pool } from "@/lib/db";
 import AgentWhatsAppToggle from "@/app/whatsapp/AgentWhatsAppToggle";
 
 export const dynamic = "force-dynamic";
+// The AI panel writes long scripts, which can take a couple of minutes.
+export const maxDuration = 300;
 
 export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; error?: string }> }) {
   const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
@@ -39,7 +41,9 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
     resultRules: Object.fromEntries(c.outcomes.map(o => { const r = ruleFor(o, c.resultRules); return [o, { group: r.group, when: r.when, notWhen: r.notWhen ?? "", proof: r.proof }]; })), voiceTuning: c.voiceTuning ?? {}, languageVoices: c.languageVoices ?? {}, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
   };
   // Anything the builder shows has changed (a saved suggestion, say), so it must start again from the saved values.
-  const revision = createHash("sha1").update(JSON.stringify([agent.currentVersion, c.openingLine, c.instructions, c.style, c.rules])).digest("hex");
+  const aiApplied = (await query<{ n: number }>("select count(*)::int n from audit_logs where tenant_id=$1 and action='agent.ai_apply' and target_id=$2", [s.tenantId, agent.id]))[0]?.n ?? 0;
+  const revision = createHash("sha1").update(JSON.stringify([agent.currentVersion, aiApplied, c.openingLine, c.instructions, c.style, c.rules])).digest("hex");
+  const showAi = !readOnly && agent.status !== "archived";
   const tried = (await query<{ n: number }>("select count(*)::int n from conversations where tenant_id=$1 and agent_id=$2", [s.tenantId, agent.id]))[0]?.n ?? 0;
   const steps: { label: string; done: boolean; href: string }[] = [
     { label: "Details needed", done: initial.details.length > 0, href: "#details" },
@@ -50,7 +54,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   ];
   const badge = agent.status === "active" ? "bg-green-100 text-green-800" : agent.status === "paused" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
   return (
-    <main id="top" className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
+    <main id="top" className={`mx-auto grid grid-cols-[minmax(0,1fr)] gap-6 p-4 sm:p-6 ${showAi ? "max-w-7xl lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[auto_1fr]" : "max-w-4xl"}`}>
       <div>
         <Link href="/agents" className="text-sm text-brand">← Calling Agents</Link>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -71,6 +75,11 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         </nav>
       </div>
 
+      {/* Under the title on a phone, down the right side on a wide screen. */}
+      {showAi && <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-4"><AiPanel agentId={agent.id} isLive={isLive} /></div></aside>}
+
+      <div className="min-w-0 space-y-6">
+
       <BuilderForm key={revision} agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} voiceOptions={voiceOptions} contactColumns={vars.columns} sampleContact={vars.sample} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -87,8 +96,6 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       </section>
 
       <div id="rehearse" className="scroll-mt-4 space-y-6">
-      {!readOnly && agent.status !== "archived" && <ChangeBox agentId={agent.id} />}
-
       {!readOnly && agent.status !== "paused" && agent.status !== "archived" && (
         <CallMyPhone agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "")} sample={{ ...vars.sample?.custom, ...Object.fromEntries(initial.details.filter(d => d.example).map(d => [d.key, d.example])) }} ratePaise={rate.ratePaise} anyHour={s.isPlatformAdmin} />
       )}
@@ -102,6 +109,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         <h2 className="text-lg font-medium">Version history</h2>
         <ul className="mt-2 space-y-1 text-slate-600">{agent.versions.map(v => <li key={v.version}>Version {v.version} · {new Date(v.createdAt).toLocaleString("en-IN")}{v.version === agent.currentVersion ? " (current)" : ""}</li>)}</ul>
       </section>
+      </div>
     </main>
   );
 }

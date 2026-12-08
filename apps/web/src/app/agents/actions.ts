@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/session";
-import { AppError, type AgentInput } from "@/lib/agents/schema";
+import { AppError, CALLED_PERSON_KEYS, type AgentInput } from "@/lib/agents/schema";
 import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeAgent, removeKnowledgeDoc, saveAgent, type Ctx } from "@/lib/agents/store";
 import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
 import { extractDocumentText } from "@/lib/agents/extract";
@@ -10,7 +10,7 @@ import { voiceSample, type PreviewInput } from "@/lib/agents/preview";
 import { guarded, requireCtx } from "@/lib/campaigns/action";
 import { createOnDemandCall } from "@/lib/campaigns/service";
 import { dialNow } from "@/lib/campaigns/dial";
-import { applyChanges, suggestChanges, type Change, type Part } from "@/lib/agents/assistant";
+import { applyProposal, chatTurn, type ChatMessage, type Proposal } from "@/lib/agents/builder-chat";
 
 /** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
 async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds }; }
@@ -89,15 +89,15 @@ export async function simulateAction(agentId: string): Promise<{ ok: true; resul
   try { return { ok: true, result: await simulateCall(await ctx(), agentId) }; } catch (e) { return { ok: false, message: plain(e) }; }
 }
 
-export async function suggestChangesAction(agentId: string, feedback: string): Promise<{ ok: true; changes: Change[] } | { ok: false; message: string }> {
-  try { return { ok: true, changes: await suggestChanges(await ctx(), agentId, feedback) }; } catch (e) { return { ok: false, message: plain(e) }; }
+export async function agentChatAction(agentId: string, messages: ChatMessage[]): Promise<{ ok: true; reply: string; questions: string[]; proposal: Proposal | null } | { ok: false; message: string }> {
+  try { return { ok: true, ...(await chatTurn(await ctx(), agentId, messages)) }; } catch (e) { return { ok: false, message: plain(e) }; }
 }
 
-export async function applyChangesAction(agentId: string, changes: { part: Part; after: string }[]): Promise<{ ok: boolean; message: string }> {
+export async function applyProposalAction(agentId: string, patch: Proposal["patch"]): Promise<{ ok: boolean; message: string }> {
   try {
-    const r = await applyChanges(await ctx(), agentId, changes);
+    const r = await applyProposal(await ctx(), agentId, patch);
     revalidatePath(`/agents/${agentId}`); revalidatePath("/agents");
-    return { ok: true, message: r.newVersion ? `Saved as version ${r.version}. Running campaigns keep their current version.` : "Saved." };
+    return { ok: true, message: r.newVersion ? `Saved as version ${r.version}. Running campaigns keep their current version.` : "Saved. Now make a test call before switching it on." };
   } catch (e) { return { ok: false, message: plain(e) }; }
 }
 
@@ -105,6 +105,9 @@ export async function applyChangesAction(agentId: string, changes: { part: Part;
 export async function testCallAction(form: FormData): Promise<void> {
   const id = str(form, "agentId");
   const vars = Object.fromEntries([...form.keys()].filter(k => k.startsWith("var_")).map(k => [k.slice(4), str(form, k)]));
+  // One box fills both the name and the parent's (or customer's) name placeholder.
+  const nameVar = str(form, "nameVar");
+  if ((CALLED_PERSON_KEYS as readonly string[]).includes(nameVar)) vars[nameVar] = str(form, "name");
   await guarded(`/agents/${encodeURIComponent(id)}`, async () => {
     const { ctx, db } = await requireCtx();
     const r = await createOnDemandCall(db, ctx, { agentId: id, name: str(form, "name"), phone: str(form, "phone"), vars, test: true });
