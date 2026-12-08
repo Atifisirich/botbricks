@@ -31,6 +31,17 @@ describe("hear a voice", () => {
     await hear("set:male");
     expect(sent.at(-1)!.speaker).toBe("rahul_hi_conversational");
   });
+  it("plays the voice picked for that language, and ignores one the calls cannot use", async () => {
+    const admin = { userId: randomUUID(), tenantId: null };
+    await setVoiceEngine(pool, admin, tenant, "sarvam");
+    const pick = (languageVoices: Record<string, string>, language: string) => voiceSample(ctx(), { voiceId: "set:edcruiter", languageVoices, languages: ["en", "hi"], language, text: "Hello", phone: false }, send, env);
+    await pick({ hi: "ishita_hi_edtech" }, "hi");
+    expect(sent.at(-1)!.speaker).toBe("ishita_hi_edtech");
+    await pick({ hi: "ishita_hi_edtech" }, "en");
+    expect(sent.at(-1)!.speaker).toBe("aparna_en_edtech");
+    await pick({ hi: RITIKA }, "hi"); // a Plivo voice on Sarvam calls
+    expect(sent.at(-1)!.speaker).toBe("sanchita_hi_interview");
+  });
   it("refuses viewers and stops at the daily limit", async () => {
     await expect(hear(RITIKA, ctx("viewer"))).rejects.toThrow(/read-only/);
     await pool.query("insert into audit_logs(tenant_id,action) select $1,'agent.voice_preview' from generate_series(1,200)", [tenant]);

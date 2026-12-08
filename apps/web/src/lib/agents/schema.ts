@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { toE164IN } from "@botbricks/core";
-import { enforceDisclosure, hasDisclosure } from "@botbricks/channels";
+import { enforceDisclosure, hasDisclosure, mainVoiceFor } from "@botbricks/channels";
 
 /** Plain-English error that is safe to show to end users. */
 export class AppError extends Error {
@@ -34,6 +34,7 @@ export const agentInputSchema = z.object({
   style: optionalText(1500, "How it should sound"),
   rules: optionalText(3000, "Always and never"),
   knowledgeText: optionalText(200_000, "Knowledge base text"),
+  languageVoices: z.record(z.string(), z.string().max(120)).default({}),
   voiceTuning: z.object({
     pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1),
   }).partial().default({}),
@@ -51,6 +52,7 @@ export interface AgentConfig {
   job: string; voiceId?: string; languages: LanguageCode[]; openingLine: string; instructions: string;
   overview?: string; style?: string; rules?: string;
   /** Only the settings moved away from the voice's own. */
+  languageVoices?: Record<string, string>;
   voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
@@ -62,7 +64,7 @@ export interface NormalizedAgent { name: string; description: string; knowledgeT
 export interface NormalizeCtx { businessName: string; recording?: boolean; /** Language codes the voice provider can speak; Urdu only allowed if listed. */ providerLanguages?: string[] }
 
 /** Looser than hasDisclosure(): also accepts the "automated AI assistant" wording our templates use, so we do not double-disclose. */
-export function isDisclosed(line: string) { return hasDisclosure(line) || /\bautomated\s+(ai\s+)?(voice\s+)?assistant\b/i.test(line); }
+export function isDisclosed(line: string) { return hasDisclosure(line) || /\bautomated\s+(ai\s+)?(voice\s+)?assistant\b|\bAI\s+assistant\b/i.test(line); }
 /** Always returns an opening line that contains the AI disclosure (and recording notice). */
 export function ensureDisclosure(opening: string, businessName: string, recording = true): string {
   if (isDisclosed(opening)) {
@@ -83,7 +85,7 @@ function fieldProblems(fields: FieldInput[]): string[] {
   return out;
 }
 
-const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "overview", "style", "rules", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "voiceTuning", "fields"]);
+const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "overview", "style", "rules", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "languageVoices", "voiceTuning", "fields"]);
 function describeIssue(path: (string | number)[], message: string): string {
   const [a, i, b] = path;
   if (a === "fields" && typeof i === "number") return `Field ${i + 1}${b ? ` (${String(b)})` : ""}: ${message}`;
@@ -111,7 +113,8 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
   return {
     name: d.name, description: d.description, knowledgeText: d.knowledgeText,
     config: {
-      job: d.job, voiceId: d.voiceId, languages: [...new Set(d.languages)], openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true),
+      job: d.job, voiceId: d.languageVoices[d.languages[0]!] ? mainVoiceFor(d.languageVoices[d.languages[0]!]!, d.languages) : d.voiceId, languages: [...new Set(d.languages)],
+      languageVoices: Object.fromEntries(Object.entries(d.languageVoices).filter(([l, id]) => id && d.languages.includes(l as never))), openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true),
       instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields,
     },
   };

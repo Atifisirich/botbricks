@@ -32,6 +32,18 @@ const SETS: Record<string, { name: string; gender: "female" | "male"; voices: Re
   [`${SET_PREFIX}male`]: { name: "Dev, Rahul, Tarun (male, call voices)", gender: "male", voices: { en: "dev_en_conversational", hi: "rahul_hi_conversational", te: "tarun_te_narration" } },
 };
 export const CALL_VOICE_FEMALE = `${SET_PREFIX}edcruiter`;
+
+/** Sarvam's best voices for calls (bulbul:v4-flash), each speaking one language. Genders are read from the names. */
+const SARVAM_BEST: [id: string, name: string, gender: "female" | "male", lang: string][] = [
+  ["aparna_en_edtech", "Aparna", "female", "en"], ["ishita_en_customer", "Ishita", "female", "en"], ["simran_en_conversation", "Simran", "female", "en"],
+  ["dev_en_conversational", "Dev", "male", "en"], ["shubh_en_narration", "Shubh", "male", "en"],
+  ["sanchita_hi_interview", "Sanchita", "female", "hi"], ["ishita_hi_edtech", "Ishita", "female", "hi"], ["simran_hi_conversation", "Simran", "female", "hi"], ["ritu_hi_conversation", "Ritu", "female", "hi"],
+  ["rahul_hi_conversational", "Rahul", "male", "hi"], ["aditya_hi_conversational", "Aditya", "male", "hi"],
+  ["kavitha_te_narration", "Kavitha", "female", "te"], ["kavitha_te_conversation", "Kavitha, chatty", "female", "te"], ["pooja_te_conversation", "Pooja", "female", "te"], ["tarun_te_narration", "Tarun", "male", "te"],
+  ["chaitra_kn_conversation", "Chaitra", "female", "kn"], ["chetan_kn_conversation", "Chetan", "male", "kn"],
+  ["gokul_ta_narration", "Gokul", "male", "ta"], ["vijay_ta_narration", "Vijay", "male", "ta"],
+];
+export interface LanguageVoice { id: string; name: string; gender: "female" | "male"; vendor: "Sarvam" | "Plivo"; best: boolean }
 export const CALL_VOICE_MALE = `${SET_PREFIX}male`;
 const multiGender = (voiceId: string | undefined): "female" | "male" | undefined =>
   (voiceId && SETS[voiceId]?.gender) || (["female", "male"] as const).find((g) => SARVAM_V3[g].some((n) => MULTI_PREFIX + n === voiceId));
@@ -80,6 +92,8 @@ export type Gender = "female" | "male";
 /** The gender an agent speaks with. Automatic is female, except with Telugu, where Koyal's voices are male. */
 export function voiceGender(chosen: string | undefined, languages: string[]): Gender {
   if (isFemaleTeluguVoice(chosen)) return "female";
+  const best = SARVAM_BEST.find((v) => v[0] === chosen);
+  if (best) return best[2];
   const multi = multiGender(chosen);
   if (multi) return multi;
   const k = KOYAL.find((v) => KOYAL_PREFIX + v[0] === chosen);
@@ -157,4 +171,21 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
     ...KOYAL.map(([id, name, gender, lang, language]) => ({ id: KOYAL_PREFIX + id, name: `${name} (${gender}, ${language})`, languages: [lang] })),
     ...(opts.femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name: `${name} (female, Telugu)`, languages: ["te", "en"] })) : []),
   ];
+}
+
+/** The voices that can speak one language on this business's calls. */
+export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
+  if (engine === "sarvam") return SARVAM_BEST.filter((v) => v[3] === lang).map(([id, name, gender]) => ({ id, name, gender, vendor: "Sarvam" as const, best: true }));
+  const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2], vendor: "Plivo" as const, best: false }));
+  const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const, vendor: "Sarvam" as const, best: true })) : [];
+  return [...koyal, ...te];
+}
+/** Keeps only the voices picked per language that can really speak it on this business's calls. */
+export function allowedLanguageVoices(picks: Record<string, string> | undefined, languages: string[], engine: VoiceEngine, femaleTelugu = false): Record<string, string> {
+  return Object.fromEntries(Object.entries(picks ?? {}).filter(([l, id]) => languages.includes(l) && languageVoiceOptions(l, engine, femaleTelugu).some((v) => v.id === id)));
+}
+/** The agent's main voice, which sets the gender for languages without a voice of their own, from its first language's pick. */
+export function mainVoiceFor(picked: string, languages: string[]): string {
+  if (picked.startsWith(KOYAL_PREFIX) || isFemaleTeluguVoice(picked)) return picked;
+  return voiceGender(picked, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
 }

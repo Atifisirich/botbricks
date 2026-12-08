@@ -17,9 +17,11 @@ type Tuning = { pace?: number; volume?: number; pitch?: number; expressiveness?:
 export interface BuilderInitial {
   name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; overview: string; style: string; rules: string; knowledgeText: string;
   voiceTuning: Tuning;
+  languageVoices: Record<string, string>;
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
 }
 export interface VoiceOption { id: string; name: string; languages: string[]; sampleUrl?: string }
+export interface LanguageVoiceOption { id: string; name: string; gender: "female" | "male"; vendor: string; best: boolean }
 
 const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:bg-slate-100";
 const label = "block text-sm font-medium text-slate-700";
@@ -51,9 +53,9 @@ function InsertBar({ columns, onPick }: { columns: string[]; onPick: (key: strin
   );
 }
 
-export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, voicePlans, voiceEngine, contactColumns, sampleContact }:
+export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, voicePlans, voiceEngine, voiceOptions, contactColumns, sampleContact }:
   { agentId: string; initial: BuilderInitial; voices: VoiceOption[]; providerLanguages: string[]; readOnly: boolean; isLive: boolean; businessName: string;
-    voicePlans: { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> } | null; voiceEngine?: "plivo" | "sarvam"; contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
+    voicePlans: { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> } | null; voiceEngine?: "plivo" | "sarvam"; voiceOptions?: Record<string, LanguageVoiceOption[]> | null; contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
   const [v, setV] = useState<BuilderInitial>(initial);
   const [res, setRes] = useState<SaveResult | null>(null);
   const [pending, start] = useTransition();
@@ -63,17 +65,18 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
   const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:") || v.voiceId.startsWith("set:");
   const tune = (k: keyof Tuning) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
-  const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(false), [hearError, setHearError] = useState("");
+  const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(""), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
-  const hear = async () => {
-    setHearing(true); setHearError("");
+  const mixed = new Set(v.languages.map(l => voiceOptions?.[l]?.find(o => o.id === v.languageVoices[l])?.gender).filter(Boolean)).size > 1;
+  const hear = async (heard: string) => {
+    setHearing(heard); setHearError("");
     const text = heard === v.languages[0] && v.openingLine.trim() ? fillPlaceholders(v.openingLine, previewVars) : SAMPLE[heard] ?? SAMPLE.en!;
-    const r = await voiceSampleAction({ voiceId: v.voiceId, languages: v.languages, language: heard, text, tune: v.voiceTuning, phone: onPhone }).catch(() => ({ ok: false as const, message: "We could not make that sample just now. Please try again." }));
-    setHearing(false);
+    const r = await voiceSampleAction({ voiceId: v.voiceId, languageVoices: v.languageVoices, languages: v.languages, language: heard, text, tune: v.voiceTuning, phone: onPhone }).catch(() => ({ ok: false as const, message: "We could not make that sample just now. Please try again." }));
+    setHearing("");
     if (!r.ok) { setHearError(r.message); return; }
     if (audio.current) { audio.current.src = r.audio; void audio.current.play().catch(() => setHearError("Your browser blocked the sound. Press Hear it again.")); }
   };
-  const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant/i.test(v.openingLine);
+  const disclosed = /automated\s+(ai\s+)?(voice\s+)?assistant|\bAI\s+assistant/i.test(v.openingLine);
 
   const openRef = useRef<HTMLTextAreaElement>(null), insRef = useRef<HTMLTextAreaElement>(null);
   const insert = (k: "openingLine" | "instructions", ref: React.RefObject<HTMLTextAreaElement | null>, key: string) => {
@@ -89,7 +92,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const save = () => start(async () => {
     const r = await saveAgentAction(agentId, {
       name: v.name, job: v.job, description: v.description, voiceId: v.voiceId, languages: v.languages as never, openingLine: v.openingLine, instructions: v.instructions,
-      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
+      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, languageVoices: v.languageVoices, knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
       fields: v.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.type === "choice" ? (f.options ?? []).filter(o => o.trim()) : undefined, required: f.required })),
     });
     setRes(r);
@@ -111,6 +114,34 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
         <section className={card}>
           <h2 className="text-lg font-medium">Voice and languages</h2>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {voiceOptions ? (
+              <div className="space-y-3">
+                {v.languages.map(l => {
+                  const opts = voiceOptions[l] ?? [], name = LANGUAGES.find(x => x.code === l)?.label;
+                  return (
+                    <div key={l}>
+                      <label className={label} htmlFor={`voice-${l}`}>{name} voice</label>
+                      <div className="flex gap-2">
+                        <select id={`voice-${l}`} className={input} value={v.languageVoices[l] ?? ""} onChange={e => { const rest = { ...v.languageVoices }; delete rest[l]; set("languageVoices", e.target.value ? { ...rest, [l]: e.target.value } : rest); }}>
+                          <option value="">Automatic{plan?.[l] ? `: ${plan[l]}` : ""}</option>
+                          {(["female", "male"] as const).filter(g => opts.some(o => o.gender === g)).map(g => (
+                            <optgroup key={g} label={g === "female" ? "Female" : "Male"}>
+                              {opts.filter(o => o.gender === g).map(o => <option key={o.id} value={o.id}>{o.name} · {o.best ? "Sarvam best" : o.vendor}</option>)}
+                            </optgroup>
+                          ))}
+                        </select>
+                        <button type="button" disabled={hearing !== ""} className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : "Hear it"}</button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {mixed && <p className="text-xs text-amber-700">These voices are not all the same gender, so a parent may hear a woman, then a man.</p>}
+                <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onPhone} onChange={e => setOnPhone(e.target.checked)} />Preview on a phone line</label>
+                <p className="text-xs text-slate-500">Hear it plays that language in full quality, with the settings below. Tick the box to hear how a normal phone call carries it. No need to save first.</p>
+                {hearError && <p role="alert" className="text-xs text-red-700">{hearError}</p>}
+                <audio ref={audio} className="hidden" />
+              </div>
+            ) : (
             <div>
               <label className={label} htmlFor="voice">Voice</label>
               <div className="flex gap-2">
@@ -125,7 +156,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                   <select aria-label="Language to hear" className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" value={heard} onChange={e => setHearLang(e.target.value)}>
                     {v.languages.map(l => <option key={l} value={l}>{LANGUAGES.find(x => x.code === l)?.label}</option>)}
                   </select>
-                  <button type="button" disabled={hearing} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear()}>{hearing ? "Making sample…" : "Hear it"}</button>
+                  <button type="button" disabled={hearing !== ""} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(heard)}>{hearing ? "Making sample…" : "Hear it"}</button>
                   <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onPhone} onChange={e => setOnPhone(e.target.checked)} />As heard on a phone</label>
                   <p className="w-full text-xs text-slate-500">Full quality with this voice and the settings below. Tick the box to hear how a phone call carries it. No need to save first.</p>
                   {hearError && <p role="alert" className="w-full text-xs text-red-700">{hearError}</p>}
@@ -141,6 +172,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 </div>
               )}
             </div>
+            )}
             <div>
               <span className={label}>Languages</span>
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">

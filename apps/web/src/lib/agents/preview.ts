@@ -1,13 +1,13 @@
 /** "Hear it" in the agent builder: the voice and settings a call would use for one language, made by the voice server. */
-import { plivoPipelineConfig, previewVoice, sarvamEngineVoice, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage, type VoicePreview } from "@botbricks/channels";
-import { voiceEngineFor } from "@botbricks/jobs";
+import { allowedLanguageVoices, plivoPipelineConfig, previewVoice, sarvamEngineVoice, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage, type VoicePreview } from "@botbricks/channels";
+import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
 import { pool } from "../db";
 import { AppError, assertCanWrite, LANGUAGES } from "./schema";
 import type { Ctx } from "./store";
 
 const DAILY_LIMIT = 200;
 
-export interface PreviewInput { voiceId: string; languages: string[]; language: string; text: string; tune?: VoicePreview["tune"]; phone: boolean }
+export interface PreviewInput { voiceId: string; languageVoices?: Record<string, string>; languages: string[]; language: string; text: string; tune?: VoicePreview["tune"]; phone: boolean }
 
 export async function voiceSample(ctx: Ctx, input: PreviewInput, send: typeof previewVoice = previewVoice, env: Record<string, string | undefined> = process.env): Promise<Uint8Array> {
   assertCanWrite(ctx.role);
@@ -23,9 +23,11 @@ export async function voiceSample(ctx: Ctx, input: PreviewInput, send: typeof pr
 
   const chosen = input.voiceId && input.voiceId !== SARVAM_DEFAULT_VOICE_ID ? input.voiceId : undefined;
   const languages = input.languages.filter(l => codes.includes(l));
-  const speaks = (await voiceEngineFor(pool, ctx.tenantId)) === "sarvam" ? sarvamEngineVoice(chosen, languages) : chosen;
+  const engine = await voiceEngineFor(pool, ctx.tenantId);
+  const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, languages) : chosen;
+  const picked = allowedLanguageVoices(input.languageVoices, languages, engine, engine === "plivo" && (await femaleTeluguAllowed(pool, ctx.tenantId)))[input.language];
   try {
-    return await send(cfg, { text, language: input.language, speaker: voiceForLanguage(speaks, input.language, languages), tune: input.tune, phone: input.phone });
+    return await send(cfg, { text, language: input.language, speaker: picked ?? voiceForLanguage(speaks, input.language, languages), tune: input.tune, phone: input.phone });
   } catch (e) {
     console.error(e);
     throw new AppError("We could not make that sample just now. Please try again.");

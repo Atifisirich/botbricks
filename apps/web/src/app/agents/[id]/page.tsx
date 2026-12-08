@@ -9,7 +9,8 @@ import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
 import CallMyPhone from "./call-my-phone";
 import { contactVars } from "@/lib/agents/contact-vars";
-import { voiceEngineFor } from "@botbricks/jobs";
+import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
+import { languageVoiceOptions } from "@botbricks/channels";
 import { columnVarsIn, LANGUAGES } from "@/lib/agents/constants";
 import { getTenantRate } from "@/lib/campaigns/service";
 import { pool } from "@/lib/db";
@@ -23,11 +24,13 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   if (!agent) notFound();
   const [voices, langs, tenant, vars, rate] = await Promise.all([listVoices(s.tenantId), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId]), contactVars(s.tenantId, s.branchIds), getTenantRate(pool, s.tenantId)]);
   const engine = await voiceEngineFor(pool, s.tenantId);
+  const femaleTelugu = await femaleTeluguAllowed(pool, s.tenantId);
+  const voiceOptions = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" ? Object.fromEntries(LANGUAGES.map(l => [l.code, languageVoiceOptions(l.code, engine, femaleTelugu)])) : null;
   const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
   const c = agent.config;
   const initial: BuilderInitial = {
     name: agent.name, job: c.job, description: agent.description ?? "", voiceId: c.voiceId ?? "", languages: c.languages, openingLine: c.openingLine, instructions: c.instructions,
-    overview: c.overview ?? "", style: c.style ?? "", rules: c.rules ?? "", voiceTuning: c.voiceTuning ?? {}, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
+    overview: c.overview ?? "", style: c.style ?? "", rules: c.rules ?? "", voiceTuning: c.voiceTuning ?? {}, languageVoices: c.languageVoices ?? {}, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
   };
   const badge = agent.status === "active" ? "bg-green-100 text-green-800" : agent.status === "paused" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
   return (
@@ -45,7 +48,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         <Banner msg={sp.msg} error={sp.error} />
       </div>
 
-      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} contactColumns={vars.columns} sampleContact={vars.sample} />
+      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} voiceOptions={voiceOptions} contactColumns={vars.columns} sampleContact={vars.sample} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Uploaded documents</h2>

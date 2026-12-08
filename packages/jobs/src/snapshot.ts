@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { femaleTeluguKey, needsFemaleTelugu, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
+import { allowedLanguageVoices, femaleTeluguKey, needsFemaleTelugu, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
 type Q = Pool | PoolClient;
 
 /** Has the platform admin switched female Telugu voices on for this client? */
@@ -29,8 +29,11 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // On Sarvam the female Telugu permission does not apply: the admin chose Sarvam for everything.
   const sarvam = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" && (await voiceEngineFor(db, a.tenant_id)) === "sarvam";
   // Switched off after the agent was saved: calls go back to the automatic voice.
+  const femaleTelugu = !sarvam && (await femaleTeluguAllowed(db, a.tenant_id));
   const voiceId = sarvam ? sarvamEngineVoice(c.voiceId, c.languages ?? [])
-    : needsFemaleTelugu(c.voiceId, c.languages ?? []) && !(await femaleTeluguAllowed(db, a.tenant_id)) ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
-  return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, voiceTuning: c.voiceTuning, languages: c.languages ?? ["en"], voiceId,
+    : needsFemaleTelugu(c.voiceId, c.languages ?? []) && !femaleTelugu ? SARVAM_DEFAULT_VOICE_ID : c.voiceId;
+  // A voice picked for one language that these calls cannot use is dropped; that language follows voiceId.
+  const languageVoices = allowedLanguageVoices(c.languageVoices, c.languages ?? [], sarvam ? "sarvam" : "plivo", femaleTelugu);
+  return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, voiceTuning: c.voiceTuning, languageVoices, languages: c.languages ?? ["en"], voiceId,
     fields, outcomes: c.outcomes ?? [], maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

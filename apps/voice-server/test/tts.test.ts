@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultVoiceFor, isFemaleTeluguVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceForLanguage, voiceLabel, voiceSpeaks } from "@botbricks/channels";
+import { defaultVoiceFor, isFemaleTeluguVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceForLanguage, voiceLabel, voiceSpeaks, allowedLanguageVoices, languageVoiceOptions, mainVoiceFor } from "@botbricks/channels";
 import type { TtsProvider } from "@botbricks/voice-engine";
 import { routedTts } from "../src/tts";
 
@@ -48,6 +48,10 @@ describe("which voice speaks", () => {
     expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
     expect(plan("set:edcruiter", ["en", "hi", "te"])).toEqual(["Aparna/Sarvam", "Sanchita/Sarvam", "Kavitha/Sarvam"]);
     expect(needsFemaleTelugu("set:edcruiter", ["te"])).toBe(true);
+    expect(languageVoiceOptions("hi", "sarvam").every((v) => v.best && v.id.includes("_hi_"))).toBe(true);
+    expect(languageVoiceOptions("hi", "plivo").every((v) => v.vendor === "Plivo")).toBe(true);
+    expect(mainVoiceFor("rahul_hi_conversational", ["hi"])).toBe("set:male");
+    expect(allowedLanguageVoices({ hi: "rahul_hi_conversational", te: "x" }, ["hi", "te"], "sarvam")).toEqual({ hi: "rahul_hi_conversational" });
     expect(voiceSpeaks(ritika, "en")).toBe(false);
   });
   it("sends the all-language voice to its own model", async () => {
