@@ -486,7 +486,7 @@ export class CallEngine {
     this.usage.streamSeconds = (endedAtMs - startedAtMs) / 1000;
     let ext: Awaited<ReturnType<typeof extractFromTranscript>> | undefined;
     if (this.userTurns > 0 && !this.voicemail) {
-      try { ext = await extractFromTranscript(this.d.providers.chat, this.d.ctx.agent, this.transcript, AbortSignal.timeout(20_000)); } catch { /* extraction is best effort */ }
+      try { ext = await extractFromTranscript(this.d.providers.notes ?? this.d.providers.chat, this.d.ctx.agent, this.transcript, AbortSignal.timeout(60_000)); } catch { /* extraction is best effort */ }
     }
     const tokens = [...this.llm, ...(ext?.usage ?? [])];
     this.usage.llmInputTokens = tokens.reduce((n, t) => n + t.input, 0);

@@ -41,7 +41,9 @@ export interface ChatProvider {
   stream(messages: ChatMessage[], signal?: AbortSignal): AsyncIterable<ChatDelta>;
 }
 
-export interface VoiceProviders { stt: SttProvider; tts: TtsProvider; chat: ChatProvider }
+export interface VoiceProviders { stt: SttProvider; tts: TtsProvider; chat: ChatProvider;
+  /** Writes down the answers after the call. Needs far more room than a spoken reply. */
+  notes?: ChatProvider }
 
 /** What one call used, in the units the providers bill in. Measured, so the real cost can be worked out. */
 export interface Usage {
