@@ -41,8 +41,8 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
       actions={<Link className={btnGhost} href={`/results/campaign/${id}`}>View results</Link>}>
       {live && <AutoRefresh seconds={20} />}
       <p className="mb-3 text-sm text-slate-600">
-        {matching.length === people.length ? `${people.length} people in the list.` : `${matching.length} of ${people.length} people match your filters.`}
-        {` ${pickedUp} picked up. ${progress.callsPlaced} calls placed so far. Tap a group to see who is in it.`}
+        {matching.length === people.length ? `${people.length} people` : `${matching.length} of ${people.length} people`}
+        {`, ${pickedUp} picked up, ${progress.callsPlaced} calls made.`}
       </p>
       <BucketBoard base={base} filter={filter} buckets={counted} />
       <PeopleList base={base} filter={filter} buckets={counted} facets={facets} people={inBucket(matching, buckets, filter.bucket)} page={Number(sp.page) || 1}

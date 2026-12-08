@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { AGENT_SLOTS, canActivateAgent, type Entitlement } from "@botbricks/core";
 import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
-import { needsFemaleTelugu, MockVoiceProvider, pipelineVoices, sarvamEngineVoice, voiceForLanguage, voiceLabel, sarvamVoices, type VoiceEngine, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
+import { needsFemaleTelugu, plivoEngineVoice, MockVoiceProvider, pipelineVoices, sarvamEngineVoice, voiceForLanguage, voiceLabel, sarvamVoices, type VoiceEngine, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
 import { pool } from "../db";
 import { assembleKnowledge, type KnowledgeBudget } from "./knowledge";
 import { branchAllowed, branchCond, chooseBranch, type BranchIds } from "../auth/branch";
@@ -34,7 +34,7 @@ export function voicePlans(voices: VoiceInfo[], languages: readonly string[], en
   if ((process.env.VOICE_PROVIDER || "mock").trim().toLowerCase() !== "pipeline") return null;
   const table = (picked: string[]) => Object.fromEntries(["", ...voices.map(v => v.id)].map(id => {
     const chosen = id && id !== "sarvam-default" ? id : undefined;
-    const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, picked) : chosen;
+    const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, picked) : plivoEngineVoice(chosen, picked);
     return [id, Object.fromEntries(languages.map(l => { const v = voiceLabel(voiceForLanguage(speaks, l, picked)); return [l, v.name]; }))];
   }));
   return { withTelugu: table(["te"]), without: table([]) };

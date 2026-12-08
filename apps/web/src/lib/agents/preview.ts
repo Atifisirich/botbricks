@@ -1,5 +1,5 @@
 /** "Hear it" in the agent builder: the voice and settings a call would use for one language, made by the voice server. */
-import { allowedLanguageVoices, plivoPipelineConfig, previewVoice, sarvamEngineVoice, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage, type VoicePreview } from "@botbricks/channels";
+import { allowedLanguageVoices, plivoEngineVoice, plivoPipelineConfig, previewVoice, sarvamEngineVoice, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage, type VoicePreview } from "@botbricks/channels";
 import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
 import { pool } from "../db";
 import { AppError, assertCanWrite, LANGUAGES } from "./schema";
@@ -24,7 +24,7 @@ export async function voiceSample(ctx: Ctx, input: PreviewInput, send: typeof pr
   const chosen = input.voiceId && input.voiceId !== SARVAM_DEFAULT_VOICE_ID ? input.voiceId : undefined;
   const languages = input.languages.filter(l => codes.includes(l));
   const engine = await voiceEngineFor(pool, ctx.tenantId);
-  const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, languages) : chosen;
+  const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, languages) : plivoEngineVoice(chosen, languages);
   const picked = allowedLanguageVoices(input.languageVoices, languages, engine, engine === "plivo" && (await femaleTeluguAllowed(pool, ctx.tenantId)))[input.language];
   try {
     return await send(cfg, { text, language: input.language, speaker: picked ?? voiceForLanguage(speaks, input.language, languages), tune: input.tune, phone: input.phone });

@@ -29,7 +29,7 @@ describe("hear a voice", () => {
     expect(sent.at(-1)!.speaker).toBe("sanchita_hi_interview"); // Edcruiter's Hindi call voice
     await setVoiceEngine(pool, admin, tenant, "plivo");
     await hear("set:male");
-    expect(sent.at(-1)!.speaker).toBe("rahul_hi_conversational");
+    expect(sent.at(-1)!.speaker).toBe("koyal:OmziUEKO4d83QuGMo3bP"); // switched to Plivo: its male Hindi voice, not Sarvam
   });
   it("plays the voice picked for that language, and ignores one the calls cannot use", async () => {
     const admin = { userId: randomUUID(), tenantId: null };

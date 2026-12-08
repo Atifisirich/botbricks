@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { loadProviderCosts, outstandingDues, totalsOf, upcomingRenewals } from "@botbricks/billing";
+import { outstandingDues, totalsOf, upcomingRenewals } from "@botbricks/billing";
 import { pool } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { GROUPS, parseFinanceParams, runFinance } from "@/lib/billing/finance-query";
@@ -17,7 +17,7 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
   const { rows, grouped } = await runFinance(range, group);
   const total = totalsOf(rows);
   const db = pool as never;
-  const [dues, renewals, costs] = await Promise.all([outstandingDues(db), upcomingRenewals(db, new Date(), 60), loadProviderCosts(db)]);
+  const [dues, renewals] = await Promise.all([outstandingDues(db), upcomingRenewals(db, new Date(), 60)]);
   const qs = new URLSearchParams({ from, to, group }).toString();
 
   return (
@@ -56,11 +56,7 @@ export default async function FinancePage({ searchParams }: { searchParams: SP }
         </div>
       </section>
 
-      <section>
-        <h2 className="mb-2 text-lg font-medium">Provider cost reference (per unit)</h2>
-        <p className="mb-1 text-xs text-slate-500">Editable in provider_configs. Used for margin estimates; actual cost is stored on each call.</p>
-        <div className="overflow-x-auto"><table className="text-left text-sm"><tbody>{costs.map(c => <tr key={c.provider} className="border-b"><td className="py-1 pr-6">{c.provider}</td><td>{formatInr(c.costPerUnitPaise)}</td></tr>)}</tbody></table></div>
-      </section>
+      <p className="text-sm"><Link href="/admin/costs" className="text-brand underline">What a minute costs you with Plivo or Sarvam voices</Link></p>
     </main>
   );
 }

@@ -73,7 +73,7 @@ export default async function TenantDetail({ params, searchParams }: { params: P
           <button className={btn}>Save</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Voice engine: {(d.voiceEngine ?? d.voiceEngineDefault) === "sarvam" ? "Sarvam" : "Plivo"}</h2>
-        <p className="mb-2 text-xs text-slate-500">Plivo: a different voice for each language, same gender, cheapest. Sarvam: one voice for every language, speech costs about 4.6 times as much. Calls go over Plivo phone lines either way, and what this client pays does not change.</p>
+        <p className="mb-2 text-xs text-slate-500">Plivo is the cheaper voice. Sarvam has many more voices and styles. Calls go over Plivo phone lines either way, and what this client pays does not change.</p>
         <form action={setVoiceEngineAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
           <div><label className={labelCls} htmlFor="engine">Voices for this client</label>
             <select id="engine" name="engine" className={inputCls} defaultValue={d.voiceEngine ?? "default"} key={d.voiceEngine ?? "default"}>

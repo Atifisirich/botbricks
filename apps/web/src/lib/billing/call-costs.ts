@@ -47,6 +47,42 @@ const totals = (r: Record<string, number>): CostTotals => ({ calls: r.calls!, se
 export const perCall = (t: CostTotals) => (t.calls ? t.costPaise / t.calls : null);
 export const perMinute = (paise: number, seconds: number) => (seconds > 0 ? paise / (seconds / 60) : null);
 
+/**
+ * One steady figure per voice engine: what a minute of conversation costs, for pricing a client.
+ * Measured from calls of a minute or more in the last 90 days (very short calls are billed a whole phone minute and
+ * would swamp the figure). An engine with too few calls yet is estimated from the same call at its voice price.
+ */
+export interface VoiceRate {
+  engine: "plivo" | "sarvam"; calls: number; measured: boolean;
+  /** Paise per minute. */
+  perMinute: number; phone: number; voice: number; brain: number; toPlivo: number; toSarvam: number;
+}
+const ENOUGH_CALLS = 5;
+/** Paise per minute before any real calls exist (measured on this platform, December 2026). */
+const STANDARD = { phone: 80, brain: 11, voice: { sarvam: 115, plivo: 37 } };
+/** Plivo's voice price against Sarvam's: Rs 0.65 and Rs 2.00 per 1,000 characters. */
+const VOICE_PRICE = { sarvam: 2.0, plivo: 0.65 };
+
+export async function voiceRates(): Promise<VoiceRate[]> {
+  const rows = (await pool.query(`select u.cost_parts->>'voices' as engine, count(*)::int as calls, sum(u.raw_seconds)::float / 60 as minutes,
+      sum(${part("phone")})::float as phone, sum(${part("sarvamVoice")})::float as sarvam_voice, sum(${part("plivoVoice")})::float as plivo_voice,
+      sum(${part("stt")} + ${part("ai")})::float as brain
+    from usage_records u where u.unit = 'minute' and u.cost_parts is not null and u.provider_cost_paise > 0 and u.raw_seconds >= 60
+      and u.created_at > now() - interval '90 days' group by 1`)).rows;
+  const measured = new Map(rows.filter(r => r.calls >= ENOUGH_CALLS).map(r => [r.engine as string,
+    { calls: r.calls as number, phone: r.phone / r.minutes, brain: r.brain / r.minutes, sarvamVoice: r.sarvam_voice / r.minutes, plivoVoice: r.plivo_voice / r.minutes }]));
+  return (["plivo", "sarvam"] as const).map(engine => {
+    const own = measured.get(engine);
+    const other = engine === "plivo" ? "sarvam" : "plivo";
+    const from = own ?? measured.get(other);
+    const voice = own ? own.sarvamVoice + own.plivoVoice
+      : from ? (from.sarvamVoice + from.plivoVoice) * (VOICE_PRICE[engine] / VOICE_PRICE[other]) : STANDARD.voice[engine];
+    const phone = from?.phone ?? STANDARD.phone, brain = from?.brain ?? STANDARD.brain;
+    const sarvamVoice = own ? own.sarvamVoice : engine === "sarvam" ? voice : 0;
+    return { engine, calls: own?.calls ?? 0, measured: !!own, perMinute: phone + voice + brain, phone, voice, brain, toPlivo: phone + voice - sarvamVoice, toSarvam: brain + sarvamVoice };
+  });
+}
+
 export interface BusinessCost extends CostTotals { tenantId: string; name: string; voices: "sarvam" | "plivo" }
 export interface CallCost {
   at: Date; business: string; phone: string; status: string; seconds: number; voices: string | null;

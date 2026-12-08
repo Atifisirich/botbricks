@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultVoiceFor, isFemaleTeluguVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceForLanguage, voiceLabel, voiceSpeaks, allowedLanguageVoices, languageVoiceOptions, mainVoiceFor } from "@botbricks/channels";
+import { defaultVoiceFor, isFemaleTeluguVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceForLanguage, voiceLabel, voiceSpeaks, allowedLanguageVoices, languageVoiceOptions, mainVoiceFor, plivoEngineVoice } from "@botbricks/channels";
 import type { TtsProvider } from "@botbricks/voice-engine";
 import { routedTts } from "../src/tts";
 
@@ -48,11 +48,15 @@ describe("which voice speaks", () => {
     expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
     expect(plan("set:edcruiter", ["en", "hi", "te"])).toEqual(["Aparna/Sarvam", "Sanchita/Sarvam", "Kavitha/Sarvam"]);
     expect(needsFemaleTelugu("set:edcruiter", ["te"])).toBe(true);
-    expect(languageVoiceOptions("hi", "sarvam").every((v) => /_(en)?hi_/.test(v.id) && v.style)).toBe(true);
+    expect(languageVoiceOptions("hi", "sarvam").every((v) => (/_(en)?hi_/.test(v.id) || v.id.startsWith("multi:")) && v.style)).toBe(true);
     // Every style of a voice is offered, call styles first.
     const simran = languageVoiceOptions("en", "sarvam").filter((v) => v.name === "Simran");
-    expect(simran.map((v) => v.style)).toEqual(["Conversation", "Customer care", "Education", "Education, assistant", "Sales", "Payment reminders", "Automobile", "Narration", "Advertisement", "Therapist"]);
-    const all = ["en", "hi", "bn", "gu", "kn", "mr", "pa", "ta", "te"].flatMap((l) => languageVoiceOptions(l, "sarvam"));
+    expect(simran.map((v) => v.style)).toEqual(["Conversation", "Customer care", "Education", "Education, assistant", "Sales", "Payment reminders", "Automobile", "Narration", "Advertisement", "Therapist", "Same voice in every language"]);
+    // Malayalam has no single-language voices, so the all-language ones cover it.
+    expect(languageVoiceOptions("ml", "sarvam")).toHaveLength(37);
+    // A business switched to Plivo speaks with Plivo, even if its agent had picked Sarvam's voices.
+    for (const old of ["set:edcruiter", "set:male", "multi:ishita"]) expect(voiceForLanguage(plivoEngineVoice(old, ["en", "hi"]), "hi", ["en", "hi"])).toMatch(/^koyal:/);
+    const all = ["en", "hi", "bn", "gu", "kn", "mr", "pa", "ta", "te"].flatMap((l) => languageVoiceOptions(l, "sarvam")).filter((v) => !v.id.startsWith("multi:"));
     expect([all.length, new Set(all.map((v) => v.id)).size, all.every((v) => v.style)]).toEqual([222, 222, true]);
     expect(languageVoiceOptions("hi", "plivo").every((v) => v.id.startsWith("koyal:"))).toBe(true);
     expect(mainVoiceFor("rahul_hi_conversational", ["hi"])).toBe("set:male");

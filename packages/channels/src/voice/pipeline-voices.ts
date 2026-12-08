@@ -81,6 +81,11 @@ const SARVAM_VOICES: { id: string; name: string; gender: "female" | "male"; lang
     }));
   }));
 
+/** The bulbul:v3 speakers, offered in every language as one more style: the same voice carries a whole call. */
+const ONE_VOICE_LANGUAGES = ["en", "hi", "te", "ta", "kn", "ml", "mr", "bn", "gu", "pa"];
+const allLanguageVoices = (lang: string) => (ONE_VOICE_LANGUAGES.includes(lang) ? (["female", "male"] as const).flatMap((gender) =>
+  SARVAM_V3[gender].map((n) => ({ id: MULTI_PREFIX + n, name: title(n), gender, style: "Same voice in every language" }))) : []);
+
 /** What a business sees when choosing: a name, a gender and a speaking style, never who supplies the voice. */
 export interface LanguageVoice { id: string; name: string; gender: "female" | "male"; style?: string }
 export const CALL_VOICE_MALE = `${SET_PREFIX}male`;
@@ -203,6 +208,15 @@ export const voiceEngineKey = (tenantId: string) => `voice_engine:${tenantId}`;
 export const sarvamEngineVoice = (voiceId: string | undefined, languages: string[]): string =>
   voiceId && SETS[voiceId] ? voiceId : voiceGender(voiceId, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
 
+/**
+ * On the Plivo engine a Sarvam choice made earlier (a set or an all-language voice) gives way to Plivo's voice of the
+ * same gender, so switching a business to Plivo really switches its calls.
+ */
+export const plivoEngineVoice = (voiceId: string | undefined, languages: string[]): string | undefined =>
+  voiceId && (SETS[voiceId] || voiceId.startsWith(MULTI_PREFIX))
+    ? KOYAL_PREFIX + KOYAL.find((v) => v[3] === "en" && v[2] === voiceGender(voiceId, languages))![0]
+    : voiceId;
+
 export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo[] {
   return [
     { id: SARVAM_DEFAULT_VOICE_ID, name: "Automatic (same gender in every language)", languages: SARVAM_LANGUAGES },
@@ -214,7 +228,7 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
 
 /** The voices that can speak one language on this business's calls. */
 export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
-  if (engine === "sarvam") return SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
+  if (engine === "sarvam") return [...SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style })), ...allLanguageVoices(lang)];
   const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
   const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const })) : [];
   return [...koyal, ...te];
