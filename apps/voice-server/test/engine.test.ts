@@ -33,6 +33,19 @@ describe("opening", () => {
 });
 
 describe("audio out", () => {
+  it("hints only names, and listens again when all it heard was a hinted word", async () => {
+    const { f, engine } = make({}, { openingLine: "Hello?" });
+    (engine as unknown as { d: { ctx: { vars: Record<string, string>; businessName: string } } }).d.ctx.vars = { contact_name: "Ravi", branch: "Tukkuguda" };
+    const asked: string[][] = [];
+    f.providers.stt.transcribe = async (_p, _r, o) => { asked.push(o.hints ?? []); return { text: o.hints?.length ? "Ravi." : "hello", language: "en-IN" }; };
+    void engine.start(); await tick(500);
+    await say(engine); await tick(500);
+    expect(asked[0]).toContain("Ravi");
+    expect(asked[0]).not.toContain("Tukkuguda");
+    expect(asked[1]).toEqual([]);
+    expect(engine.transcript.some((t) => t.text === "hello")).toBe(true);
+    await engine.end("remote_hangup");
+  });
   it("listens again in our language when the recogniser reports one we do not speak", async () => {
     const { f, engine } = make({}, { languages: ["en", "hi"] });
     const asked: string[] = [];
@@ -271,5 +284,13 @@ describe("never left silent", () => {
     expect(asked).toBe(2);
     expect(agentLines(engine)).toBe(2);
     await engine.end("remote_hangup");
+  });
+});
+
+describe("answers written as words", () => {
+  it("keeps yes/no and numbers the model sends as text", () => {
+    const a = agent({ outcomes: [], fields: [{ key: "ok", label: "OK", type: "yes_no" as const, required: false }, { key: "n", label: "Class", type: "number" as const, required: false }] });
+    expect(validateExtraction({ fields: { ok: "Yes", n: "6" } }, a)!.extracted).toEqual({ ok: true, n: 6 });
+    expect(validateExtraction({ fields: { ok: "maybe", n: "6 and 8" } }, a)!.extracted).toEqual({});
   });
 });

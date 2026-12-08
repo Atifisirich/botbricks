@@ -39,7 +39,8 @@ export interface CallEnd { result: ConversationResult; doNotContact: boolean; re
 
 const SENTENCE_END = /([.!?।]["')\]]?)(\s+|$)/;
 const TAG = /\[(END|DNC)\]/gi;
-const VOICEMAIL = /(leave (a |your )?message (after|at) the|after the (tone|beep)|(person|number|subscriber) you (are|have) (calling|called|dialled|dialed)|(forwarded|diverted) to (a )?voice ?mail|record your message)/i;
+const VOICEMAIL = /(leave (a |your )?message (after|at) the|after the (tone|beep)|(person|number|subscriber) you (are|have) (calling|called|dialled|dialed)|(forwarded|diverted) to (a )?voice ?mail|record your message|leave an? (additional )?message|reply after the tone|person (you .{0,30})?is not available)/i;
+const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
 /** Splits streamed model text into whole sentences. Control tags are removed and reported, never spoken. */
 export function takeSpeakable(buffer: string, final: boolean): { sentences: string[]; rest: string; ended: boolean; dnc: boolean } {
@@ -214,7 +215,7 @@ export class CallEngine {
       if (!text) { await this.sayAgain(ctl); return; }
       this.pushTurn("user", text); this.userTurns++;
       if (this.multilingual) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language) ?? this.lang;
-      if (this.userTurns <= 2 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
+      if (this.userTurns <= 6 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
       await this.respond(ctl, timing);
     } catch (e) {
@@ -237,16 +238,23 @@ export class CallEngine {
   private get multilingual() { return this.d.ctx.agent.languages.length > 1; }
 
   private async transcribe(pcm: Int16Array, signal: AbortSignal): Promise<{ text: string; language?: string }> {
-    const hints = [this.d.ctx.businessName, ...Object.values(this.d.ctx.vars)].filter((h) => h && h.length < 64).slice(0, 20);
+    // Only names. Other sheet columns (branch, class) made an unclear "hello" come out as the person's branch.
+    const names = Object.entries(this.d.ctx.vars).filter(([k]) => /name/i.test(k)).map(([, v]) => v);
+    const hints = [...new Set([this.d.ctx.businessName, ...names])].filter((h) => h && h.length < 64).slice(0, 20);
     try {
       // With several languages the recogniser works out which one it is hearing.
-      const hear = (language: string) => this.d.providers.stt.transcribe(pcm, RATE, { language, hints }, signal);
+      const hear = (language: string, words = hints) => this.d.providers.stt.transcribe(pcm, RATE, { language, hints: words }, signal);
       let r = await hear(this.multilingual ? "unknown" : langCode(this.lang));
       // On a noisy line the recogniser may "hear" a language this agent does not speak, and write nonsense. Listen again in ours.
       const detected = r.language?.slice(0, 2).toLowerCase();
       if (this.multilingual && detected && detected !== "en" && detected !== "un" && !this.d.ctx.agent.languages.includes(detected)) {
         this.usage.sttSeconds += pcm.length / RATE;
         r = await hear(langCode(this.lang));
+      }
+      // Nothing but one of our own words is the mark of a guess: listen once more without the list.
+      if (hints.some((h) => bare(h) === bare(r.text))) {
+        this.usage.sttSeconds += pcm.length / RATE;
+        r = await hear(r.language ?? langCode(this.lang), []);
       }
       return { text: r.text.trim(), language: r.language };
     } catch (e) {
