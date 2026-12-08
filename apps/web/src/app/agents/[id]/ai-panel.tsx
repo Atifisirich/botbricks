@@ -8,9 +8,14 @@ import type { Attached, ChatMessage, Proposal } from "@/lib/agents/builder-chat"
 interface Item { role: "user" | "assistant"; text: string; questions?: string[]; proposal?: Proposal; state?: "applied" | "skipped"; error?: boolean }
 
 const NEW_STARTERS = [
-  "I want to call parents and ask for feedback about the school.",
-  "I want to remind people about a fee that is due.",
-  "Ask me questions and build the agent for me.",
+  "I want parent feedback, and to see urgent concerns first, by class.",
+  "I want to remind people about fees and see who promised to pay, and when.",
+  "Ask me what I want to see, then build the agent and dashboard.",
+];
+const DASHBOARD_STARTERS = [
+  "What should this dashboard show me?",
+  "Show the most urgent people first.",
+  "Add a chart that splits the answers by a column in my contact list.",
 ];
 const STARTERS = [
   "What is still missing for this agent to work well?",
@@ -25,13 +30,14 @@ const memory = (m: Item): ChatMessage => ({
 });
 
 /** Say what you want; answer its questions; look at the suggested change; apply it. */
-export default function AiPanel({ agentId, isLive, isNew, tested, focus }: { agentId: string; isLive: boolean; isNew: boolean; tested: boolean; focus: boolean }) {
+export default function AiPanel({ agentId, isLive, isNew, tested, focus, place }: { agentId: string; isLive: boolean; isNew: boolean; tested: boolean; focus: boolean; place?: "dashboard" }) {
   const [items, setItems] = useState<Item[]>([]);
   const [file, setFile] = useState<Attached | null>(null);
   const [reading, setReading] = useState(false);
   const [fileError, setFileError] = useState("");
   // The chat stays through a reload, and is gone when the browser tab is closed.
-  const store = `ai-chat-${agentId}`;
+  const store = `ai-chat-${agentId}${place ? `-${place}` : ""}`;
+  const onDashboard = place === "dashboard";
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     try { const saved = JSON.parse(sessionStorage.getItem(store) ?? "null"); if (saved) { setItems(saved.items ?? []); setFile(saved.file ?? null); } } catch { /* start empty */ }
@@ -87,7 +93,8 @@ export default function AiPanel({ agentId, isLive, isNew, tested, focus }: { age
     start(async () => {
       const r = await applyProposalAction(agentId, proposal.patch).catch(() => ({ ok: false, message: "That did not save. Please try again." }));
       if (r.ok) { mark(at, "applied"); router.refresh(); }
-      setItems(p => [...p, { role: "assistant", text: r.message, error: !r.ok }]);
+      const said = r.ok && onDashboard ? "Saved. The dashboard now follows this. A new question is only asked in campaigns you start from now." : r.message;
+      setItems(p => [...p, { role: "assistant", text: said, error: !r.ok }]);
       setBusy("");
     });
   };
@@ -95,20 +102,20 @@ export default function AiPanel({ agentId, isLive, isNew, tested, focus }: { age
   const latest = items.reduce((found, m, i) => (m.proposal ? i : found), -1);
 
   return (
-    <section aria-labelledby="ai-h" className="flex max-h-[75vh] flex-col rounded-lg border border-brand/40 bg-white shadow-sm lg:h-[calc(100vh-2rem)] lg:max-h-none">
+    <section aria-labelledby="ai-h" className={`flex max-h-[75vh] flex-col rounded-lg border border-brand/40 bg-white shadow-sm ${onDashboard ? "" : "lg:h-[calc(100vh-2rem)] lg:max-h-none"}`}>
       <div className="border-b border-slate-200 p-4">
         <div className="flex items-center justify-between gap-2">
           <h2 id="ai-h" className="text-lg font-medium">Build with AI</h2>
           {items.length > 0 && <button type="button" disabled={!!busy} onClick={() => { setItems([]); setFile(null); setFileError(""); }} className="text-sm text-brand hover:underline disabled:opacity-60">Start over</button>}
         </div>
-        <p className="mt-1 text-sm text-slate-600">Say what you want this agent to do. It asks what it needs and shows you the change before saving.{isLive ? " This agent is live, so an applied change is used by new campaigns." : ""}</p>
+        <p className="mt-1 text-sm text-slate-600">{onDashboard ? "Say what you want to see here. It shows you the change before saving." : `Start with what you want to see after the calls. It builds the agent and the dashboard, and shows you each change before saving.${isLive ? " This agent is live, so an applied change is used by new campaigns." : ""}`}</p>
       </div>
 
       <div className="min-h-32 flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
         {items.length === 0 && (
           <div className="space-y-2">
-            <p className="text-sm text-slate-600">{isNew ? "Tell me who you want to call and why. You can also attach your script." : "Type in your own words, or attach your script. For example:"}</p>
-            {(isNew ? NEW_STARTERS : tested ? ["My test call did not go well. Check it and fix it.", ...STARTERS] : STARTERS).map(s => <button key={s} type="button" onClick={() => setText(s)} className="block w-full rounded-md border border-slate-200 px-3 py-2 text-left text-sm text-slate-700 hover:border-brand">{s}</button>)}
+            <p className="text-sm text-slate-600">{isNew ? "Tell me who you want to call, why, and what you want to see afterwards. You can attach your script." : "Type in your own words, or attach your script. For example:"}</p>
+            {(onDashboard ? DASHBOARD_STARTERS : isNew ? NEW_STARTERS : tested ? ["My test call did not go well. Check it and fix it.", ...STARTERS] : STARTERS).map(s => <button key={s} type="button" onClick={() => setText(s)} className="block w-full rounded-md border border-slate-200 px-3 py-2 text-left text-sm text-slate-700 hover:border-brand">{s}</button>)}
           </div>
         )}
         {items.map((m, i) => (
@@ -129,7 +136,7 @@ export default function AiPanel({ agentId, isLive, isNew, tested, focus }: { age
                     <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm text-slate-500">{c.before || "(empty)"}</p>
                   </details>
                 ))}
-                {m.state ? <p className="mt-3 text-sm text-slate-600">{m.state === "applied" ? <>Applied. <a className="text-brand underline" href="#rehearse">Test it now</a></> : "Not applied."}</p>
+                {m.state ? <p className="mt-3 text-sm text-slate-600">{m.state !== "applied" ? "Not applied." : onDashboard ? "Applied." : <>Applied. <a className="text-brand underline" href="#rehearse">Test it now</a></>}</p>
                   : i !== latest ? <p className="mt-3 text-sm text-slate-500">Replaced by a newer suggestion.</p>
                   : (
                     <div className="mt-3 flex gap-2">
@@ -155,7 +162,7 @@ export default function AiPanel({ agentId, isLive, isNew, tested, focus }: { age
         {reading && <p role="status" className="mb-2 text-sm text-slate-500">Reading the file…</p>}
         {fileError && <p role="alert" className="mb-2 text-sm text-red-700">{fileError}</p>}
         <textarea autoFocus={focus} className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand" rows={3} maxLength={12000}
-          value={text} onChange={e => setText(e.target.value)} aria-label="Tell the AI what you want" placeholder="Tell me how your agent should be…"
+          value={text} onChange={e => setText(e.target.value)} aria-label="Tell the AI what you want" placeholder={onDashboard ? "Tell me what you want to see…" : "Tell me how your agent should be…"}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }} />
         <div className="mt-2 flex items-center justify-between gap-2">
           <label className="cursor-pointer rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 focus-within:ring-1 focus-within:ring-brand hover:border-brand">
@@ -164,7 +171,7 @@ export default function AiPanel({ agentId, isLive, isNew, tested, focus }: { age
           </label>
           <button disabled={!!busy || reading || (!text.trim() && !file?.fresh)} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">Send</button>
         </div>
-        <p className="mt-2 text-xs text-slate-500">PDF, Word or text. Save your own edits in the form first.</p>
+        <p className="mt-2 text-xs text-slate-500">PDF, Word or text.{onDashboard ? "" : " Save your own edits in the form first."}</p>
       </form>
     </section>
   );

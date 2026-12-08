@@ -14,7 +14,7 @@ import { ruleFor } from "@botbricks/channels";
 import { contactVars } from "@/lib/agents/contact-vars";
 import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
 import { languageVoiceOptions } from "@botbricks/channels";
-import { columnVarsIn, LANGUAGES } from "@/lib/agents/constants";
+import { actRank, chartsFor, columnVarsIn, LANGUAGES } from "@/lib/agents/constants";
 import { getTenantRate } from "@/lib/campaigns/service";
 import { pool } from "@/lib/db";
 import AgentWhatsAppToggle from "@/app/whatsapp/AgentWhatsAppToggle";
@@ -79,6 +79,19 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       {showAi && <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-4"><AiPanel agentId={agent.id} isLive={isLive} isNew={!c.instructions.trim()} tested={tried > 0} focus={sp.ai === "1"} /></div></aside>}
 
       <div className="min-w-0 space-y-6">
+
+      <section className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm sm:p-5" aria-labelledby="see-h">
+        <h2 id="see-h" className="text-lg font-medium">What you will see after the calls</h2>
+        <p className="mt-1 text-slate-600">{c.dashboard?.goal || (showAi ? "Tell the AI what you want to see, and it shapes the questions and this dashboard to match." : "This dashboard is made from the agent's results and answers.")}</p>
+        <dl className="mt-3 grid gap-x-3 gap-y-1 sm:grid-cols-[auto_1fr]">
+          <dt className="text-slate-500">To-do list, in order</dt>
+          <dd>{c.outcomes.filter(o => ruleFor(o, c.resultRules).group !== "closed").sort((a, b) => actRank(a, c.outcomes, !!c.dashboard) - actRank(b, c.outcomes, !!c.dashboard)).join(", ") || "Nothing yet"}</dd>
+          <dt className="text-slate-500">Closed</dt>
+          <dd>{c.outcomes.filter(o => ruleFor(o, c.resultRules).group === "closed").join(", ") || "Nothing yet"}</dd>
+          <dt className="text-slate-500">Charts</dt>
+          <dd>{chartsFor(c.dashboard, agent.fields, c.details).map(x => x.label).join(", ") || "None yet"}</dd>
+        </dl>
+      </section>
 
       <BuilderForm key={revision} agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} voiceOptions={voiceOptions} contactColumns={vars.columns} sampleContact={vars.sample} />
 

@@ -53,6 +53,7 @@ export const agentInputSchema = z.object({
   resultRules: z.record(z.string(), resultRuleSchema).default({}),
   outcomes: z.array(z.string().trim().min(1).max(60, "Outcome is too long (max 60 characters)")).max(20, "Too many outcomes (max 20)").default([]),
   transferNumber: z.string().trim().optional().transform(v => v || undefined),
+  dashboard: z.object({ goal: z.string().trim().max(300, "The dashboard goal is too long (max 300 characters)").default(""), breakdowns: z.array(z.string().regex(FIELD_KEY_RE)).max(8, "Too many charts (max 8)").default([]) }).optional(),
   voicemail: z.enum(VOICEMAIL_MODES, { errorMap: () => ({ message: "Pick a voicemail behaviour" }) }).default("hangup"),
   maxDurationSec: z.coerce.number({ invalid_type_error: "Max call length must be a number" }).int("Max call length must be a whole number")
     .min(MAX_DURATION_MIN, `Max call length must be at least ${MAX_DURATION_MIN} seconds`).max(MAX_DURATION_MAX, `Max call length can be at most ${MAX_DURATION_MAX / 60} minutes`).default(300),
@@ -70,6 +71,8 @@ export interface AgentConfig {
   fields: FieldInput[];
   /** What the contact sheet should hold for each person, used as {{key}} in the script. */
   details?: z.infer<typeof detailSchema>[];
+  /** What to show after the calls. Chosen with the assistant; the form keeps it as it is. */
+  dashboard?: { goal: string; breakdowns: string[] };
   /** When each outcome may be chosen. An outcome with no rule here uses the standard one. */
   resultRules?: Record<string, z.infer<typeof resultRuleSchema>>;
   /** Knowledge pinned into this version (prioritised, <= 12000 chars joined). Campaigns pinned to the version keep exactly this. */
@@ -136,6 +139,7 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
     config: {
       job: d.job, voiceId: d.languageVoices[d.languages[0]!] ? mainVoiceFor(d.languageVoices[d.languages[0]!]!, d.languages) : d.voiceId, languages: [...new Set(d.languages)],
       languageVoices: Object.fromEntries(Object.entries(d.languageVoices).filter(([l, id]) => id && d.languages.includes(l as never))), openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true, d.instructions),
+      ...(d.dashboard ? { dashboard: d.dashboard } : {}),
       instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields, details: d.details,
       // A rule with nothing written in it falls back to the standard one.
       resultRules: Object.fromEntries(outcomes.flatMap(o => d.resultRules[o]?.when ? [[o, d.resultRules[o]!]] : [])),

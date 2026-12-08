@@ -1,7 +1,8 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { Empty, btn, btnGhost, input } from "@/lib/campaigns/ui";
-import { GROUPS, filterQuery, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
+import type { Chart } from "@/lib/agents/constants";
+import { GROUPS, filterQuery, tokens, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
 import { correctResultAction, followUpAction } from "./actions";
 
 const PAGE = 25;
@@ -55,6 +56,49 @@ export function BucketBoard({ base, filter, buckets, people }: { base: string; f
   );
 }
 
+/** What people told us, one card per chart. Pressing a line lists those people; pressing it again clears it. */
+export function AnswerCharts({ base, filter, charts, people }: { base: string; filter: PeopleFilter; charts: Chart[]; people: Person[] }) {
+  if (!charts.length) return null;
+  const filled = charts.map(c => {
+    const counts = new Map<string, number>();
+    for (const p of people) for (const v of c.from === "sheet" ? tokens(p.details[c.key] ?? "") : p.values[c.key] ? [p.values[c.key]!] : []) counts.set(v, (counts.get(v) ?? 0) + 1);
+    const numbers = [...counts.keys()].every(v => /^\d+(\.\d+)?$/.test(v));
+    const rows = [...counts].sort((a, b) => numbers ? Number(b[0]) - Number(a[0]) : b[1] - a[1]);
+    const total = rows.reduce((n, [, k]) => n + k, 0);
+    const average = numbers && c.from === "answer" && total ? rows.reduce((n, [v, k]) => n + Number(v) * k, 0) / total : null;
+    return { ...c, rows, total, average };
+  }).filter(c => c.total > 0);
+  return (
+    <section aria-label="What people told us" className="mb-4">
+      <h2 className="mb-2 text-lg font-semibold">What people told us</h2>
+      {filled.length === 0 ? <p className="text-sm text-slate-600">These fill in as calls finish: {charts.map(c => c.label).join(", ")}.</p> : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {filled.map(c => {
+            const param = `${c.from === "answer" ? "a" : "f"}_${c.key}`, chosen = c.from === "answer" ? filter.answers?.[c.key] : filter.details[c.key];
+            // filterQuery keeps what is already chosen, so clearing a choice means leaving it out of the filter first.
+            const without = { ...filter, details: { ...filter.details }, answers: { ...filter.answers } };
+            delete (c.from === "answer" ? without.answers : without.details)[c.key];
+            return (
+              <div key={c.key} className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft">
+                <h3 className="text-sm font-semibold text-slate-700">{c.label}</h3>
+                <p className="text-xs text-slate-500">{c.average === null ? `${c.total} ${c.total === 1 ? "answer" : "answers"}` : `Average ${c.average.toFixed(1)} from ${c.total}`}</p>
+                <ul className="mt-2 space-y-1">
+                  {c.rows.slice(0, 8).map(([value, n]) => (
+                    <li key={value}>
+                      <Link href={`${base}${filterQuery(without, chosen === value ? {} : { [param]: value })}#people`} aria-current={chosen === value ? "true" : undefined}
+                        className={`block rounded-md border px-2 py-1 text-sm hover:border-brand ${chosen === value ? "border-brand" : "border-transparent"}`}>
+                        <span className="flex justify-between gap-3"><span className="min-w-0 break-words">{value}</span><span className="tabular-nums">{n}</span></span>
+                        <span aria-hidden className="mt-1 block h-1.5 rounded bg-slate-100"><span className="block h-1.5 rounded bg-brand" style={{ width: `${Math.round((n / c.total) * 100)}%` }} /></span>
+                      </Link>
+                    </li>))}
+                </ul>
+              </div>);
+          })}
+        </div>)}
+    </section>
+  );
+}
+
 /** How each branch (or the first sheet column) is doing. */
 export function Breakdown({ base, filter, facet, buckets, people }: { base: string; filter: PeopleFilter; facet: Facet; buckets: Bucket[]; people: Person[] }) {
   const group = new Map(buckets.map(b => [b.key, b.group]));
@@ -88,7 +132,7 @@ export function PeopleList({ base, filter, buckets, facets, outcomes, people, pa
   base: string; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean;
 }) {
   const bucket = new Map(buckets.map(b => [b.key, b]));
-  const searching = !!(filter.q || filter.follow);
+  const searching = !!(filter.q || filter.follow || Object.keys(filter.answers ?? {}).length);
   const picked = filter.bucket === "all" ? "Everyone" : filter.bucket === "done" ? "Done"
     : filter.bucket?.startsWith("group:") ? GROUPS.find(g => `group:${g.key}` === filter.bucket)?.title
     : filter.bucket ? bucket.get(filter.bucket)?.label : searching ? "Found" : "To do";
@@ -104,6 +148,7 @@ export function PeopleList({ base, filter, buckets, facets, outcomes, people, pa
       </div>
       <form key={filterQuery(filter)} action={base} className="mb-3">
         {filter.bucket && <input type="hidden" name="bucket" value={filter.bucket} />}
+        {Object.entries(filter.answers ?? {}).map(([k, v]) => <input key={k} type="hidden" name={`a_${k}`} value={v} />)}
         <div className="flex gap-2">
           <input className={`${input} min-w-0 sm:!w-80`} type="search" name="q" defaultValue={filter.q ?? ""} placeholder="Search name, number or words said" aria-label="Search" />
           <button className={btn}>Search</button>

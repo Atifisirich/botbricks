@@ -1,4 +1,5 @@
 import { ruleFor, UNCLEAR, type ResultRule } from "@botbricks/channels";
+import { actRank, chartsFor, type Chart } from "../agents/constants";
 import { branchAllowed, branchCond, type BranchIds } from "../auth/branch";
 import { assertWrite, audit, isUuid, UserError, type Ctx, type Db, type Q } from "../campaigns/common";
 import { getFields } from "../results/queries";
@@ -31,8 +32,6 @@ const outcomeKey = (outcome: string) => `o:${outcome}`;
 const outcomeBucket = (outcome: string, rules?: Record<string, ResultRule>) => outcome === UNCLEAR
   ? { key: outcomeKey(outcome), ...UNCLEAR_BUCKET }
   : { key: outcomeKey(outcome), label: outcome, group: (ruleFor(outcome, rules).group === "closed" ? "no" : "act") as GroupKey };
-/** Callbacks are time-bound so they come first, then people who asked for a person; unclear ones last. */
-const urgency = (label: string) => /call.?back/i.test(label) ? 0 : /person|human/i.test(label) ? 1 : label === UNCLEAR_BUCKET.label ? 3 : 2;
 
 const stem = (s: string) => s.toLowerCase().split(/\s+[-–—]\s+|[(:]/)[0]!.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** Older calls were saved under earlier wording ("Interested – link sent"): count them under today's name for it. */
@@ -64,13 +63,15 @@ export interface Person {
   answers: { label: string; value: string }[]; actioned: boolean; tickable: boolean; onDncList: boolean;
   /** Their own words behind the result, and the time they asked to be called back. */
   said: string | null; callbackTime: string | null;
+  /** The same answers by their key, for charts and filtering. */
+  values: Record<string, string>;
 }
 /** A column from the uploaded sheet that is worth filtering by (a few repeating values, e.g. branch or class). */
 export interface Facet { key: string; label: string; options: string[] }
 
 const MAX_OPTIONS = 30;
 // "2 and 6" means this family belongs under class 2 and under class 6.
-const tokens = (v: string) => v.split(/\s*(?:,|&|\/|\band\b)\s*/i).map(s => s.trim()).filter(Boolean);
+export const tokens = (v: string) => v.split(/\s*(?:,|&|\/|\band\b)\s*/i).map(s => s.trim()).filter(Boolean);
 const titleCase = (s: string) => s.replace(/[_-]+/g, " ").replace(/^./, c => c.toUpperCase());
 const show = (v: unknown) => v === true ? "Yes" : v === false ? "No" : String(v);
 
@@ -85,7 +86,7 @@ function facetsOf(people: Person[]): Facet[] {
     .map(([key, set]) => ({ key, label: titleCase(key), options: [...set].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) }));
 }
 
-export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent_id: string }, branchIds?: BranchIds): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[] }> {
+export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent_id: string }, branchIds?: BranchIds): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; charts: Chart[]; goal: string }> {
   const config = (await db.query(`select v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
     where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId])).rows[0]?.config;
   const current = Array.isArray(config?.outcomes) ? (config.outcomes as string[]) : [];
@@ -120,6 +121,7 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent
       details: Object.fromEntries(Object.entries(q.custom ?? {}).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v)),
       bucket, calls: calls.length, lastCallAt: calls[0]?.at ?? null, callId: call?.id ?? null, summary: call?.summary ?? null,
       answers: fields.filter(f => f.key in values).map(f => ({ label: f.label, value: show(values[f.key]) })),
+      values: Object.fromEntries(fields.filter(f => f.key in values).map(f => [f.key, show(values[f.key])])),
       actioned: call?.actioned ?? false, tickable: call?.tickable ?? false, onDncList: q.on_dnc,
       said: typeof call?.values?._said === "string" ? call.values._said : null,
       callbackTime: Object.entries(values).find(([k]) => /call.?back/i.test(k))?.[1]?.toString() ?? null,
@@ -130,9 +132,13 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent
   const defs = new Map<string, Omit<Bucket, "count">>();
   for (const o of outcomes) if (!DNC.test(o)) defs.set(outcomeKey(o), outcomeBucket(o, rules));
   for (const [key, b] of Object.entries(FIXED)) defs.set(key, { key, ...b });
+  // Unclear ones are looked at last.
+  const rank = (label: string) => label === UNCLEAR_BUCKET.label ? 1000 : actRank(label, current, !!config?.dashboard);
   const buckets = [...defs.values()].map(b => ({ ...b, count: people.filter(p => p.bucket === b.key).length }))
-    .sort((a, b) => (a.group === "act" && b.group === "act" ? urgency(a.label) - urgency(b.label) : 0));
-  return { people, buckets, facets: facetsOf(people), outcomes: current.length ? current : Object.keys(rules ?? {}) };
+    // To-act buckets first: comparing them only with each other, with others in between, does not sort reliably.
+    .sort((a, b) => Number(b.group === "act") - Number(a.group === "act") || (a.group === "act" ? rank(a.label) - rank(b.label) : 0));
+  const charts = chartsFor(config?.dashboard, fields, Array.isArray(config?.details) ? config.details : []);
+  return { people, buckets, facets: facetsOf(people), outcomes: current.length ? current : Object.keys(rules ?? {}), charts, goal: config?.dashboard?.goal ?? "" };
 }
 
 /** "after 5", "5 pm", "Evening around 5" -> minutes from midnight, for putting callbacks in order. Unknown times go last. */
@@ -150,7 +156,7 @@ export function timeOrder(text: string | null): number {
  * Other choices: "all", "done", one result ("o:..."), or a whole group ("group:...").
  */
 export function view(people: Person[], buckets: Bucket[], f: PeopleFilter): Person[] {
-  if (!f.bucket) return f.q || f.follow ? people : toDo(people, buckets);
+  if (!f.bucket) return f.q || f.follow || Object.keys(f.answers ?? {}).length ? people : toDo(people, buckets);
   if (f.bucket === "all") return people;
   if (f.bucket === "done") { const act = new Set(buckets.filter(b => b.group === "act").map(b => b.key)); return people.filter(p => act.has(p.bucket) && p.actioned); }
   return [...inBucket(people, buckets, f.bucket)].sort((a, b) => Number(a.actioned) - Number(b.actioned) || timeOrder(a.callbackTime) - timeOrder(b.callbackTime));
@@ -184,20 +190,26 @@ export async function correctResult(db: Db, ctx: Ctx, conversationId: string, ou
   await audit(db, ctx, "results.corrected", "conversation", conversationId, { from: v.outcome, to: outcome });
 }
 
-export interface PeopleFilter { bucket?: string; q?: string; follow?: "open" | "done"; details: Record<string, string> }
+export interface PeopleFilter { bucket?: string; q?: string; follow?: "open" | "done"; details: Record<string, string>; answers?: Record<string, string> }
 
-/** Reads the filters from a page address. Sheet columns use the "f_" prefix. */
+/** Reads the filters from a page address. Sheet columns use the "f_" prefix, answers from the calls "a_". */
 export function readFilter(sp: Record<string, string | string[] | undefined>): PeopleFilter {
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]![0] : (sp[k] as string | undefined))?.trim() || undefined;
   const follow = one("follow");
   const details: Record<string, string> = {};
-  for (const k of Object.keys(sp)) if (k.startsWith("f_") && one(k)) details[k.slice(2)] = one(k)!;
-  return { bucket: one("bucket"), q: one("q"), follow: follow === "open" || follow === "done" ? follow : undefined, details };
+  const answers: Record<string, string> = {};
+  for (const k of Object.keys(sp)) {
+    if (k.startsWith("f_") && one(k)) details[k.slice(2)] = one(k)!;
+    if (k.startsWith("a_") && one(k)) answers[k.slice(2)] = one(k)!;
+  }
+  return { bucket: one("bucket"), q: one("q"), follow: follow === "open" || follow === "done" ? follow : undefined, details,
+    ...(Object.keys(answers).length ? { answers } : {}) };
 }
 
 export function filterQuery(f: PeopleFilter, extra: Record<string, string | undefined> = {}): string {
   const u = new URLSearchParams();
-  const all = { bucket: f.bucket, q: f.q, follow: f.follow, ...Object.fromEntries(Object.entries(f.details).map(([k, v]) => [`f_${k}`, v])), ...extra };
+  const all = { bucket: f.bucket, q: f.q, follow: f.follow, ...Object.fromEntries(Object.entries(f.details).map(([k, v]) => [`f_${k}`, v])),
+    ...Object.fromEntries(Object.entries(f.answers ?? {}).map(([k, v]) => [`a_${k}`, v])), ...extra };
   for (const [k, v] of Object.entries(all)) if (v) u.set(k, v);
   const s = u.toString();
   return s ? `?${s}` : "";
@@ -209,7 +221,8 @@ export function applyFilter(people: Person[], f: Omit<PeopleFilter, "bucket">): 
   return people.filter(p =>
     (!q || p.name.toLowerCase().includes(q) || (!!digits && digits.length >= 3 && p.phone.includes(digits)) || !!p.summary?.toLowerCase().includes(q))
     && (!f.follow || (p.callId !== null && (f.follow === "done") === p.actioned))
-    && Object.entries(f.details).every(([k, v]) => tokens(p.details[k] ?? "").includes(v)));
+    && Object.entries(f.details).every(([k, v]) => tokens(p.details[k] ?? "").includes(v))
+    && Object.entries(f.answers ?? {}).every(([k, v]) => p.values[k] === v));
 }
 
 export function inBucket(people: Person[], buckets: Bucket[], bucket: string | undefined): Person[] {

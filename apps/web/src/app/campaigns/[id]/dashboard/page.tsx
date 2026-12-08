@@ -8,9 +8,12 @@ import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buck
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
-import { BucketBoard, Breakdown, PeopleList } from "./People";
+import { AnswerCharts, BucketBoard, Breakdown, PeopleList } from "./People";
+import AiPanel from "@/app/agents/[id]/ai-panel";
 
 export const dynamic = "force-dynamic";
+// The AI box here can take a while on a big change.
+export const maxDuration = 300;
 export const metadata = { title: "Campaign dashboard" };
 
 const NOT_PICKED_UP = new Set(["new", "waiting", "unreached"]);
@@ -20,7 +23,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   const { ctx, db } = await requireCtx();
   const c = await getCampaign(db, ctx.tenantId, id, ctx.branchIds);
   if (!c) notFound();
-  const [{ people, buckets, facets, outcomes }, widgets, progress, tenant] = await Promise.all([
+  const [{ people, buckets, facets, outcomes, charts, goal }, widgets, progress, tenant] = await Promise.all([
     loadPeople(db, ctx.tenantId, c, ctx.branchIds),
     campaignDashboard(db, ctx.tenantId, c, ctx.branchIds),
     getProgress(db, ctx.tenantId, id, ctx.branchIds),
@@ -40,7 +43,14 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
       subtitle={<><StatusBadge status={progress.status} /> <span className="ml-2">{matching.length === people.length ? `${people.length} people` : `${matching.length} of ${people.length} people`}, {pickedUp} picked up{live ? ". Updates every 20 seconds." : "."}</span></>}
       actions={<Link className={btnGhost} href={`/results/campaign/${id}`}>All calls</Link>}>
       {live && <AutoRefresh seconds={20} />}
+      {goal && <p className="mb-3 text-sm text-slate-700"><span className="font-semibold">Goal:</span> {goal}</p>}
+      {ctx.role !== "viewer" && !ctx.readOnly && (
+        <details className="mb-4">
+          <summary className="cursor-pointer text-sm font-semibold text-brand">Change this dashboard with AI</summary>
+          <div className="mt-2 max-w-2xl"><AiPanel agentId={c.agent_id} isLive isNew={false} tested={false} focus={false} place="dashboard" /></div>
+        </details>)}
       <BucketBoard base={base} filter={filter} buckets={counted} people={matching} />
+      <AnswerCharts base={base} filter={filter} charts={charts} people={matching} />
       <PeopleList base={base} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}
         canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} />
       <p className="mb-3 text-sm text-slate-600">{progress.callsPlaced} calls made by {c.agent_name}. <Link className="text-brand" href={`/agents/${c.agent_id}#results`}>Change the rules for results</Link></p>

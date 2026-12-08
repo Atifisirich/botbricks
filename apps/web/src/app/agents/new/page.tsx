@@ -34,7 +34,7 @@ export default async function NewAgent({ searchParams }: { searchParams: Promise
     <main className="mx-auto max-w-6xl p-4 sm:p-6">
       <Link href="/agents" className="text-sm text-brand">← Calling Agents</Link>
       <h1 className="mt-2 text-2xl font-semibold">New calling agent</h1>
-      <p className="mt-1 text-sm text-slate-600">Chat with the AI about the call you want, or pick a template. You can change everything afterwards.</p>
+      <p className="mt-1 text-sm text-slate-600">Tell the AI what you want to find out and see. It builds the calling agent and its dashboard together. Or pick a template.</p>
       <Banner error={sp.error} />
       {needsChoice && <form className="mt-4 flex items-end gap-2" method="get"><label className="text-sm font-medium">Which branch is this agent for?
         <select name="branch" className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm" required defaultValue="">

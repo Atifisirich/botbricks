@@ -1,3 +1,6 @@
+import { ruleFor } from "@botbricks/channels";
+import { actRank, chartsFor } from "../agents/constants";
+import type { AgentConfig } from "../agents/schema";
 import { z } from "zod";
 import type { Pool } from "pg";
 import { completeCampaignIfDone } from "@botbricks/jobs";
@@ -10,7 +13,9 @@ import { branchAllowed, branchCond, chooseBranch, isRestricted, type BranchIds }
 
 /* ---------- lookups ---------- */
 
-export interface AgentOption { id: string; name: string; status: string; currentVersion: number; hasVersion: boolean; expectedMinutes: number }
+export interface AgentOption { id: string; name: string; status: string; currentVersion: number; hasVersion: boolean; expectedMinutes: number;
+  /** What the dashboard will show, to check before starting. */
+  sees: { toDo: string[]; charts: string[] } }
 
 /** Calling agents the tenant can run a campaign with (not archived/paused). */
 export async function listCampaignAgents(db: Q, tenantId: string, branchIds?: BranchIds): Promise<AgentOption[]> {
@@ -22,7 +27,10 @@ export async function listCampaignAgents(db: Q, tenantId: string, branchIds?: Br
     where a.tenant_id=$1 and a.status in ('active','draft') and ${bc} order by a.name`, params)).rows;
   return rows.map(r => {
     const maxSec = Number((r.config as Record<string, unknown> | null)?.maxDurationSec ?? (r.config as Record<string, unknown> | null)?.max_duration_sec ?? 120);
-    return { id: r.id, name: r.name, status: r.status, currentVersion: r.current_version, hasVersion: !!r.config, expectedMinutes: Math.max(1, Math.min(10, Math.round(maxSec / 120))) };
+    const config = (r.config ?? {}) as Partial<AgentConfig>, results = config.outcomes ?? [];
+    const toDo = results.filter(o => ruleFor(o, config.resultRules).group !== "closed").sort((a, b) => actRank(a, results, !!config.dashboard) - actRank(b, results, !!config.dashboard));
+    return { id: r.id, name: r.name, status: r.status, currentVersion: r.current_version, hasVersion: !!r.config, expectedMinutes: Math.max(1, Math.min(10, Math.round(maxSec / 120))),
+      sees: { toDo, charts: chartsFor(config.dashboard, config.fields ?? [], config.details).map(x => x.label) } };
   });
 }
 

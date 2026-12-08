@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { formatInr } from "@botbricks/core";
 import { createCampaignAction } from "./actions";
 
-interface Agent { id: string; name: string; status: string; hasVersion: boolean; currentVersion: number; expectedMinutes: number }
+interface Agent { id: string; name: string; status: string; hasVersion: boolean; currentVersion: number; expectedMinutes: number; sees: { toDo: string[]; charts: string[] } }
 interface ListOpt { id: string; name: string; contacts: number; segments: string[] }
 interface Estimate { missing?: { key: string; missing: number }[]; contacts: number; blockedByDnc: number; billedMinutesEach: number; ratePaise: number; totalPaise: number; gstPaise: number; totalInclGstPaise: number; balancePaise: number; balanceAfterPaise: number; shortfallPaise: number; sufficient: boolean; rateSource: string }
 
@@ -69,6 +69,13 @@ export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise,
         <div><label className={lbl} htmlFor="agentId">Agent</label>
           <select id="agentId" name="agentId" className={inputCls} value={agentId} onChange={e => setAgentId(e.target.value)}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}{a.status === "draft" ? " (draft)" : ""}</option>)}</select>
           {agent && <p className="mt-1 text-xs text-slate-500">The campaign will use the agent&apos;s current version (v{agent.currentVersion}). Later edits to the agent will not change a running campaign.</p>}
+          {agent && (
+            <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+              <p className="font-medium">Check what your dashboard will show</p>
+              <p className="mt-1">To-do list, in order: {agent.sees.toDo.join(", ") || "nothing yet"}</p>
+              <p>Charts: {agent.sees.charts.join(", ") || "none"}</p>
+              <p className="mt-1 text-xs text-slate-500">Not what you want? <a className="text-brand underline" href={`/agents/${agent.id}?ai=1`}>Change it with AI</a> before starting.</p>
+            </div>)}
           {agent && !agent.hasVersion && <p className="mt-1 text-xs text-red-700">This agent has no saved version yet. Save it in the agent builder first.</p>}</div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div><label className={lbl} htmlFor="listId">Contact list</label>

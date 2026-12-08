@@ -123,7 +123,7 @@ export async function getAgent(tenantId: string, agentId: string, branchIds?: Br
   const cfg = v?.config ?? ({} as Partial<AgentConfig>);
   return {
     ...mapAgent(a),
-    config: { job: cfg.job ?? "", voiceId: cfg.voiceId, languages: cfg.languages ?? ["en"], openingLine: cfg.openingLine ?? "", instructions: cfg.instructions ?? "", overview: cfg.overview ?? "", style: cfg.style ?? "", rules: cfg.rules ?? "", voiceTuning: cfg.voiceTuning ?? {}, languageVoices: cfg.languageVoices ?? {}, outcomes: cfg.outcomes ?? [], details: cfg.details, resultRules: cfg.resultRules ?? {},
+    config: { job: cfg.job ?? "", voiceId: cfg.voiceId, languages: cfg.languages ?? ["en"], openingLine: cfg.openingLine ?? "", instructions: cfg.instructions ?? "", overview: cfg.overview ?? "", style: cfg.style ?? "", rules: cfg.rules ?? "", voiceTuning: cfg.voiceTuning ?? {}, languageVoices: cfg.languageVoices ?? {}, outcomes: cfg.outcomes ?? [], details: cfg.details, resultRules: cfg.resultRules ?? {}, dashboard: cfg.dashboard,
       transferNumber: cfg.transferNumber, voicemail: cfg.voicemail ?? "hangup", maxDurationSec: cfg.maxDurationSec ?? 300, fields: [] },
     fields: fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.options ?? undefined, required: f.required })),
     knowledgeText: typed?.content ?? "",
@@ -204,6 +204,11 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
     if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && (await voiceEngineFor(c, ctx.tenantId)) !== "sarvam" && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose a male voice, or untick Telugu.");
+    // The form does not send the dashboard plan, so saving the form must not wipe it.
+    if (raw.dashboard === undefined) {
+      const kept = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, a.current_version]))[0]?.config.dashboard;
+      if (kept) n.config.dashboard = kept;
+    }
     const bump = a.status === "active" || a.status === "paused";
     const version = bump ? a.current_version + 1 : a.current_version;
     await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);

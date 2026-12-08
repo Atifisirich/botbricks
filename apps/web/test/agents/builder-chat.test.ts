@@ -4,8 +4,8 @@ import { languageVoiceOptions } from "@botbricks/channels";
 import { pool } from "../../src/lib/db";
 import { racingAsk, type Ask } from "../../src/lib/agents/assistant";
 import { applyProposal, chatTurn } from "../../src/lib/agents/builder-chat";
-import { calledPersonDetail } from "../../src/lib/agents/constants";
-import { createAgent, getAgent, type Ctx } from "../../src/lib/agents/store";
+import { actRank, calledPersonDetail, chartsFor } from "../../src/lib/agents/constants";
+import { createAgent, getAgent, saveAgent, type Ctx } from "../../src/lib/agents/store";
 import { applyMapping, guessMapping } from "../../src/lib/contacts/mapping";
 
 let tenant: string;
@@ -134,6 +134,26 @@ describe("AI side panel", () => {
     expect(sent).toContain("Ask about the bus \\u003c/document>");
     expect(sent).toContain('"testCallsWithWords":0');
     expect(sent.endsWith('<latest>"Use my file"</latest>')).toBe(true);
+  });
+  it("plans the dashboard with the agent, and saving the form keeps it", async () => {
+    const id = (await pool.query("select id from agents where tenant_id=$1 and name='Keep'", [tenant])).rows[0].id as string;
+    const turn = await chatTurn(ctx(), id, say("Show urgent concerns first, with a chart of the team"), reply({ kind: "change", reply: "Ok", changes: {
+      results: [{ name: "Urgent", group: "act", when: "a child is unsafe" }, { name: "Callback", group: "act", when: "busy" }, { name: "Happy", group: "closed", when: "all well" }],
+      fields: [{ key: "team", label: "Team to handle it", type: "choice", options: ["Transport", "Academics"] }],
+      dashboard: { goal: "Act on urgent concerns", breakdowns: ["team", "child_name", "not_a_thing"] },
+    } }));
+    expect(turn.proposal!.patch.dashboard).toEqual({ goal: "Act on urgent concerns", breakdowns: ["team", "child_name"] });
+    expect(turn.proposal!.changes.find(c => c.title === "Dashboard after the calls")!.after).toContain("To-do list, in this order: Urgent, Callback");
+    await applyProposal(ctx(), id, turn.proposal!.patch);
+    const a = (await getAgent(tenant, id))!;
+    await saveAgent(ctx(), id, { name: a.name, languages: a.config.languages, outcomes: a.config.outcomes, fields: a.fields });
+    expect((await getAgent(tenant, id))!.config.dashboard).toEqual({ goal: "Act on urgent concerns", breakdowns: ["team", "child_name"] });
+  });
+  it("orders the to-do list and picks charts", () => {
+    const order = (results: string[], planned: boolean) => [...results].sort((a, b) => actRank(a, results, planned) - actRank(b, results, planned));
+    expect(order(["Concern", "Callback", "Urgent concern"], false)).toEqual(["Urgent concern", "Callback", "Concern"]);
+    expect(order(["Concern", "Callback"], true)).toEqual(["Concern", "Callback"]);
+    expect(chartsFor(undefined, [{ key: "why", label: "Why", type: "text" }, { key: "u", label: "Urgency (never ask)", type: "choice" }])).toEqual([{ key: "u", label: "Urgency", from: "answer" }]);
   });
   it("refuses viewers, other businesses and an empty message", async () => {
     const id = (await pool.query("select id from agents where tenant_id=$1 limit 1", [tenant])).rows[0].id as string;

@@ -27,6 +27,25 @@ export const fillPlaceholders = (text: string, vars: Record<string, string>) => 
 /** Column placeholders (not filled automatically) used by an agent. */
 export const columnVarsIn = (...texts: string[]) => placeholdersIn(...texts).filter(k => !(BUILT_IN_VARS as readonly string[]).includes(k));
 
+/** What the business wants to see after the calls. */
+export interface DashboardPlan { goal: string; breakdowns: string[] }
+export interface Chart { key: string; label: string; from: "answer" | "sheet" }
+/** "Urgency (never ask)..." -> "Urgency", so chart titles stay short. */
+export const shortLabel = (label: string) => label.split(/[(,.:]/)[0]!.trim() || label;
+/** The charts for an agent: the ones chosen, else every answer that can be counted. */
+export function chartsFor(plan: DashboardPlan | undefined, fields: { key: string; label: string; type: string }[], details: { key: string; label: string }[] = []): Chart[] {
+  const keys = plan?.breakdowns.length ? plan.breakdowns : fields.filter(f => ["choice", "yes_no", "rating"].includes(f.type)).slice(0, 6).map(f => f.key);
+  return keys.flatMap((key): Chart[] => {
+    const field = fields.find(f => f.key === key), detail = details.find(d => d.key === key);
+    return field ? [{ key, label: shortLabel(field.label), from: "answer" }] : detail ? [{ key, label: shortLabel(detail.label), from: "sheet" }] : [];
+  });
+}
+/** The order of the to-do list. With a plan it is the business's own order of results; without one, the most pressing names first. */
+export function actRank(result: string, results: string[], planned: boolean): number {
+  if (planned) { const at = results.indexOf(result); return at < 0 ? results.length : at; }
+  return /urgent/i.test(result) ? -1 : /call.?back/i.test(result) ? 0 : /person|human/i.test(result) ? 1 : 2;
+}
+
 /** The columns of the contact sheet this agent needs, with one example row. */
 export function sampleSheet(c: { openingLine: string; instructions: string; overview?: string; style?: string; rules?: string; details?: { key: string; label: string; example?: string }[] }): { header: string[]; row: string[] } {
   const details = c.details ?? [];
