@@ -29,20 +29,20 @@ describe("voice engine switch", () => {
   it("is Plivo unless changed; a business's choice beats the platform's", async () => {
     expect(await spoken()).toBe(RITIKA);
     await setVoiceEngine(pool, admin, null, "sarvam");
-    expect(await spoken()).toBe("multi:ishita"); // same gender, one voice for every language
+    expect(await spoken()).toBe("set:edcruiter"); // same gender, Sarvam's call voices
     await setVoiceEngine(pool, admin, tenant, "plivo");
     expect(await spoken()).toBe(RITIKA);
     await setVoiceEngine(pool, admin, tenant, "default");
-    expect(await spoken()).toBe("multi:ishita");
+    expect(await spoken()).toBe("set:edcruiter");
   });
   it("on Sarvam, female Telugu needs no separate permission and the screen shows who speaks", async () => {
     await setVoiceEngine(pool, admin, null, "plivo");
     await expect(saveAgent(ctx(), agent, form(["en", "te"]))).rejects.toThrow(/Female Telugu/);
     await setVoiceEngine(pool, admin, tenant, "sarvam");
     await saveAgent(ctx(), agent, form(["en", "te"]));
-    expect(await spoken()).toBe("multi:ishita");
+    expect(await spoken()).toBe("set:edcruiter");
     const plan = voicePlans(await listVoices(tenant), ["en", "te"], "sarvam")!;
-    expect(plan.withTelugu[RITIKA]).toEqual({ en: "Ishita (Sarvam)", te: "Ishita (Sarvam)" });
+    expect(plan.withTelugu[RITIKA]).toEqual({ en: "Aparna (Sarvam)", te: "Kavitha (Sarvam)" });
   });
   it("refuses unknown choices", async () => {
     await expect(setVoiceEngine(pool, admin, null, "default")).rejects.toThrow(/Plivo or Sarvam/);

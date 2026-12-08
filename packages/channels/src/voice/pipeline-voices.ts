@@ -20,8 +20,21 @@ const SARVAM_V3: Record<"female" | "male", string[]> = {
   female: ["ishita", "ritu", "priya", "neha", "pooja", "simran", "kavya", "shreya", "roopa", "tanya", "shruti", "suhani", "kavitha", "rupali"],
   male: ["shubh", "aditya", "rahul", "rohan", "amit", "dev", "ratan", "varun", "manan", "sumit", "kabir", "aayan", "ashutosh", "advait", "anand", "tarun", "sunny", "mani", "gokul", "vijay", "mohit", "rehan", "soham"],
 };
+/**
+ * Sarvam's newer call voices (bulbul:v4-flash). Each speaks one language, so a set gives one voice per language, all
+ * the same gender. "set:edcruiter" is exactly what Edcruiter's screening calls use.
+ */
+export const SET_PREFIX = "set:";
+const SETS: Record<string, { name: string; gender: "female" | "male"; voices: Record<string, string> }> = {
+  [`${SET_PREFIX}edcruiter`]: { name: "Aparna, Sanchita, Kavitha (female, call voices)", gender: "female", voices: { en: "aparna_en_edtech", hi: "sanchita_hi_interview", te: "kavitha_te_narration" } },
+  [`${SET_PREFIX}ishita`]: { name: "Ishita, Pooja (female, call voices)", gender: "female", voices: { en: "ishita_en_customer", hi: "ishita_hi_edtech", te: "pooja_te_conversation" } },
+  [`${SET_PREFIX}simran`]: { name: "Simran, Kavitha (female, call voices, chatty)", gender: "female", voices: { en: "simran_en_conversation", hi: "simran_hi_conversation", te: "kavitha_te_conversation" } },
+  [`${SET_PREFIX}male`]: { name: "Dev, Rahul, Tarun (male, call voices)", gender: "male", voices: { en: "dev_en_conversational", hi: "rahul_hi_conversational", te: "tarun_te_narration" } },
+};
+export const CALL_VOICE_FEMALE = `${SET_PREFIX}edcruiter`;
+export const CALL_VOICE_MALE = `${SET_PREFIX}male`;
 const multiGender = (voiceId: string | undefined): "female" | "male" | undefined =>
-  (["female", "male"] as const).find((g) => SARVAM_V3[g].some((n) => MULTI_PREFIX + n === voiceId));
+  (voiceId && SETS[voiceId]?.gender) || (["female", "male"] as const).find((g) => SARVAM_V3[g].some((n) => MULTI_PREFIX + n === voiceId));
 const title = (n: string) => n[0]!.toUpperCase() + n.slice(1);
 
 type Koyal = [id: string, name: string, gender: "female" | "male", lang: string, language: string];
@@ -85,6 +98,8 @@ const FEMALE_TELUGU_DEFAULT = "kavitha_te_conversation";
  */
 export function voiceForLanguage(chosen: string | undefined, lang: string, languages: string[]): string {
   if (chosen?.startsWith(MULTI_PREFIX)) return chosen;
+  const set = chosen ? SETS[chosen] : undefined;
+  if (set) return set.voices[lang] ?? (set.gender === "female" ? MULTI_FEMALE : MULTI_MALE);
   const gender = voiceGender(chosen, languages);
   const own = KOYAL.find((v) => KOYAL_PREFIX + v[0] === chosen);
   if (own && own[3] === lang) return chosen!;
@@ -103,7 +118,7 @@ export function voiceLabel(voiceId: string): { name: string; vendor: "Plivo" | "
   const k = KOYAL.find((v) => KOYAL_PREFIX + v[0] === voiceId);
   if (k) return { name: k[1], vendor: "Plivo" };
   const female = FEMALE_TELUGU.find(([id]) => id === voiceId);
-  const name = female ? female[1].split(",")[0]! : voiceId.startsWith(MULTI_PREFIX) ? title(voiceId.slice(MULTI_PREFIX.length)) : voiceId;
+  const name = female ? female[1].split(",")[0]! : voiceId.startsWith(MULTI_PREFIX) ? title(voiceId.slice(MULTI_PREFIX.length)) : /^[a-z]+_[a-z]{2,4}_/.test(voiceId) ? title(voiceId.split("_")[0]!) : voiceId;
   return { name, vendor: "Sarvam" };
 }
 
@@ -131,13 +146,14 @@ export type VoiceEngine = "plivo" | "sarvam";
 export const VOICE_ENGINE_DEFAULT_KEY = "voice_engine";
 export const voiceEngineKey = (tenantId: string) => `voice_engine:${tenantId}`;
 
-/** The agent's own all-language voice; any other choice is replaced by one of the same gender. */
+/** The agent's own Sarvam voice; any other choice is replaced by Sarvam's call voices of the same gender. */
 export const sarvamEngineVoice = (voiceId: string | undefined, languages: string[]): string =>
-  multiGender(voiceId) ? voiceId! : voiceGender(voiceId, languages) === "female" ? MULTI_FEMALE : MULTI_MALE;
+  multiGender(voiceId) ? voiceId! : voiceGender(voiceId, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
 
 export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo[] {
   return [
     { id: SARVAM_DEFAULT_VOICE_ID, name: "Automatic (Plivo voices, same gender in every language)", languages: SARVAM_LANGUAGES },
+    ...Object.entries(SETS).map(([id, s]) => ({ id, name: s.name, languages: SARVAM_LANGUAGES })),
     ...(["female", "male"] as const).flatMap((g) => SARVAM_V3[g].map((n) => ({ id: MULTI_PREFIX + n, name: `${title(n)} (${g}, all languages)`, languages: SARVAM_LANGUAGES }))),
     ...KOYAL.map(([id, name, gender, lang, language]) => ({ id: KOYAL_PREFIX + id, name: `${name} (${gender}, ${language})`, languages: [lang] })),
     ...(opts.femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name: `${name} (female, Telugu)`, languages: ["te", "en"] })) : []),

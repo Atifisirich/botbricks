@@ -22,7 +22,7 @@ export const listVoices = async (tenantId?: string): Promise<VoiceInfo[]> => {
   const live = (process.env.VOICE_PROVIDER || "mock").trim().toLowerCase();
   if (live === "pipeline") {
     const voices = pipelineVoices({ femaleTelugu: tenantId ? await femaleTeluguAllowed(pool, tenantId) : false });
-    if (tenantId && (await voiceEngineFor(pool, tenantId)) === "sarvam") return voices.map(v => v.id === "sarvam-default" ? { ...v, name: "Automatic (Sarvam, one voice for every language)" } : v);
+    if (tenantId && (await voiceEngineFor(pool, tenantId)) === "sarvam") return voices.map(v => v.id === "sarvam-default" ? { ...v, name: "Automatic (Sarvam call voices, same gender in every language)" } : v);
     return voices;
   }
   if (live === "sarvam") return sarvamVoices(process.env).map(({ id, name, languages }) => ({ id, name, languages }));

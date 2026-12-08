@@ -46,6 +46,8 @@ describe("which voice speaks", () => {
     expect(needsFemaleTelugu(ritika, ["en", "hi"])).toBe(false);
     expect(needsFemaleTelugu(undefined, ["te"])).toBe(false);
     expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
+    expect(plan("set:edcruiter", ["en", "hi", "te"])).toEqual(["Aparna/Sarvam", "Sanchita/Sarvam", "Kavitha/Sarvam"]);
+    expect(needsFemaleTelugu("set:edcruiter", ["te"])).toBe(true);
     expect(voiceSpeaks(ritika, "en")).toBe(false);
   });
   it("sends the all-language voice to its own model", async () => {

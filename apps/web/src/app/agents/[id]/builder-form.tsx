@@ -61,7 +61,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const set = <K extends keyof BuilderInitial>(k: K, val: BuilderInitial[K]) => { setV(p => ({ ...p, [k]: val })); setRes(null); };
   const voice = voices.find(x => x.id === v.voiceId);
   const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
-  const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:");
+  const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:") || v.voiceId.startsWith("set:");
   const tune = (k: keyof Tuning) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
   const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(false), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
@@ -116,7 +116,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
               <div className="flex gap-2">
                 <select id="voice" className={input} value={v.voiceId} onChange={e => set("voiceId", e.target.value)}>
                   <option value="">Choose a voice…</option>
-                  {voices.filter(x => voiceEngine !== "sarvam" || x.id === v.voiceId || x.id === "sarvam-default" || x.id.startsWith("multi:")).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  {voices.filter(x => voiceEngine !== "sarvam" || x.id === v.voiceId || x.id === "sarvam-default" || x.id.startsWith("multi:") || x.id.startsWith("set:")).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
                 {voice?.sampleUrl && <button type="button" className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50" onClick={() => { if (audio.current) { audio.current.src = voice.sampleUrl!; void audio.current.play(); } }}>Play sample</button>}
               </div>
@@ -136,7 +136,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <p className="font-medium">Who speaks each language</p>
                   <ul className="mt-1 space-y-0.5">{v.languages.filter(l => plan[l]).map(l => <li key={l} className="flex justify-between gap-3"><span>{LANGUAGES.find(x => x.code === l)?.label}</span><span>{plan[l]}</span></li>)}</ul>
-                  {voiceEngine === "sarvam" ? <p className="mt-1 text-slate-500">Your calls are set to Sarvam voices: one voice for every language. The voice you choose sets male or female.</p>
+                  {voiceEngine === "sarvam" ? <p className="mt-1 text-slate-500">Your calls are set to Sarvam voices. The "call voices" are made for phone calls and sound the most natural; the "all languages" voices keep one voice throughout. Use Hear it to compare.</p>
                     : v.languages.length > 1 && <p className="mt-1 text-slate-500">The gender stays the same. Plivo voices speak one language each; choose Shubh or Ishita to keep one voice throughout (costs more).</p>}
                 </div>
               )}

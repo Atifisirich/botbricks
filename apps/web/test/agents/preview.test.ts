@@ -24,7 +24,7 @@ describe("hear a voice", () => {
     await hear("multi:priya");
     expect(sent.at(-1)).toMatchObject({ speaker: "multi:priya", language: "hi", tune: { pace: 1.1 }, phone: true });
     await hear(RITIKA); // replaced on Sarvam calls, so replaced here too
-    expect(sent.at(-1)!.speaker).toBe("multi:ishita");
+    expect(sent.at(-1)!.speaker).toBe("sanchita_hi_interview"); // Edcruiter's Hindi call voice
     await setVoiceEngine(pool, admin, tenant, "plivo");
     await hear("multi:rahul");
     expect(sent.at(-1)!.speaker).toBe("multi:rahul");
