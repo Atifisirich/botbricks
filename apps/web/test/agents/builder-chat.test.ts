@@ -96,6 +96,19 @@ describe("AI side panel", () => {
     const id = await createAgent(ctx(), { name: "Ask" });
     expect(await chatTurn(ctx(), id, say("Can you send WhatsApp?"), reply({ reply: "Not during the call.", changes: {} }))).toEqual({ reply: "Not during the call.", questions: [], proposal: null });
   });
+  it("answers a new question without carrying on the earlier change", async () => {
+    const id = (await pool.query("select id from agents where tenant_id=$1 and name='Keep'", [tenant])).rows[0].id as string;
+    await applyProposal(ctx(), id, { openingLine: "Hello {{parent_name}}.", details: [{ key: "parent_name", label: "Parent name", example: "" }, { key: "child_name", label: "Child name", example: "" }] });
+    let sent = { system: "", user: "" };
+    const turn = await chatTurn(ctx(), id, [...say("Change the opening"), { role: "assistant", text: "I suggest a new opening." }, ...say("What contact list should I upload?")], async (system, user) => {
+      sent = { system, user };
+      return JSON.stringify({ kind: "question", reply: "An Excel file.", changes: { openingLine: "Hi." }, edits: [{ part: "openingLine", find: "nowhere", replace: "x" }] });
+    });
+    expect(turn).toEqual({ reply: "An Excel file.", questions: [], proposal: null });
+    expect(sent.system).toContain("these columns: Parent name, Phone, Child name.");
+    expect(sent.user.endsWith('<latest>"What contact list should I upload?"</latest>')).toBe(true);
+    expect(sent.user).toContain("Change the opening");
+  });
   it("refuses viewers, other businesses and an empty message", async () => {
     const id = (await pool.query("select id from agents where tenant_id=$1 limit 1", [tenant])).rows[0].id as string;
     await expect(chatTurn(ctx("viewer"), id, say("hi"), reply({}))).rejects.toThrow(/read-only/);

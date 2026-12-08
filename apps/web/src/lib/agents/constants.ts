@@ -27,6 +27,20 @@ export const fillPlaceholders = (text: string, vars: Record<string, string>) => 
 /** Column placeholders (not filled automatically) used by an agent. */
 export const columnVarsIn = (...texts: string[]) => placeholdersIn(...texts).filter(k => !(BUILT_IN_VARS as readonly string[]).includes(k));
 
+/** The columns of the contact sheet this agent needs, with one example row. */
+export function sampleSheet(c: { openingLine: string; instructions: string; overview?: string; style?: string; rules?: string; details?: { key: string; label: string; example?: string }[] }): { header: string[]; row: string[] } {
+  const details = c.details ?? [];
+  const script = columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "");
+  // When the agent already asks for the parent's (or customer's) name, that column IS the name column.
+  const person = calledPersonDetail(details) ?? calledPersonDetail(script.map(key => ({ key, label: key.replaceAll("_", " "), example: "" })));
+  const rest = details.filter(d => d.key !== person?.key);
+  const used = script.filter(k => k !== person?.key && !details.some(d => d.key === k));
+  return {
+    header: [person?.label ?? "Name", "Phone", ...rest.map(d => d.label), ...used.map(k => k.replaceAll("_", " "))],
+    row: [person?.example || "Example Parent", "9876543210", ...rest.map(d => d.example ?? ""), ...used.map(() => "")],
+  };
+}
+
 /** Turn a human label into a valid field key, e.g. "Preferred visit date" -> "preferred_visit_date". */
 export function slugifyKey(label: string): string {
   let k = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
