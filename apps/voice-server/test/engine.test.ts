@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CallEngine, takeSpeakable } from "../src/engine";
+import { CallEngine, fixNames, takeSpeakable } from "../src/engine";
 import { validateExtraction, parseJsonObject } from "../src/extract";
 import { agent, ctx, fakes, feed, transport } from "./helpers";
 
@@ -100,10 +100,12 @@ describe("opening cannot be cut off", () => {
   it("plays the whole opening even if the caller says hello over it", async () => {
     const { f, t, engine } = make({ ttsSamples: 32000 });
     void engine.start(); await tick(200);
-    feed(engine, "speech", 400); feed(engine, "silence", 800); await tick(2500);
-    expect(t.clears).toBe(0);
-    expect(t.frames).toHaveLength(100);
+    feed(engine, "speech", 400); feed(engine, "silence", 800); await tick(1500);
     expect(f.heard).toBe(0);
+    await tick(1000);
+    expect(t.clears).toBe(0);
+    expect(t.frames.length).toBeGreaterThanOrEqual(100);
+    expect(engine.transcript[0]!.role).toBe("agent");
   });
   it("survives speech while the opening is still being made", async () => {
     const f = fakes(), t = transport();
@@ -247,18 +249,19 @@ describe("never left silent", () => {
   const agentLines = (engine: CallEngine) => engine.transcript.filter((t) => t.role === "agent").length;
 
   it("still answers when a short noise arrives while the reply is being prepared", async () => {
-    const { f, engine } = make();
+    const { f, engine } = make({ texts: ["I will pay on Monday", ""] });
     slowVoice(f);
     void engine.start(); await tick(2000);
     await say(engine); await tick(200);
     expect(agentLines(engine)).toBe(1);
     burst(engine); await tick(4000);
     expect(agentLines(engine)).toBe(2);
-    expect(f.heard).toBe(1); // the noise itself was never sent to the recogniser
+    expect(engine.transcript.filter((t) => t.role === "user")).toHaveLength(1); // the noise added no words
+    expect(f.spoken.some((l) => /say that again/i.test(l))).toBe(false);
     await engine.end("remote_hangup");
   });
   it("checks the person is there soon after a short noise cuts it off", async () => {
-    const { f, t, engine } = make({ ttsSamples: 32000 });
+    const { f, t, engine } = make({ ttsSamples: 32000, texts: ["I will pay on Monday", ""] });
     void engine.start(); await tick(2200);
     await say(engine); await tick(200);
     const lines = f.spoken.length;
@@ -292,5 +295,44 @@ describe("answers written as words", () => {
     const a = agent({ outcomes: [], fields: [{ key: "ok", label: "OK", type: "yes_no" as const, required: false }, { key: "n", label: "Class", type: "number" as const, required: false }] });
     expect(validateExtraction({ fields: { ok: "Yes", n: "6" } }, a)!.extracted).toEqual({ ok: true, n: 6 });
     expect(validateExtraction({ fields: { ok: "maybe", n: "6 and 8" } }, a)!.extracted).toEqual({});
+  });
+});
+
+describe("hearing everything", () => {
+  const said = (engine: CallEngine) => engine.transcript.filter((t) => t.role === "user").map((t) => t.text);
+
+  it("hears a very short answer such as yes", async () => {
+    const { engine } = make({ texts: ["Yes."] });
+    void engine.start(); await tick(500);
+    feed(engine, "speech", 240); feed(engine, "silence", 600); await tick(500);
+    expect(said(engine)).toEqual(["Yes."]);
+    await engine.end("remote_hangup");
+  });
+  it("answers what was said over the opening line, once the line is finished", async () => {
+    const { f, t, engine } = make({ texts: ["Hello."], ttsSamples: 32000 });
+    void engine.start(); await tick(300);
+    await say(engine);
+    expect(t.clears).toBe(0);
+    expect(f.heard).toBe(0);
+    await tick(4000);
+    expect(said(engine)).toEqual(["Hello."]);
+    expect(f.chatCalls).toHaveLength(1);
+    await engine.end("remote_hangup");
+  });
+  it("keeps the first words when the person pauses and carries on", async () => {
+    const { f, engine } = make();
+    let n = 0;
+    f.providers.stt.transcribe = async () => { const mine = n++; await new Promise((r) => setTimeout(r, 300)); return { text: mine === 0 ? "No," : "I have not heard of it." }; };
+    void engine.start(); await tick(500);
+    await say(engine);
+    await say(engine); await tick(2000);
+    expect(said(engine)).toEqual(["No,", "I have not heard of it."]);
+    expect(f.chatCalls).toHaveLength(1);
+    await engine.end("remote_hangup");
+  });
+  it("puts a misspelt place name right before it is spoken", () => {
+    const names = ["Sloka International School", "Manneguda", "Tukkuguda", "Vikarabad"];
+    expect(fixNames("Manneguda, Tukkuguga or Vikarabad?", names)).toBe("Manneguda, Tukkuguda or Vikarabad?");
+    expect(fixNames("Our counsellor will message you about the schools.", names)).toBe("Our counsellor will message you about the schools.");
   });
 });

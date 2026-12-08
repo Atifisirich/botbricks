@@ -45,6 +45,7 @@ export class TurnDetector {
   private preRollMs = 0;
   private candidate: Pcm[] = [];
   private candidateMs = 0;
+  private gapMs = 0;
   private utterance: Pcm[] = [];
   private speechMs = 0;
   private silenceMs = 0;
@@ -73,7 +74,7 @@ export class TurnDetector {
   reset(): void {
     this.state = 'idle';
     this.preRoll = []; this.preRollMs = 0;
-    this.candidate = []; this.candidateMs = 0;
+    this.candidate = []; this.candidateMs = 0; this.gapMs = 0;
     this.utterance = []; this.speechMs = 0; this.silenceMs = 0; this.utteranceMs = 0;
   }
 
@@ -86,6 +87,7 @@ export class TurnDetector {
 
     if (this.state === 'idle') {
       if (loud) {
+        this.gapMs = 0;
         this.candidate.push(frame);
         this.candidateMs += ms;
         if (this.candidateMs >= (this.startMsOverride ?? this.o.startMs)) {
@@ -98,7 +100,12 @@ export class TurnDetector {
           this.candidate = []; this.candidateMs = 0;
           events.push({ type: 'speech_start' });
         }
+      } else if (this.candidate.length && this.gapMs + ms <= 60) {
+        // Speech dips between syllables; a very short dip does not start the count again.
+        this.gapMs += ms;
+        this.candidate.push(frame);
       } else {
+        this.gapMs = 0;
         // Quiet frame: a loud run that was too short was a click. Learn the noise level from quiet frames only.
         this.candidate = []; this.candidateMs = 0;
         this.noiseFloor = this.noiseFloor * 0.98 + level * 0.02;

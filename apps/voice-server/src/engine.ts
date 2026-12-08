@@ -32,7 +32,7 @@ export interface EngineConfig {
   /** A reply with nothing to say after this long is given up and asked for again. */ replyTimeoutMs: number;
   /** After a short noise cut the agent off, how long to wait before checking the person is there. */ afterNoiseMs: number;
 }
-export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 400, sorryGapMs: 8_000, endSilenceMs: 550, replyTimeoutMs: 5_000, afterNoiseMs: 2_500 };
+export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 180, sorryGapMs: 8_000, endSilenceMs: 450, replyTimeoutMs: 5_000, afterNoiseMs: 2_500 };
 
 export type EndReason = "agent_end" | "opt_out" | "max_duration" | "silence" | "remote_hangup" | "voicemail" | "error";
 export interface CallEnd { result: ConversationResult; doNotContact: boolean; reason: EndReason }
@@ -40,6 +40,19 @@ export interface CallEnd { result: ConversationResult; doNotContact: boolean; re
 const SENTENCE_END = /([.!?।]["')\]]?)(\s+|$)/;
 const TAG = /\[(END|DNC)\]/gi;
 const VOICEMAIL = /(leave (a |your )?message (after|at) the|after the (tone|beep)|(person|number|subscriber) you (are|have) (calling|called|dialled|dialed)|(forwarded|diverted) to (a )?voice ?mail|record your message|leave an? (additional )?message|reply after the tone|person (you .{0,30})?is not available)/i;
+/** Sound shorter than this that turns out to hold no words was a bump or a cough: say nothing about it. */
+const SHORT_MS = 400;
+
+/** The model sometimes misspells a place or programme name ("Tukkuguga"), and the voice then says it wrongly. */
+export function fixNames(text: string, names: string[]): string {
+  const known = names.flatMap((n) => n.split(/\s+/)).filter((n) => /^[A-Za-z]{7,}$/.test(n));
+  return text.replace(/[A-Za-z]{7,}/g, (word) => {
+    const w = word.toLowerCase();
+    if (known.some((n) => n.toLowerCase() === w)) return word;
+    // One letter wrong in a word of the same length.
+    return known.find((n) => n.length === w.length && [...n.toLowerCase()].filter((c, i) => c !== w[i]).length === 1) ?? word;
+  });
+}
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
 /** Splits streamed model text into whole sentences. Control tags are removed and reported, never spoken. */
@@ -107,6 +120,8 @@ export class CallEngine {
   private ended = false; private wrapping = false; private started = false;
   /** While the opening line is being made and spoken, the caller cannot cut it off. */
   private greeting = false;
+  /** Something said over the opening line, answered as soon as the line is finished. */
+  private early: { pcm: Int16Array; speechMs: number } | null = null;
   /** The last sound that counted as speech stopped the agent in the middle of a sentence. */
   private cutOff = false;
   private speechStarts = 0;
@@ -148,18 +163,22 @@ export class CallEngine {
     } finally { this.greeting = false; if (this.turn?.ctl === ctl) this.turn = null; }
     // The opening is written in the first language; a contact with a stated preference gets it from here on.
     this.lang = preferredLanguage(this.d.ctx.agent.languages, this.d.ctx.vars.language) ?? this.lang;
+    const early = this.early; this.early = null;
+    if (early && !this.ended && !this.vad.speaking) { void this.onUtterance(early.pcm, early.speechMs); return; }
     await this.afterAgentAudio(ctl);
   }
 
   // --- incoming audio -----------------------------------------------------------------------------
 
   onAudio(pcm: Int16Array): void {
-    if (this.ended || !this.started || this.greeting) return;
-    this.vad.startMsOverride = this.agentBusy ? this.cfg.bargeInMs : null;
+    if (this.ended || !this.started) return;
+    this.vad.startMsOverride = this.agentBusy && !this.greeting ? this.cfg.bargeInMs : null;
     for (const ev of this.vad.push(pcm)) {
       if (this.wrapping) continue;
+      // The opening cannot be cut off, but what is said over it still counts.
+      if (this.greeting) { if (ev.type === "speech_end") this.early = ev; continue; }
       if (ev.type === "speech_start") this.onSpeechStart();
-      else if (ev.type === "speech_end") void this.onUtterance(ev.pcm);
+      else if (ev.type === "speech_end") void this.onUtterance(ev.pcm, ev.speechMs);
       else void this.onNoise();
     }
   }
@@ -201,7 +220,7 @@ export class CallEngine {
     await this.afterAgentAudio(ctl);
   }
 
-  private async onUtterance(pcm: Int16Array): Promise<void> {
+  private async onUtterance(pcm: Int16Array, speechMs: number): Promise<void> {
     this.turn?.ctl.abort();
     const ctl = new AbortController();
     this.turn = { ctl };
@@ -209,10 +228,25 @@ export class CallEngine {
     try {
       this.usage.sttSeconds += pcm.length / RATE;
       const quietSince = this.now();
-      const { text, language } = await this.transcribe(pcm, ctl.signal);
-      if (ctl.signal.aborted) return;
+      // Not tied to this turn: if the person carries on talking, these words must still be heard.
+      const { text, language } = await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2));
+      if (this.ended) return;
       const timing = { quietSince, heardMs: this.now() - quietSince };
-      if (!text) { await this.sayAgain(ctl); return; }
+      if (ctl.signal.aborted) {
+        if (!text) return;
+        this.pushTurn("user", text); this.userTurns++;
+        // Whatever interrupted has gone quiet without taking over, so answer these words now.
+        if (this.turn || this.vad.speaking || this.player.playing) return;
+        const next = new AbortController();
+        this.turn = { ctl: next };
+        this.clearSilence();
+        await this.respond(next);
+        return;
+      }
+      if (!text) {
+        if (speechMs < SHORT_MS) { this.turn = null; await this.onNoise(); return; }
+        await this.sayAgain(ctl); return;
+      }
       this.pushTurn("user", text); this.userTurns++;
       if (this.multilingual) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language) ?? this.lang;
       if (this.userTurns <= 6 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
@@ -315,7 +349,9 @@ export class CallEngine {
     const spoken: { turn?: Turn; timing?: Timing } = { timing };
     const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.multilingual ? `${this.clockNote()} (Reply in ${LANG_NAME[this.lang] ?? "English"}.)` : this.clockNote())];
     let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0;
-    const say = (text: string) => {
+    const names = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? [])];
+    const say = (raw: string) => {
+      const text = fixNames(raw, names);
       queued++;
       const audio = this.synth(text, signal); audio.catch(() => undefined);
       chain = chain.then(async () => { const a = await audio; if (!signal.aborted) { clearTimeout(watchdog); this.enqueueSpoken(a, text, spoken); } });
