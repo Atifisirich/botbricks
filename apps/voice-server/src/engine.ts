@@ -3,6 +3,7 @@
  * sentence by sentence), but driven by raw 16 kHz 16-bit frames with VAD and barge-in instead of browser uploads, and
  * working for any tenant agent. Transport-agnostic: the WebSocket glue lives in server.ts.
  */
+import { englishNumbers } from "./numbers";
 import {
   isOptOut, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
@@ -53,6 +54,7 @@ export function fixNames(text: string, names: string[]): string {
     return known.find((n) => n.length === w.length && [...n.toLowerCase()].filter((c, i) => c !== w[i]).length === 1) ?? word;
   });
 }
+const QUESTION = /\?["')\]]*$/;
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
 /** Splits streamed model text into whole sentences. Control tags are removed and reported, never spoken. */
@@ -83,7 +85,8 @@ export async function speakLine(providers: VoiceProviders, ctx: CallContext, tex
   const own = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID ? undefined : chosen;
   // VOICE_TTS_SPEAKER_<LANG> overrides the automatic voice for a language, e.g. _HI.
   const speaker = ctx.agent.languageVoices?.[lang] || (!own && process.env[`VOICE_TTS_SPEAKER_${lang.toUpperCase()}`]) || voiceForLanguage(own, lang, ctx.agent.languages);
-  const speak = (s: string) => providers.tts.synthesize(text, { language: langCode(lang), speaker: s, rate: RATE, tune: ctx.agent.voiceTuning }, signal);
+  const said = englishNumbers(text, lang);
+  const speak = (s: string) => providers.tts.synthesize(said, { language: langCode(lang), speaker: s, rate: RATE, tune: ctx.agent.voiceTuning }, signal);
   const pcm = await speak(speaker).catch((e: unknown) => {
     // A voice the model does not know must not silence the call: use the model's own default.
     if (!speaker || signal?.aborted || (e as { status?: number }).status !== 400) throw e;
@@ -339,7 +342,7 @@ export class CallEngine {
   }
   private clockNote(): string {
     const used = (this.now() - this.startedAtMs) / 1000, max = this.d.ctx.agent.maxDurationSec;
-    return used >= max - 45 ? "(Clock: time is almost up. Close the call now and write [END].)" : `(Clock: ${Math.round(used)} of ${max} seconds used.)`;
+    return used >= max - 25 ? "(Clock: time is almost up. Ask nothing more: say a short goodbye and write [END].)" : `(Clock: ${Math.round(used)} of ${max} seconds used.)`;
   }
 
   /** One agent turn: stream the chat reply, speaking each sentence as soon as it is complete. */
@@ -348,7 +351,9 @@ export class CallEngine {
     const watchdog = setTimeout(() => slow.abort(), this.cfg.replyTimeoutMs);
     const spoken: { turn?: Turn; timing?: Timing } = { timing };
     const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.multilingual ? `${this.clockNote()} (Reply in ${LANG_NAME[this.lang] ?? "English"}.)` : this.clockNote())];
-    let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0;
+    let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0, asked = false;
+    /** Statements that follow a question wait until we know whether the model also tried to end the call. */
+    const held: string[] = [];
     const names = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? [])];
     const say = (raw: string) => {
       const text = fixNames(raw, names);
@@ -362,7 +367,15 @@ export class CallEngine {
       const r = takeSpeakable(buffer, final); buffer = r.rest;
       if (r.ended) endAfter = true;
       if (r.dnc) this.doNotContact = true;
-      for (const s of r.sentences) say(s);
+      for (const s of r.sentences) {
+        if (QUESTION.test(s)) { asked = true; for (const h of held.splice(0)) say(h); say(s); }
+        else if (asked) held.push(s);
+        else say(s);
+      }
+      if (!final) return;
+      // Having asked something, hear the answer: drop the goodbye and stay on the line.
+      if (asked && endAfter && !this.doNotContact) { endAfter = false; held.length = 0; }
+      for (const h of held.splice(0)) say(h);
     };
     try {
       for await (const delta of this.d.providers.chat.stream(messages, signal)) {

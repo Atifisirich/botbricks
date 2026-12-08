@@ -1,3 +1,4 @@
+import { englishNumbers } from "../src/numbers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallEngine, fixNames, takeSpeakable } from "../src/engine";
 import { validateExtraction, parseJsonObject } from "../src/extract";
@@ -334,5 +335,33 @@ describe("hearing everything", () => {
     const names = ["Sloka International School", "Manneguda", "Tukkuguda", "Vikarabad"];
     expect(fixNames("Manneguda, Tukkuguga or Vikarabad?", names)).toBe("Manneguda, Tukkuguda or Vikarabad?");
     expect(fixNames("Our counsellor will message you about the schools.", names)).toBe("Our counsellor will message you about the schools.");
+  });
+});
+
+describe("numbers are said in English", () => {
+  it("reads a phone number digit by digit in any language", () => {
+    expect(englishNumbers("अच्छा, 6 3 0 5 6 5 5 3 4 2, सही है।", "hi")).toBe("अच्छा, six three zero five six five five three four two, सही है।");
+    expect(englishNumbers("Is it 6305655342?", "en")).toBe("Is it six three zero five six five five three four two?");
+    expect(englishNumbers("६३०५६५५३४२", "te")).toBe("six three zero five six five five three four two");
+  });
+  it("puts other numbers in English words for Hindi and Telugu only", () => {
+    expect(englishNumbers("class 3, 20th December 2026, 10:00, Rs 5,000", "hi")).toBe("class three, twentieth December twenty twenty six, ten, Rs five thousand");
+    expect(englishNumbers("Class 3 on 20th December, Rs 5000.", "en")).toBe("Class 3 on 20th December, Rs 5000.");
+  });
+});
+
+describe("a question is waited for", () => {
+  it("does not hang up when the reply asks something and also says goodbye", async () => {
+    const { f, t, engine } = make({ replies: ["Which campus do you want? Our counsellor will send the link, goodbye. [END]"] });
+    void engine.start(); await tick(500); await say(engine); await tick(2000);
+    expect(t.hangups).toBe(0);
+    expect(f.spoken.slice(1)).toEqual(["Which campus do you want?"]);
+    await engine.end("remote_hangup");
+  });
+  it("still says what follows a question when the call is not ending", async () => {
+    const { f, engine } = make({ replies: ["Is Sunday fine? It is just two hours."] });
+    void engine.start(); await tick(500); await say(engine); await tick(1500);
+    expect(f.spoken.slice(1)).toEqual(["Is Sunday fine?", "It is just two hours."]);
+    await engine.end("remote_hangup");
   });
 });
