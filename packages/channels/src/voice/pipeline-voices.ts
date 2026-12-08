@@ -33,18 +33,56 @@ const SETS: Record<string, { name: string; gender: "female" | "male"; voices: Re
 };
 export const CALL_VOICE_FEMALE = `${SET_PREFIX}edcruiter`;
 
-/** Sarvam's best voices for calls (bulbul:v4-flash), each speaking one language. Genders are read from the names. */
-const SARVAM_BEST: [id: string, name: string, gender: "female" | "male", lang: string][] = [
-  ["aparna_en_edtech", "Aparna", "female", "en"], ["ishita_en_customer", "Ishita", "female", "en"], ["simran_en_conversation", "Simran", "female", "en"],
-  ["dev_en_conversational", "Dev", "male", "en"], ["shubh_en_narration", "Shubh", "male", "en"],
-  ["sanchita_hi_interview", "Sanchita", "female", "hi"], ["ishita_hi_edtech", "Ishita", "female", "hi"], ["simran_hi_conversation", "Simran", "female", "hi"], ["ritu_hi_conversation", "Ritu", "female", "hi"],
-  ["rahul_hi_conversational", "Rahul", "male", "hi"], ["aditya_hi_conversational", "Aditya", "male", "hi"],
-  ["kavitha_te_narration", "Kavitha", "female", "te"], ["kavitha_te_conversation", "Kavitha, chatty", "female", "te"], ["pooja_te_conversation", "Pooja", "female", "te"], ["tarun_te_narration", "Tarun", "male", "te"],
-  ["chaitra_kn_conversation", "Chaitra", "female", "kn"], ["chetan_kn_conversation", "Chetan", "male", "kn"],
-  ["gokul_ta_narration", "Gokul", "male", "ta"], ["vijay_ta_narration", "Vijay", "male", "ta"],
-];
-/** What a business sees when choosing: a name and a gender, never who supplies the voice. */
-export interface LanguageVoice { id: string; name: string; gender: "female" | "male" }
+/**
+ * Every Sarvam bulbul:v4-flash voice (from docs.sarvam.ai's voices page, 8 Dec 2026). Each id is name_language_style and
+ * speaks that one language; "enhi" voices are for mixed Hindi and English. Sarvam does not publish genders, so they
+ * are read from the names.
+ */
+const CATALOGUE: Record<string, string> = {
+  hi: "aarti:customer aayan:conversational aditya:conversational,sales advait:character amit:conversational anand:documentary,news aparna:customer,kyc aryaman:ads ashok:character,news ashutosh:conversational chaitra:customer chhavi:kids chirag:social girish:devotional ishita:ads,edtech,banking,ads_informal,devotional,numbers,social kabir:conversational kavya:conversational kunal:kids mahesh:documentary mani:devotional,conversational manan:conversational mohit:conversational mukul:ads,suspense nachiket:devotional priya:recovery rahul:conversational ratan:latenight,customer_expressive,documentary,devotional,recovery,social,sports,latenight_warm rehan:social ritu:customer_utility,kids,conversation,customer,edtech,ads_formal,banking,ads_informal,insurance,edtech_bot,medical,sales,reels,social,customer_warm,social_lively roopa:companion,narration,recovery,market,conversational sanchita:assistant,edtech,banking,feedback,ads_formal,ads_informal,interview,romantic,market,social,kyc sarika:conversation shalini:companion,social shilpa:narration shreya:conversational,news shruti:edtech shubh:customer,ecomm,stories_mixed,devotional,ads,recovery,stories_dramatic simran:assistant,narration,automobile,conversation,news_breaking,social_energetic,social_excited,latenight,news,recovery,sales suchitra:ecomm suhani:social suman:companion sumit:conversational sunny:ads,reels tanya:narration tarun:conversational,sales vaibhav:social vandana:ecomm vipul:social",
+  en: "aditi:stories amelia:conversational aparna:companion,edtech ashwin:sports,sports_energetic chandrika:stories dev:recovery,conversational deven:conversation girish:documentary,devotional ishita:customer,medical,numbers,social,stories kalpit:edtech nachiket:ads neha:customer,latenight nupur:kids ojas:social payal:edtech ritu:edtech,latenight,medical,reels rohan:recovery roopa:conversational rustom:suspense sanchita:companion,insurance,recovery,market,social sarang:narration shabana:edtech shalini:companion,customer shubh:narration,numbers,ads,recovery,audiobook,narration_gentle,sports simran:narration,automobile,conversation,customer,edtech,edtech_bot,sales,recovery,ads,therapist sophia:conversational sunny:social varun:ads,suspense zarina:conversation",
+  enhi: "ishita:companion,customer,customer_expressive sanchita:companion shalini:companion,customer shubh:companion,ads,banking simran:companion,customer,banking_expressive sunny:customer",
+  mr: "ishita:conversational mrunal:narration neha:narration nilesh:conversation ritu:insurance,narration rupali:stories soham:narration mukul:stories",
+  kn: "chaitra:conversation,narration chetan:conversation suchitra:narration",
+  pa: "anand:conversation,customer harpreet:narration jaspal:banking",
+  ta: "aravind:ads,suspense gokul:narration vijay:narration",
+  te: "kavitha:conversation,narration pooja:conversation tarun:narration",
+  gu: "bhavik:conversation pooja:conversational,customer",
+  bn: "arnab:conversation roopa:conversational bimal:suspense",
+};
+const FEMALE_NAMES = new Set("aarti aditi amelia aparna chaitra chandrika chhavi harpreet ishita kavitha kavya mrunal neha nupur payal pooja priya ritu roopa rupali sanchita sarika shabana shalini shilpa shreya shruti simran sophia suchitra suhani suman tanya vandana zarina".split(" "));
+
+/** Style names a business reads. The styles that suit a phone call come first, so they are picked first. */
+const STYLES: Record<string, string> = {
+  conversation: "Conversation", conversational: "Conversation", customer: "Customer care", customer_warm: "Customer care, warm",
+  customer_expressive: "Customer care, expressive", customer_utility: "Customer care, utility bills", edtech: "Education",
+  edtech_bot: "Education, assistant", assistant: "Assistant", sales: "Sales", companion: "Companion", interview: "Interview",
+  feedback: "Feedback", banking: "Banking", banking_expressive: "Banking, expressive", insurance: "Insurance", medical: "Medical",
+  kyc: "KYC checks", recovery: "Payment reminders", ecomm: "Online shopping", automobile: "Automobile", market: "Market",
+  numbers: "Reading numbers", narration: "Narration", narration_gentle: "Narration, gentle", stories: "Storytelling",
+  stories_dramatic: "Storytelling, dramatic", stories_mixed: "Storytelling, mixed", audiobook: "Audiobook", documentary: "Documentary",
+  news: "News", news_breaking: "Breaking news", ads: "Advertisement", ads_formal: "Advertisement, formal",
+  ads_informal: "Advertisement, casual", social: "Social media", social_lively: "Social media, lively",
+  social_energetic: "Social media, energetic", social_excited: "Social media, excited", reels: "Reels", sports: "Sports",
+  sports_energetic: "Sports, energetic", kids: "For children", devotional: "Devotional", therapist: "Therapist",
+  latenight: "Late night", latenight_warm: "Late night, warm", romantic: "Romantic", character: "Character", suspense: "Suspense",
+};
+const STYLE_ORDER = Object.keys(STYLES);
+
+const SARVAM_VOICES: { id: string; name: string; gender: "female" | "male"; lang: string; style: string }[] = Object.entries(CATALOGUE).flatMap(([tag, list]) =>
+  list.split(" ").flatMap((entry) => {
+    const [speaker, styles] = entry.split(":") as [string, string];
+    return styles.split(",").sort((a, b) => STYLE_ORDER.indexOf(a) - STYLE_ORDER.indexOf(b)).map((style) => ({
+      id: `${speaker}_${tag}_${style}`,
+      name: speaker[0]!.toUpperCase() + speaker.slice(1) + (tag === "enhi" ? " (Hindi + English mix)" : ""),
+      gender: FEMALE_NAMES.has(speaker) ? ("female" as const) : ("male" as const),
+      lang: tag === "enhi" ? "hi" : tag,
+      style: STYLES[style]!,
+    }));
+  }));
+
+/** What a business sees when choosing: a name, a gender and a speaking style, never who supplies the voice. */
+export interface LanguageVoice { id: string; name: string; gender: "female" | "male"; style?: string }
 export const CALL_VOICE_MALE = `${SET_PREFIX}male`;
 const multiGender = (voiceId: string | undefined): "female" | "male" | undefined =>
   (voiceId && SETS[voiceId]?.gender) || (["female", "male"] as const).find((g) => SARVAM_V3[g].some((n) => MULTI_PREFIX + n === voiceId));
@@ -93,8 +131,8 @@ export type Gender = "female" | "male";
 /** The gender an agent speaks with. Automatic is female, except with Telugu, where Koyal's voices are male. */
 export function voiceGender(chosen: string | undefined, languages: string[]): Gender {
   if (isFemaleTeluguVoice(chosen)) return "female";
-  const best = SARVAM_BEST.find((v) => v[0] === chosen);
-  if (best) return best[2];
+  const sarvam = SARVAM_VOICES.find((v) => v.id === chosen);
+  if (sarvam) return sarvam.gender;
   const multi = multiGender(chosen);
   if (multi) return multi;
   const k = KOYAL.find((v) => KOYAL_PREFIX + v[0] === chosen);
@@ -176,7 +214,7 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
 
 /** The voices that can speak one language on this business's calls. */
 export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
-  if (engine === "sarvam") return SARVAM_BEST.filter((v) => v[3] === lang).map(([id, name, gender]) => ({ id, name, gender }));
+  if (engine === "sarvam") return SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
   const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
   const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const })) : [];
   return [...koyal, ...te];

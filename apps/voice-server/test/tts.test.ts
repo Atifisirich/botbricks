@@ -48,7 +48,12 @@ describe("which voice speaks", () => {
     expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
     expect(plan("set:edcruiter", ["en", "hi", "te"])).toEqual(["Aparna/Sarvam", "Sanchita/Sarvam", "Kavitha/Sarvam"]);
     expect(needsFemaleTelugu("set:edcruiter", ["te"])).toBe(true);
-    expect(languageVoiceOptions("hi", "sarvam").every((v) => v.id.includes("_hi_"))).toBe(true);
+    expect(languageVoiceOptions("hi", "sarvam").every((v) => /_(en)?hi_/.test(v.id) && v.style)).toBe(true);
+    // Every style of a voice is offered, call styles first.
+    const simran = languageVoiceOptions("en", "sarvam").filter((v) => v.name === "Simran");
+    expect(simran.map((v) => v.style)).toEqual(["Conversation", "Customer care", "Education", "Education, assistant", "Sales", "Payment reminders", "Automobile", "Narration", "Advertisement", "Therapist"]);
+    const all = ["en", "hi", "bn", "gu", "kn", "mr", "pa", "ta", "te"].flatMap((l) => languageVoiceOptions(l, "sarvam"));
+    expect([all.length, new Set(all.map((v) => v.id)).size, all.every((v) => v.style)]).toEqual([222, 222, true]);
     expect(languageVoiceOptions("hi", "plivo").every((v) => v.id.startsWith("koyal:"))).toBe(true);
     expect(mainVoiceFor("rahul_hi_conversational", ["hi"])).toBe("set:male");
     expect(allowedLanguageVoices({ hi: "rahul_hi_conversational", te: "x" }, ["hi", "te"], "sarvam")).toEqual({ hi: "rahul_hi_conversational" });

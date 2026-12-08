@@ -21,7 +21,7 @@ export interface BuilderInitial {
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
 }
 export interface VoiceOption { id: string; name: string; languages: string[]; sampleUrl?: string }
-export interface LanguageVoiceOption { id: string; name: string; gender: "female" | "male" }
+export interface LanguageVoiceOption { id: string; name: string; gender: "female" | "male"; style?: string }
 
 const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:bg-slate-100";
 const label = "block text-sm font-medium text-slate-700";
@@ -118,20 +118,31 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
               <div className="space-y-3">
                 {v.languages.map(l => {
                   const opts = voiceOptions[l] ?? [], name = LANGUAGES.find(x => x.code === l)?.label;
+                  const picked = opts.find(o => o.id === v.languageVoices[l]);
+                  // One voice can have several speaking styles: choose the person first, then the style.
+                  const styles = picked ? opts.filter(o => o.name === picked.name) : [];
+                  const pick = (id: string | undefined) => { const rest = { ...v.languageVoices }; delete rest[l]; set("languageVoices", id ? { ...rest, [l]: id } : rest); };
                   return (
                     <div key={l}>
                       <label className={label} htmlFor={`voice-${l}`}>{name} voice</label>
                       <div className="flex gap-2">
-                        <select id={`voice-${l}`} className={input} value={v.languageVoices[l] ?? ""} onChange={e => { const rest = { ...v.languageVoices }; delete rest[l]; set("languageVoices", e.target.value ? { ...rest, [l]: e.target.value } : rest); }}>
+                        <select id={`voice-${l}`} className={input} value={picked?.name ?? ""} onChange={e => pick(opts.find(o => o.name === e.target.value)?.id)}>
                           <option value="">Automatic{plan?.[l] ? `: ${plan[l]}` : ""}</option>
                           {(["female", "male"] as const).filter(g => opts.some(o => o.gender === g)).map(g => (
                             <optgroup key={g} label={g === "female" ? "Female" : "Male"}>
-                              {opts.filter(o => o.gender === g).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                              {[...new Set(opts.filter(o => o.gender === g).map(o => o.name))].sort().map(n => <option key={n} value={n}>{n}</option>)}
                             </optgroup>
                           ))}
                         </select>
                         <button type="button" disabled={hearing !== ""} className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : "Hear it"}</button>
                       </div>
+                      {picked?.style && (
+                        <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">Style
+                          <select aria-label={`${name} speaking style`} className={input} value={picked.id} disabled={styles.length < 2} onChange={e => pick(e.target.value)}>
+                            {styles.map(o => <option key={o.id} value={o.id}>{o.style}</option>)}
+                          </select>
+                        </label>
+                      )}
                     </div>
                   );
                 })}
