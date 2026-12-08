@@ -21,13 +21,15 @@ describe("hear a voice", () => {
   it("asks for the voice a call would use", async () => {
     const admin = { userId: randomUUID(), tenantId: null };
     await setVoiceEngine(pool, admin, tenant, "sarvam");
-    await hear("multi:priya");
-    expect(sent.at(-1)).toMatchObject({ speaker: "multi:priya", language: "hi", tune: { pace: 1.1 }, phone: true });
+    await hear("set:ishita");
+    expect(sent.at(-1)).toMatchObject({ speaker: "ishita_hi_edtech", language: "hi", tune: { pace: 1.1 }, phone: true });
+    await hear("multi:priya"); // an older Sarvam voice is replaced too
+    expect(sent.at(-1)!.speaker).toBe("sanchita_hi_interview");
     await hear(RITIKA); // replaced on Sarvam calls, so replaced here too
     expect(sent.at(-1)!.speaker).toBe("sanchita_hi_interview"); // Edcruiter's Hindi call voice
     await setVoiceEngine(pool, admin, tenant, "plivo");
-    await hear("multi:rahul");
-    expect(sent.at(-1)!.speaker).toBe("multi:rahul");
+    await hear("set:male");
+    expect(sent.at(-1)!.speaker).toBe("rahul_hi_conversational");
   });
   it("refuses viewers and stops at the daily limit", async () => {
     await expect(hear(RITIKA, ctx("viewer"))).rejects.toThrow(/read-only/);

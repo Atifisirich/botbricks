@@ -116,7 +116,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
               <div className="flex gap-2">
                 <select id="voice" className={input} value={v.voiceId} onChange={e => set("voiceId", e.target.value)}>
                   <option value="">Choose a voice…</option>
-                  {voices.filter(x => voiceEngine !== "sarvam" || x.id === v.voiceId || x.id === "sarvam-default" || x.id.startsWith("multi:") || x.id.startsWith("set:")).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  {voices.filter(x => voiceEngine !== "sarvam" || x.id === v.voiceId || x.id === "sarvam-default" || x.id.startsWith("set:")).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
                 {voice?.sampleUrl && <button type="button" className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50" onClick={() => { if (audio.current) { audio.current.src = voice.sampleUrl!; void audio.current.play(); } }}>Play sample</button>}
               </div>
@@ -136,7 +136,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <p className="font-medium">Who speaks each language</p>
                   <ul className="mt-1 space-y-0.5">{v.languages.filter(l => plan[l]).map(l => <li key={l} className="flex justify-between gap-3"><span>{LANGUAGES.find(x => x.code === l)?.label}</span><span>{plan[l]}</span></li>)}</ul>
-                  {voiceEngine === "sarvam" ? <p className="mt-1 text-slate-500">Your calls are set to Sarvam voices. The "call voices" are made for phone calls and sound the most natural; the "all languages" voices keep one voice throughout. Use Hear it to compare.</p>
+                  {voiceEngine === "sarvam" ? <p className="mt-1 text-slate-500">Your calls are set to Sarvam voices. Each set has one voice per language, all the same gender. Use Hear it to compare.</p>
                     : v.languages.length > 1 && <p className="mt-1 text-slate-500">The gender stays the same. Plivo voices speak one language each; choose Shubh or Ishita to keep one voice throughout (costs more).</p>}
                 </div>
               )}
@@ -169,7 +169,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             <Slider id="pitch" title="Pitch" low="Deeper" high="Higher" min={-0.5} max={0.5} normal={0} value={v.voiceTuning.pitch} disabled={!sarvamVoice} onChange={tune("pitch")} />
             <Slider id="expr" title="Expressiveness" low="Steady" high="Lively" min={0.1} max={1} normal={0.6} value={v.voiceTuning.expressiveness} disabled={!sarvamVoice} onChange={tune("expressiveness")} />
           </div>
-          {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">Plivo voices can change speed and loudness only. For pitch and expressiveness choose one of the "all languages" voices.</p>}
+          {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">Plivo voices can change speed and loudness only. For pitch and expressiveness choose one of the "call voices".</p>}
         </section>
 
         <section className={card}>

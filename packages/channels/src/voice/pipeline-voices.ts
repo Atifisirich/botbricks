@@ -146,15 +146,14 @@ export type VoiceEngine = "plivo" | "sarvam";
 export const VOICE_ENGINE_DEFAULT_KEY = "voice_engine";
 export const voiceEngineKey = (tenantId: string) => `voice_engine:${tenantId}`;
 
-/** The agent's own Sarvam voice; any other choice is replaced by Sarvam's call voices of the same gender. */
+/** The agent's own set of call voices; any other choice (older Sarvam voices included) is replaced by call voices of the same gender. */
 export const sarvamEngineVoice = (voiceId: string | undefined, languages: string[]): string =>
-  multiGender(voiceId) ? voiceId! : voiceGender(voiceId, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
+  voiceId && SETS[voiceId] ? voiceId : voiceGender(voiceId, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
 
 export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo[] {
   return [
     { id: SARVAM_DEFAULT_VOICE_ID, name: "Automatic (Plivo voices, same gender in every language)", languages: SARVAM_LANGUAGES },
     ...Object.entries(SETS).map(([id, s]) => ({ id, name: s.name, languages: SARVAM_LANGUAGES })),
-    ...(["female", "male"] as const).flatMap((g) => SARVAM_V3[g].map((n) => ({ id: MULTI_PREFIX + n, name: `${title(n)} (${g}, all languages)`, languages: SARVAM_LANGUAGES }))),
     ...KOYAL.map(([id, name, gender, lang, language]) => ({ id: KOYAL_PREFIX + id, name: `${name} (${gender}, ${language})`, languages: [lang] })),
     ...(opts.femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name: `${name} (female, Telugu)`, languages: ["te", "en"] })) : []),
   ];
