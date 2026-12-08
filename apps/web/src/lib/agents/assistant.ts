@@ -37,12 +37,12 @@ function modelRequests(env: Record<string, string | undefined>): ModelRequest[] 
 /** All attempts together must finish inside the page's maxDuration (300s); a long script takes well over half a minute. */
 const TOTAL_MS = 270_000, ATTEMPT_MS = 100_000;
 
-async function askModel(m: ModelRequest, system: string, user: string, ms: number, doFetch: typeof fetch): Promise<string> {
+async function askModel(m: ModelRequest, system: string, user: string, ms: number, doFetch: typeof fetch, cancel?: AbortSignal): Promise<string> {
   const res = await doFetch(m.url, {
     method: "POST",
     headers: { "content-type": "application/json", ...m.headers },
     body: JSON.stringify({ ...m.body, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
-    signal: AbortSignal.timeout(ms),
+    signal: cancel ? AbortSignal.any([AbortSignal.timeout(ms), cancel]) : AbortSignal.timeout(ms),
   });
   if (!res.ok) throw new Error(`${res.status} ${(await res.text().catch(() => "")).slice(0, 300)}`);
   const body = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
@@ -65,6 +65,40 @@ export const modelAsk = (env: Record<string, string | undefined> = process.env, 
     }
   }
   throw new AppError(UNAVAILABLE);
+};
+
+/**
+ * For someone waiting at the screen. A busy model must not hold up the answer: the next one starts as soon as one fails,
+ * or alongside it after a short wait, and the first answer wins. "quick" starts with the lightest model.
+ */
+export const racingAsk = (order: "quick" | "careful", env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch,
+  patienceMs = order === "quick" ? 7000 : 30_000): Ask => async (system, user) => {
+  const models = modelRequests(env);
+  if (order === "quick") models.reverse();
+  return new Promise<string>((resolve, reject) => {
+    const stop = new AbortController(), began = Date.now();
+    let next = 0, running = 0, done = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      clearTimeout(timer);
+      const m = models[next++];
+      if (!m || done) return;
+      running++;
+      if (next < models.length) timer = setTimeout(start, patienceMs);
+      askModel(m, system, user, ATTEMPT_MS, doFetch, stop.signal).then(text => {
+        if (done) return;
+        done = true; clearTimeout(timer); stop.abort();
+        console.log("assistant answered by", m.body.model, `${Date.now() - began}ms`);
+        resolve(text);
+      }, e => {
+        running--;
+        if (done) return;
+        console.error("assistant model error", m.body.model, e instanceof Error ? e.message : e);
+        if (next < models.length) start();
+        else if (!running) { done = true; reject(new AppError(UNAVAILABLE)); }
+      });
+    };
+    start();
+  });
 };
 
 /** The first {...} object in a reply, whatever surrounds it. */
@@ -114,7 +148,7 @@ export async function countUse(ctx: Ctx, step: string) {
 }
 
 /** Short questions about what the description leaves out: only as many as are really needed. */
-export async function assistantQuestions(ctx: Ctx, brief: Brief, ask: Ask = modelAsk()): Promise<string[]> {
+export async function assistantQuestions(ctx: Ctx, brief: Brief, ask: Ask = racingAsk("quick")): Promise<string[]> {
   assertCanWrite(ctx.role);
   const b = cleanBrief(brief), c = await context(ctx);
   await countUse(ctx, "questions");

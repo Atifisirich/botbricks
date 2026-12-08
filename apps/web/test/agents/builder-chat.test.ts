@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { pool } from "../../src/lib/db";
-import type { Ask } from "../../src/lib/agents/assistant";
+import { racingAsk, type Ask } from "../../src/lib/agents/assistant";
 import { applyProposal, chatTurn } from "../../src/lib/agents/builder-chat";
 import { calledPersonDetail } from "../../src/lib/agents/constants";
 import { createAgent, getAgent, type Ctx } from "../../src/lib/agents/store";
@@ -25,6 +25,23 @@ describe("one name column in the contact sheet", () => {
     expect(m.name).toBe("Parent name");
     expect(applyMapping([{ "Parent name": "Mrs Rao", Phone: "9876543210", "Child name": "Anu", Stage: "4" }], m)[0])
       .toMatchObject({ name: "Mrs Rao", parent_name: "Mrs Rao", child_name: "Anu", stage: "4" });
+  });
+});
+
+describe("a busy model does not hold up the answer", () => {
+  const ok = () => new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+  const run = (behave: (model: string) => Promise<Response>, tried: string[]) => racingAsk("quick", { GEMINI_API_KEY: "g" }, (async (_u: string, init: RequestInit) => {
+    const { model } = JSON.parse(init.body as string) as { model: string };
+    tried.push(model);
+    return behave(model);
+  }) as typeof fetch, 20)("s", "u");
+  it("starts the next one when the first is slow or fails, lightest first", async () => {
+    const slow: string[] = [];
+    expect(await run(m => m.endsWith("lite") ? new Promise<Response>(() => {}) : Promise.resolve(ok()), slow)).toBe("ok");
+    expect(slow).toEqual(["gemini-3.5-flash-lite", "gemini-3.6-flash"]);
+    const failing: string[] = [];
+    await expect(run(async () => new Response("high demand", { status: 503 }), failing)).rejects.toThrow(/could not write/);
+    expect(failing).toHaveLength(3);
   });
 });
 
@@ -63,6 +80,17 @@ describe("AI side panel", () => {
     expect(Object.keys(turn.proposal!.patch)).toEqual(["style"]);
     await applyProposal(ctx(), id, turn.proposal!.patch);
     expect((await getAgent(tenant, id))!.config).toMatchObject({ instructions: "Greet them.", style: "Brisk." });
+  });
+  it("changes only the lines asked for, and asks again in full when an edit does not match", async () => {
+    const id = (await pool.query("select id from agents where tenant_id=$1 and name='Keep'", [tenant])).rows[0].id as string;
+    await applyProposal(ctx(), id, { instructions: "1. Greet them.\r\n2. Ask the class." });
+    const edit = await chatTurn(ctx(), id, say("Ask the name instead"), reply({ reply: "Ok", edits: [{ part: "instructions", find: "Ask the class.", replace: "Ask the name." }] }));
+    expect(edit.proposal!.patch).toEqual({ instructions: "1. Greet them.\n2. Ask the name." });
+    const answers = [{ reply: "a", edits: [{ part: "instructions", find: "not there", replace: "x" }] }, { reply: "b", changes: { instructions: "1. Say hello." } }];
+    let calls = 0;
+    const again = await chatTurn(ctx(), id, say("Shorter"), async () => JSON.stringify(answers[calls++]));
+    expect(calls).toBe(2);
+    expect(again.proposal!.patch).toEqual({ instructions: "1. Say hello." });
   });
   it("only talks when there is nothing to change", async () => {
     const id = await createAgent(ctx(), { name: "Ask" });

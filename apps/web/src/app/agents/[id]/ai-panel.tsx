@@ -27,6 +27,14 @@ export default function AiPanel({ agentId, isLive }: { agentId: string; isLive: 
   const router = useRouter();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [items, busy]);
+  // A running count shows it has not stuck.
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (busy !== "thinking") return;
+    setSeconds(0);
+    const t = setInterval(() => setSeconds(s => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
 
   const send = (said: string) => {
     const message = said.trim();
@@ -97,7 +105,7 @@ export default function AiPanel({ agentId, isLive }: { agentId: string; isLive: 
             )}
           </div>
         ))}
-        {busy === "thinking" && <p role="status" className="text-sm text-slate-500">Working on it. A long script can take a minute or two…</p>}
+        {busy === "thinking" && <p role="status" className="text-sm text-slate-500">Working on it… <span aria-hidden>{seconds}s</span>{seconds >= 15 ? " A long script can take a minute." : ""}</p>}
         <div ref={end} />
       </div>
 
