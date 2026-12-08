@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { guarded, requireCtx } from "@/lib/campaigns/action";
+import { userMessage } from "@/lib/campaigns/common";
 import * as wa from "@/lib/whatsapp";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -15,6 +16,18 @@ export async function saveConnectionAction(f: FormData) {
     revalidatePath("/settings/integrations");
     return { ok: "WhatsApp number saved." };
   });
+}
+/** Called by the Connect WhatsApp button; returns a result instead of redirecting so the button can show it in place. */
+export async function signupAction(i: wa.SignupInput): Promise<{ ok?: string; error?: string }> {
+  const { ctx, db } = await requireCtx(); // outside the try: a signed-out session redirects by throwing
+  try {
+    const r = await wa.connectBySignup(db, ctx, i);
+    revalidatePath("/settings/integrations");
+    return { ok: `${r.displayNumber} is connected.${r.templates === null ? " Open Templates and press Sync to load your templates." : ""}` };
+  } catch (e) {
+    if (!(e instanceof Error && e.name === "UserError")) console.error("whatsapp signup failed", e);
+    return { error: userMessage(e) };
+  }
 }
 export async function removeTokenAction() {
   return guarded("/settings/integrations", async () => { const { ctx, db } = await requireCtx(); await wa.removeSavedToken(db, ctx); return { ok: "Saved token removed. The platform token is used now." }; });

@@ -1,4 +1,7 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { whatsappSignupConfig } from "@botbricks/channels";
+import ConnectWithMeta from "./ConnectWithMeta";
 import { btn, btnDanger, btnGhost, card, input, label } from "@/lib/campaigns/ui";
 import type { Ctx, Db } from "@/lib/campaigns/common";
 import { getConnection, listTemplates, listWhatsAppAgents, whatsappAvailable } from "@/lib/whatsapp";
@@ -9,9 +12,15 @@ import { disconnectAction, removeTokenAction, saveConnectionAction, testMessageA
  * Ids go into the channels row; secrets never: the access token is optional (platform token from env otherwise), write-only and
  * kept in the admin-only whatsapp_credentials table, shown afterwards only as its last 4 characters.
  */
+/** The hand-entry form stays open when it is the only way; it folds away once the Connect WhatsApp button exists. */
+function ByHand({ folded, children }: { folded: boolean; children: ReactNode }) {
+  return folded ? <details className="mt-3"><summary className="mb-2 cursor-pointer text-sm text-brand">Enter the details by hand, or change the agent</summary>{children}</details> : <>{children}</>;
+}
+
 export default async function WhatsAppSettings({ ctx, db }: { ctx: Ctx; db: Db }) {
   if (!(await whatsappAvailable(db, ctx.tenantId))) return null;
   const [conn, agents, templates] = await Promise.all([getConnection(db, ctx.tenantId), listWhatsAppAgents(db, ctx.tenantId), listTemplates(db, ctx.tenantId)]);
+  const signup = whatsappSignupConfig();
   const approved = templates.filter(t => t.status === "APPROVED");
   const allowMock = process.env.NODE_ENV !== "production" || !!process.env.WHATSAPP_ALLOW_MOCK;
   return (
@@ -25,15 +34,19 @@ export default async function WhatsAppSettings({ ctx, db }: { ctx: Ctx; db: Db }
             <div className="min-w-0 text-sm">
               <div className="font-medium">{conn.displayNumber} <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal">{conn.provider === "whatsapp_mock" ? "test provider" : "WhatsApp Cloud API"}</span></div>
               <div className="text-slate-600">Answered by {conn.agentName ?? "—"} · phone number ID {conn.phoneNumberId}{conn.wabaId ? ` · account ${conn.wabaId}` : ""}</div>
-              {conn.provider === "whatsapp_cloud" && <div className="mt-1 text-xs text-slate-500">Access token: {conn.hasOwnToken ? `your own (ends ${conn.tokenHint})` : conn.platformTokenSet ? "platform token" : "not set — ask BotBricks support"} · Webhook {conn.appSecretSet && conn.verifyTokenSet ? "configured" : "not configured on the platform yet"}</div>}
+              {conn.provider === "whatsapp_cloud" && <div className="mt-1 text-xs text-slate-500">Access token: {conn.viaMeta ? "connected with Meta" : conn.hasOwnToken ? `your own (ends ${conn.tokenHint})` : conn.platformTokenSet ? "platform token" : "not set — ask BotBricks support"} · Webhook {conn.appSecretSet && conn.verifyTokenSet ? "configured" : "not configured on the platform yet"}</div>}
             </div>
             <div className="flex flex-wrap gap-2">
-              {conn.hasOwnToken && <form action={removeTokenAction}><button className={btnGhost}>Remove saved token</button></form>}
+              {conn.hasOwnToken && !conn.viaMeta && <form action={removeTokenAction}><button className={btnGhost}>Remove saved token</button></form>}
               <form action={disconnectAction}><button className={btnDanger}>Disconnect</button></form>
             </div>
           </div>
         </div>)}
 
+      {signup && <ConnectWithMeta appId={signup.appId} configId={signup.configId} graphVersion={signup.graphVersion} agentId={conn?.agentId ?? ""}
+        agents={agents.map(a => ({ id: a.id, name: a.status !== "active" ? `${a.name} (${a.status})` : a.name }))} />}
+
+      <ByHand folded={!!signup}>
       <form action={saveConnectionAction} className={`${card} grid gap-3 sm:grid-cols-2`}>
         <h3 className="font-medium sm:col-span-2">{conn ? "Change number settings" : "Connect a number"}</h3>
         <div><label htmlFor="wa-provider" className={label}>Provider</label>
@@ -53,6 +66,7 @@ export default async function WhatsAppSettings({ ctx, db }: { ctx: Ctx; db: Db }
         <p className="text-xs text-slate-500 sm:col-span-2">Only use your own token if your WhatsApp account is not shared with BotBricks. It is stored for tenant admins only, never shown again, and never exported.</p>
         <div className="sm:col-span-2"><button className={btn}>{conn ? "Save changes" : "Connect"}</button></div>
       </form>
+      </ByHand>
 
       {conn && (
         <form action={testMessageAction} className={`${card} mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end`}>

@@ -4,7 +4,7 @@
  */
 import {
   MOCK_TEMPLATES, WHATSAPP_PROVIDERS, connectionFor, getWhatsAppChannel, mockInboundBody, mockWhatsApp, parseWebhook, whatsappAdapterFor, countVariables,
-  type WhatsAppChannelRow,
+  activateSignupNumber, exchangeSignupCode, fetchSignupNumber, signupPin, whatsappPlatformEnv, whatsappSignupConfig, type WhatsAppChannelRow,
 } from "@botbricks/channels";
 import { isWithinWindow, canPlaceCall, toE164IN } from "@botbricks/core";
 import {
@@ -30,18 +30,19 @@ function friendly(e: unknown): never {
 
 /* ---------------------------------------------------------------- connection (channels row) */
 
-export interface ConnectionView extends WhatsAppChannelRow { agentName: string | null; hasOwnToken: boolean; tokenHint: string | null; platformTokenSet: boolean; webhookUrl: string; verifyTokenSet: boolean; appSecretSet: boolean }
+export interface ConnectionView extends WhatsAppChannelRow { agentName: string | null; hasOwnToken: boolean; tokenHint: string | null; platformTokenSet: boolean; webhookUrl: string; verifyTokenSet: boolean; appSecretSet: boolean; viaMeta: boolean }
 export async function getConnection(db: Db, tenantId: string): Promise<ConnectionView | null> {
   const ch = await getWhatsAppChannel(db, tenantId);
   if (!ch) return null;
   const [agent, cred] = await Promise.all([
     ch.agentId ? db.query("select name from agents where id=$1 and tenant_id=$2", [ch.agentId, tenantId]).then(r => r.rows[0]?.name as string | undefined) : Promise.resolve(undefined),
     db.query("select '…'||right(access_token,4) as hint from whatsapp_credentials where channel_id=$1 and tenant_id=$2", [ch.id, tenantId]).then(r => r.rows[0]?.hint as string | undefined)]);
-  return { ...ch, agentName: agent ?? null, hasOwnToken: !!cred, tokenHint: cred ?? null, platformTokenSet: !!process.env.WHATSAPP_ACCESS_TOKEN,
+  const viaMeta = (await db.query("select config->>'via' as via from channels where id=$1 and tenant_id=$2", [ch.id, tenantId])).rows[0]?.via === "embedded_signup";
+  return { ...ch, viaMeta, agentName: agent ?? null, hasOwnToken: !!cred, tokenHint: cred ?? null, platformTokenSet: !!process.env.WHATSAPP_ACCESS_TOKEN,
     webhookUrl: `${(process.env.APP_BASE_URL || "").replace(/\/$/, "")}/api/webhooks/whatsapp`, verifyTokenSet: !!process.env.WHATSAPP_VERIFY_TOKEN, appSecretSet: !!process.env.WHATSAPP_APP_SECRET };
 }
 
-export interface ConnectInput { provider: string; phoneNumberId: string; wabaId: string; displayNumber: string; agentId: string; accessToken?: string }
+export interface ConnectInput { provider: string; phoneNumberId: string; wabaId: string; displayNumber: string; agentId: string; accessToken?: string; via?: "embedded_signup" }
 /** Create or update the tenant's WhatsApp number. Tenant admin only. The optional token goes to the admin-only credentials table. */
 export async function saveConnection(db: Db, ctx: Ctx, i: ConnectInput): Promise<string> {
   assertAdmin(ctx); assertWrite(ctx);
@@ -56,7 +57,7 @@ export async function saveConnection(db: Db, ctx: Ctx, i: ConnectInput): Promise
   const token = (i.accessToken ?? "").trim();
   if (token && (token.length < 20 || token.length > 1024 || /\s/.test(token))) throw new UserError("That access token does not look right. Paste the whole token, without spaces.");
   const productId = await pid(db);
-  const config = { phone_number_id: phoneNumberId, waba_id: wabaId, display_number: display, agent_id: i.agentId };
+  const config = { phone_number_id: phoneNumberId, waba_id: wabaId, display_number: display, agent_id: i.agentId, ...(i.via ? { via: i.via } : {}) };
   try {
     return await tx(db, async c => {
       const existing = (await c.query("select id from channels where tenant_id=$1 and product_id=$2 and provider = any($3) order by id limit 1", [ctx.tenantId, productId, WHATSAPP_PROVIDERS])).rows[0]?.id as string | undefined;
@@ -74,6 +75,34 @@ export async function saveConnection(db: Db, ctx: Ctx, i: ConnectInput): Promise
     if ((e as { code?: string }).code === "23505") throw new UserError("That WhatsApp number is already connected to another business on BotBricks.");
     throw e;
   }
+}
+export interface SignupInput { code: string; wabaId: string; phoneNumberId: string; agentId: string }
+/**
+ * The "Connect WhatsApp" button (Meta Embedded Signup): exchange the popup's code for the client's own token, check the number,
+ * switch on webhooks, register it, then save it like a hand-entered connection. The token never reaches the browser.
+ */
+export async function connectBySignup(db: Db, ctx: Ctx, i: SignupInput, fetchImpl?: typeof fetch): Promise<{ displayNumber: string; templates: number | null }> {
+  assertAdmin(ctx); assertWrite(ctx);
+  await requireWhatsApp(db, ctx);
+  const cfg = whatsappSignupConfig();
+  if (!cfg) throw new UserError("Connecting through Meta is not set up yet. Ask BotBricks support.");
+  const code = String(i.code ?? ""), wabaId = String(i.wabaId ?? ""), phoneNumberId = String(i.phoneNumberId ?? "");
+  if (!code || code.length > 2048 || !/^\d{5,30}$/.test(wabaId) || !/^\d{5,30}$/.test(phoneNumberId)) throw new UserError("Meta did not send the account details. Please connect again.");
+  // Everything we can refuse, we refuse before changing anything at Meta.
+  if (!isUuid(i.agentId) || !(await db.query("select 1 from agents where id=$1 and tenant_id=$2 and status <> 'archived'", [i.agentId, ctx.tenantId])).rows.length) throw new UserError("Choose the agent that answers this number.");
+  if ((await db.query("select 1 from channels where tenant_id<>$1 and provider = any($2) and config->>'phone_number_id'=$3", [ctx.tenantId, WHATSAPP_PROVIDERS, phoneNumberId])).rows.length) throw new UserError("That WhatsApp number is already connected to another business on BotBricks.");
+  const env = whatsappPlatformEnv();
+  let displayNumber = "", accessToken = "";
+  try {
+    accessToken = await exchangeSignupCode(code, cfg, env, fetchImpl);
+    const conn = { phoneNumberId, wabaId, accessToken };
+    displayNumber = (await fetchSignupNumber(conn, env, fetchImpl)).displayNumber;
+    await activateSignupNumber(conn, signupPin(cfg.appSecret, phoneNumberId), env, fetchImpl);
+  } catch (e) { friendly(e); }
+  await saveConnection(db, ctx, { provider: "whatsapp_cloud", phoneNumberId, wabaId, displayNumber, agentId: i.agentId, accessToken, via: "embedded_signup" });
+  // Templates are a convenience here: the number is connected even if this fails.
+  const templates = await syncTemplates(db, ctx).catch(e => { console.error("template sync after signup failed", (e as Error).message); return null; });
+  return { displayNumber, templates };
 }
 export async function removeSavedToken(db: Db, ctx: Ctx): Promise<void> {
   assertAdmin(ctx);

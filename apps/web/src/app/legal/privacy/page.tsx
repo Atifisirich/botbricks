@@ -5,7 +5,7 @@ export const metadata = { title: "Privacy policy" };
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="7 December 2026">
+    <LegalPage title="Privacy policy" updated="8 December 2026">
       <p>This explains what personal data {BRAND.name} handles, why, and what you can do about it. It is written to follow India&apos;s Digital Personal Data Protection Act, 2023 (DPDP).</p>
       <h2>Who is responsible</h2>
       <p>For the contacts you upload and the calls your agents make, <strong>you (the business) decide why and how the data is used and {BRAND.name} processes it on your behalf</strong>. For your own account details and billing, {BRAND.name} is responsible.</p>
@@ -17,6 +17,9 @@ export default function Privacy() {
         <li>Billing data: invoices, payments and wallet history. Card details are handled by Razorpay and never stored by us.</li>
         <li>Usage and audit logs: who did what and when.</li>
       </ul>
+      <h2>WhatsApp and Meta</h2>
+      <p>If you connect a WhatsApp number, Meta gives us your WhatsApp account ID, phone number ID, number, message templates and an access token for that account, and sends us the messages and delivery reports for that number, including the sender&apos;s number and profile name. We use them only to send and answer your messages and show them to your team. We do not sell them, use them for advertising or share them with other businesses. Message text goes to our AI model provider so your agent can reply.</p>
+      <p>To stop, press Disconnect under Settings, Integrations (this deletes the stored token), or remove {BRAND.name} in your Meta Business settings. To have your WhatsApp data deleted, ask from the Data and privacy page or write to {COMPANY.email}.</p>
       <h2>Why</h2>
       <p>To run your agents and campaigns, show results, bill you, keep the service secure and meet legal duties. We do not sell personal data or use your contacts for advertising.</p>
       <h2>Who else sees it</h2>
