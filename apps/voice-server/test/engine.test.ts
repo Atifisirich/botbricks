@@ -223,3 +223,53 @@ describe("unclear audio", () => {
     expect(f.chatCalls).toHaveLength(0);
   });
 });
+
+describe("never left silent", () => {
+  /** A voice that takes a second, so there is a moment while the reply is being prepared. */
+  const slowVoice = (f: ReturnType<typeof fakes>) => {
+    const quick = f.providers.tts.synthesize.bind(f.providers.tts);
+    f.providers.tts.synthesize = async (...a) => { await new Promise((r) => setTimeout(r, 1000)); return quick(...a); };
+  };
+  const burst = (engine: CallEngine) => { feed(engine, "speech", 300); feed(engine, "silence", 800); };
+  const agentLines = (engine: CallEngine) => engine.transcript.filter((t) => t.role === "agent").length;
+
+  it("still answers when a short noise arrives while the reply is being prepared", async () => {
+    const { f, engine } = make();
+    slowVoice(f);
+    void engine.start(); await tick(2000);
+    await say(engine); await tick(200);
+    expect(agentLines(engine)).toBe(1);
+    burst(engine); await tick(4000);
+    expect(agentLines(engine)).toBe(2);
+    expect(f.heard).toBe(1); // the noise itself was never sent to the recogniser
+    await engine.end("remote_hangup");
+  });
+  it("checks the person is there soon after a short noise cuts it off", async () => {
+    const { f, t, engine } = make({ ttsSamples: 32000 });
+    void engine.start(); await tick(2200);
+    await say(engine); await tick(200);
+    const lines = f.spoken.length;
+    burst(engine); await tick(2000);
+    expect(t.clears).toBe(1);
+    expect(f.spoken).toHaveLength(lines);
+    await tick(1000);
+    expect(f.spoken.length).toBeGreaterThan(lines);
+    await engine.end("remote_hangup");
+  });
+  it("asks the model again when no reply starts in time", async () => {
+    const { f, engine } = make();
+    const real = f.providers.chat.stream.bind(f.providers.chat);
+    let asked = 0;
+    f.providers.chat.stream = async function* (m, signal) {
+      if (asked++ === 0) await new Promise((_ok, no) => signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
+      yield* real(m, signal);
+    };
+    void engine.start(); await tick(500);
+    await say(engine); await tick(4000);
+    expect(agentLines(engine)).toBe(1);
+    await tick(2000);
+    expect(asked).toBe(2);
+    expect(agentLines(engine)).toBe(2);
+    await engine.end("remote_hangup");
+  });
+});

@@ -29,8 +29,10 @@ export interface EngineConfig {
   silenceTimeoutSec: number; maxSilences: number; bargeInMs: number; wrapUpGraceMs: number;
   /** Shortest sound treated as speech, and the least time between two "say that again" prompts. */
   minSpeechMs: number; sorryGapMs: number; /** Quiet after which the person is taken to have finished. */ endSilenceMs: number;
+  /** A reply with nothing to say after this long is given up and asked for again. */ replyTimeoutMs: number;
+  /** After a short noise cut the agent off, how long to wait before checking the person is there. */ afterNoiseMs: number;
 }
-export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 400, sorryGapMs: 8_000, endSilenceMs: 550 };
+export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 400, sorryGapMs: 8_000, endSilenceMs: 550, replyTimeoutMs: 5_000, afterNoiseMs: 2_500 };
 
 export type EndReason = "agent_end" | "opt_out" | "max_duration" | "silence" | "remote_hangup" | "voicemail" | "error";
 export interface CallEnd { result: ConversationResult; doNotContact: boolean; reason: EndReason }
@@ -104,6 +106,9 @@ export class CallEngine {
   private ended = false; private wrapping = false; private started = false;
   /** While the opening line is being made and spoken, the caller cannot cut it off. */
   private greeting = false;
+  /** The last sound that counted as speech stopped the agent in the middle of a sentence. */
+  private cutOff = false;
+  private speechStarts = 0;
   private doNotContact = false; private voicemail = false; private silences = 0; private failures = 0; private userTurns = 0;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -154,17 +159,45 @@ export class CallEngine {
       if (this.wrapping) continue;
       if (ev.type === "speech_start") this.onSpeechStart();
       else if (ev.type === "speech_end") void this.onUtterance(ev.pcm);
+      else void this.onNoise();
     }
   }
 
   private onSpeechStart(): void {
     this.clearSilence();
+    this.cutOff = this.player.playing;
+    this.speechStarts++;
     if (this.agentBusy) {
       // Barge-in: stop generating, stop playback, tell Plivo to drop what it buffered.
       this.turn?.ctl.abort(); this.turn = null;
       this.player.clear();
       this.d.transport.clearAudio();
     }
+  }
+
+  /** The person said something that has had no answer yet (the reply being prepared was dropped). */
+  private get unanswered() { return this.transcript[this.transcript.length - 1]?.role === "user"; }
+
+  /**
+   * The sound that started was too short to be speech (a cough, a bump, someone in the room). It has already stopped
+   * whatever the agent was doing, so carry on; otherwise the line stays silent until the person speaks again.
+   */
+  private async onNoise(): Promise<void> {
+    if (this.ended || this.turn || this.player.playing) return;
+    if (!this.unanswered) { this.armSilence(this.cutOff ? this.cfg.afterNoiseMs : undefined); return; }
+    this.d.log?.("noise dropped the reply; answering again");
+    const ctl = new AbortController();
+    this.turn = { ctl };
+    try { await this.respond(ctl); } catch (e) { await this.turnFailed(ctl, e); }
+  }
+
+  private async turnFailed(ctl: AbortController, e: unknown): Promise<void> {
+    if (ctl.signal.aborted) return;
+    this.d.log?.("turn failed", e instanceof Error ? e.message : e);
+    if (++this.failures >= 3) { await this.end("error"); return; }
+    try { await this.speakFixed(pick(REPEAT, this.lang), ctl.signal); } catch { /* nothing more to do */ }
+    if (this.turn?.ctl === ctl) this.turn = null;
+    await this.afterAgentAudio(ctl);
   }
 
   private async onUtterance(pcm: Int16Array): Promise<void> {
@@ -185,17 +218,14 @@ export class CallEngine {
       if (isOptOut(text)) { await this.optOut(ctl); return; }
       await this.respond(ctl, timing);
     } catch (e) {
-      if (ctl.signal.aborted) return;
-      this.d.log?.("turn failed", e instanceof Error ? e.message : e);
-      if (++this.failures >= 3) { await this.end("error"); return; }
-      try { await this.speakFixed(pick(REPEAT, this.lang), ctl.signal); } catch { /* nothing more to do */ }
-      if (this.turn?.ctl === ctl) this.turn = null;
-      await this.afterAgentAudio(ctl);
+      await this.turnFailed(ctl, e);
     }
   }
 
   /** Nothing clear was heard: ask again without troubling the model, but not over and over. */
   private async sayAgain(ctl: AbortController): Promise<void> {
+    // Unclear sound on top of an answer already heard: reply to that answer rather than ask for it again.
+    if (this.unanswered) { await this.respond(ctl); return; }
     if (this.now() - this.lastSorryAt >= this.cfg.sorryGapMs) {
       this.lastSorryAt = this.now();
       await this.speakFixed(pick(REPEAT, this.lang), ctl.signal);
@@ -271,14 +301,16 @@ export class CallEngine {
   }
 
   /** One agent turn: stream the chat reply, speaking each sentence as soon as it is complete. */
-  private async respond(ctl: AbortController, timing?: Timing): Promise<void> {
-    const signal = ctl.signal, spoken: { turn?: Turn; timing?: Timing } = { timing };
+  private async respond(ctl: AbortController, timing?: Timing, retried = false): Promise<void> {
+    const slow = new AbortController(), signal = AbortSignal.any([ctl.signal, slow.signal]);
+    const watchdog = setTimeout(() => slow.abort(), this.cfg.replyTimeoutMs);
+    const spoken: { turn?: Turn; timing?: Timing } = { timing };
     const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.multilingual ? `${this.clockNote()} (Reply in ${LANG_NAME[this.lang] ?? "English"}.)` : this.clockNote())];
     let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0;
     const say = (text: string) => {
       queued++;
       const audio = this.synth(text, signal); audio.catch(() => undefined);
-      chain = chain.then(async () => { const a = await audio; if (!signal.aborted) this.enqueueSpoken(a, text, spoken); });
+      chain = chain.then(async () => { const a = await audio; if (!signal.aborted) { clearTimeout(watchdog); this.enqueueSpoken(a, text, spoken); } });
       // An interrupted turn may return before awaiting the chain; its failure must not go unhandled.
       chain.catch(() => undefined);
     };
@@ -288,18 +320,26 @@ export class CallEngine {
       if (r.dnc) this.doNotContact = true;
       for (const s of r.sentences) say(s);
     };
-    for await (const delta of this.d.providers.chat.stream(messages, signal)) {
-      if (signal.aborted) return;
-      if (delta.usage) { this.llm.push(delta.usage); continue; }
-      if (delta.text) { buffer += delta.text; flush(false); }
+    try {
+      for await (const delta of this.d.providers.chat.stream(messages, signal)) {
+        if (signal.aborted) break;
+        if (delta.usage) { this.llm.push(delta.usage); continue; }
+        if (delta.text) { buffer += delta.text; flush(false); }
+      }
+      if (!signal.aborted) { flush(true); await chain; }
+    } catch (e) {
+      if (!slow.signal.aborted) throw e;
+    } finally { clearTimeout(watchdog); }
+    if (ctl.signal.aborted) return;
+    if (slow.signal.aborted) {
+      this.d.log?.("reply too slow", { retried });
+      if (retried) throw new Error("no reply in time, twice");
+      return this.respond(ctl, timing, true);
     }
-    flush(true);
-    await chain;
-    if (signal.aborted) return;
     this.failures = 0;
-    if (!queued) await this.speakFixed(pick(REPEAT, this.lang), signal);
+    if (!queued) await this.speakFixed(pick(REPEAT, this.lang), ctl.signal);
     if (this.turn?.ctl === ctl) this.turn = null;
-    if (endAfter) { await this.player.whenIdle(); if (!signal.aborted) await this.end(this.doNotContact ? "opt_out" : "agent_end"); return; }
+    if (endAfter) { await this.player.whenIdle(); if (!ctl.signal.aborted) await this.end(this.doNotContact ? "opt_out" : "agent_end"); return; }
     await this.afterAgentAudio(ctl);
   }
 
@@ -313,17 +353,19 @@ export class CallEngine {
 
   /** Once the agent's audio has been sent, wait for the caller; arm the silence timer. */
   private async afterAgentAudio(ctl: AbortController): Promise<void> {
+    const heard = this.speechStarts;
     await this.player.whenIdle();
-    if (!this.ended && !ctl.signal.aborted && !this.turn) this.armSilence();
+    // Playback that stopped because the person started talking must not start the "are you there?" clock over their words.
+    if (!this.ended && !ctl.signal.aborted && !this.turn && heard === this.speechStarts) this.armSilence();
   }
 
   // --- timers -------------------------------------------------------------------------------------
 
   private clearSilence() { if (this.silenceTimer) { clearTimeout(this.silenceTimer); this.silenceTimer = null; } }
-  private armSilence() {
+  private armSilence(afterMs = this.cfg.silenceTimeoutSec * 1000) {
     this.clearSilence();
     if (this.ended || this.wrapping) return;
-    this.silenceTimer = setTimeout(() => void this.onSilence(), this.cfg.silenceTimeoutSec * 1000);
+    this.silenceTimer = setTimeout(() => void this.onSilence(), afterMs);
   }
   private async onSilence(): Promise<void> {
     this.silenceTimer = null;
