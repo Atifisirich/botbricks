@@ -80,6 +80,9 @@ export function applyMapping(rows: Record<string, string>[], m: ColumnMapping): 
   if (errs.length) throw new UserError(errs[0]!);
   return rows.map(r => {
     const out: MappedRow = { name: (r[m.name] ?? "").trim(), phone: (r[m.phone] ?? "").trim(), __tags: m.tags ? (r[m.tags] ?? "") : "" };
+    // A script may use the column's own heading, e.g. {{parent_name}}, so keep it under that name too.
+    const own = toVariableKey(m.name);
+    if (!["name", "phone", "contact_name", "business_name", "field"].includes(own) && out.name) out[own] = out.name;
     for (const [h, k] of Object.entries(m.custom)) {
       const v = (r[h] ?? "").trim();
       if (v) out[k] = v;

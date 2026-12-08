@@ -10,6 +10,7 @@ import { voiceSample, type PreviewInput } from "@/lib/agents/preview";
 import { guarded, requireCtx } from "@/lib/campaigns/action";
 import { createOnDemandCall } from "@/lib/campaigns/service";
 import { dialNow } from "@/lib/campaigns/dial";
+import { applyChanges, suggestChanges, type Change, type Part } from "@/lib/agents/assistant";
 
 /** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
 async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds }; }
@@ -86,6 +87,18 @@ export async function removeKnowledgeAction(form: FormData): Promise<void> {
 
 export async function simulateAction(agentId: string): Promise<{ ok: true; result: SimulationResult } | { ok: false; message: string }> {
   try { return { ok: true, result: await simulateCall(await ctx(), agentId) }; } catch (e) { return { ok: false, message: plain(e) }; }
+}
+
+export async function suggestChangesAction(agentId: string, feedback: string): Promise<{ ok: true; changes: Change[] } | { ok: false; message: string }> {
+  try { return { ok: true, changes: await suggestChanges(await ctx(), agentId, feedback) }; } catch (e) { return { ok: false, message: plain(e) }; }
+}
+
+export async function applyChangesAction(agentId: string, changes: { part: Part; after: string }[]): Promise<{ ok: boolean; message: string }> {
+  try {
+    const r = await applyChanges(await ctx(), agentId, changes);
+    revalidatePath(`/agents/${agentId}`); revalidatePath("/agents");
+    return { ok: true, message: r.newVersion ? `Saved as version ${r.version}. Running campaigns keep their current version.` : "Saved." };
+  } catch (e) { return { ok: false, message: plain(e) }; }
 }
 
 /** Ring the user's own phone with the saved agent. A normal one-contact call, so the same checks and billing apply. */

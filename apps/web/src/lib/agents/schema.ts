@@ -20,6 +20,16 @@ export const fieldSchema = z.object({
 });
 export type FieldInput = z.infer<typeof fieldSchema>;
 
+export const detailSchema = z.object({
+  key: z.string().regex(FIELD_KEY_RE, "must use lowercase letters, numbers and underscores"),
+  label: z.string().trim().min(1, "needs a name").max(60, "name is too long (max 60 characters)"),
+  example: z.string().trim().max(120, "example is too long (max 120 characters)").default(""),
+});
+const resultRuleSchema = z.object({
+  group: z.enum(["act", "closed"]), when: z.string().trim().max(300, "A result rule is too long (max 300 characters)"),
+  notWhen: z.string().trim().max(300, "A result rule is too long (max 300 characters)").default(""), proof: z.boolean(),
+});
+
 const optionalText = (max: number, what: string) => z.string().trim().max(max, `${what} is too long (max ${max} characters)`).default("");
 
 export const agentInputSchema = z.object({
@@ -39,6 +49,8 @@ export const agentInputSchema = z.object({
     pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1),
   }).partial().default({}),
   fields: z.array(fieldSchema).max(30, "Too many fields (max 30)").default([]),
+  details: z.array(detailSchema).max(15, "Too many details (max 15)").default([]),
+  resultRules: z.record(z.string(), resultRuleSchema).default({}),
   outcomes: z.array(z.string().trim().min(1).max(60, "Outcome is too long (max 60 characters)")).max(20, "Too many outcomes (max 20)").default([]),
   transferNumber: z.string().trim().optional().transform(v => v || undefined),
   voicemail: z.enum(VOICEMAIL_MODES, { errorMap: () => ({ message: "Pick a voicemail behaviour" }) }).default("hangup"),
@@ -56,6 +68,10 @@ export interface AgentConfig {
   voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
+  /** What the contact sheet should hold for each person, used as {{key}} in the script. */
+  details?: z.infer<typeof detailSchema>[];
+  /** When each outcome may be chosen. An outcome with no rule here uses the standard one. */
+  resultRules?: Record<string, z.infer<typeof resultRuleSchema>>;
   /** Knowledge pinned into this version (prioritised, <= 12000 chars joined). Campaigns pinned to the version keep exactly this. */
   knowledge?: string[];
 }
@@ -85,7 +101,7 @@ function fieldProblems(fields: FieldInput[]): string[] {
   return out;
 }
 
-const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "overview", "style", "rules", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "languageVoices", "voiceTuning", "fields"]);
+const TOP_LEVEL = new Set(["name", "job", "description", "languages", "openingLine", "instructions", "overview", "style", "rules", "knowledgeText", "outcomes", "voicemail", "maxDurationSec", "voiceId", "languageVoices", "voiceTuning", "fields", "resultRules"]);
 function describeIssue(path: (string | number)[], message: string): string {
   const [a, i, b] = path;
   if (a === "fields" && typeof i === "number") return `Field ${i + 1}${b ? ` (${String(b)})` : ""}: ${message}`;
@@ -101,6 +117,11 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
   }
   const d = parsed.data;
   const problems = fieldProblems(d.fields);
+  const taken = new Set(["name", "phone", "contact_name", "business_name"]);
+  for (const x of d.details) {
+    if (taken.has(x.key)) problems.push(`"${x.label}" is already filled in for every call. Remove it from the details.`);
+    taken.add(x.key);
+  }
   if (d.languages.includes("ur") && !(ctx.providerLanguages ?? []).includes("ur")) problems.push("Urdu is not supported by the current voice provider. Remove Urdu or switch provider.");
   let transferNumber: string | undefined;
   if (d.transferNumber) {
@@ -115,7 +136,9 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
     config: {
       job: d.job, voiceId: d.languageVoices[d.languages[0]!] ? mainVoiceFor(d.languageVoices[d.languages[0]!]!, d.languages) : d.voiceId, languages: [...new Set(d.languages)],
       languageVoices: Object.fromEntries(Object.entries(d.languageVoices).filter(([l, id]) => id && d.languages.includes(l as never))), openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true),
-      instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields,
+      instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields, details: d.details,
+      // A rule with nothing written in it falls back to the standard one.
+      resultRules: Object.fromEntries(outcomes.flatMap(o => d.resultRules[o]?.when ? [[o, d.resultRules[o]!]] : [])),
     },
   };
 }

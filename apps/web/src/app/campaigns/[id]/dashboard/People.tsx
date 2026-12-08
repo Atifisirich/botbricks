@@ -1,8 +1,8 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { Empty, btn, btnGhost, input } from "@/lib/campaigns/ui";
-import { GROUPS, filterQuery, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
-import { followUpAction } from "./actions";
+import { GROUPS, filterQuery, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
+import { correctResultAction, followUpAction } from "./actions";
 
 const PAGE = 25;
 // Side by side on a wide screen, two to a row on a phone.
@@ -14,30 +14,41 @@ const TONE: Record<GroupKey, { dot: string; pill: string; ring: string }> = {
 };
 const when = (d: Date) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-/** Three big choices, then the finer results inside the chosen one. Empty results are left out. */
-export function BucketBoard({ base, filter, buckets }: { base: string; filter: PeopleFilter; buckets: Bucket[] }) {
+/** What to do now, one tile for each kind of follow-up. Everything finished or unanswered sits in the line below. */
+export function BucketBoard({ base, filter, buckets, people }: { base: string; filter: PeopleFilter; buckets: Bucket[]; people: Person[] }) {
   const href = (bucket: string | undefined) => `${base}${filterQuery(filter, { bucket })}#people`;
-  const total = buckets.reduce((n, b) => n + b.count, 0);
-  const open = filter.bucket?.startsWith("group:") ? filter.bucket.slice(6) : buckets.find(b => b.key === filter.bucket)?.group;
-  const inside = buckets.filter(b => b.group === open && (b.count > 0 || b.key === filter.bucket));
+  const waiting = toDo(people, buckets);
+  const tiles = buckets.filter(b => b.group === "act")
+    .map(b => ({ ...b, left: waiting.filter(p => p.bucket === b.key) }))
+    .filter(b => b.left.length > 0 || b.key === filter.bucket);
+  const sum = (group: GroupKey) => buckets.filter(b => b.group === group).reduce((n, b) => n + b.count, 0);
+  const tabs: [string | undefined, string, number][] = [
+    [undefined, "To do", waiting.length], ["done", "Done", sum("act") - waiting.length], ["group:no", "Closed", sum("no")],
+    ["group:open", "No answer yet", sum("open")], ["all", "Everyone", people.length],
+  ];
+  const open = filter.bucket?.startsWith("group:") ? filter.bucket.slice(6) : buckets.find(b => b.key === filter.bucket && b.group !== "act")?.group;
+  const inside = buckets.filter(b => b.group === open && b.count > 0);
   const chip = (on: boolean) => `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm ${on ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-slate-700 hover:border-brand"}`;
   return (
-    <div className="mb-5">
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {GROUPS.map(g => {
-          const sum = buckets.filter(b => b.group === g.key).reduce((n, b) => n + b.count, 0), on = open === g.key;
-          return (
-            <Link key={g.key} href={href(filter.bucket === `group:${g.key}` ? undefined : `group:${g.key}`)} aria-current={on ? "true" : undefined}
-              className={`min-w-0 rounded-2xl border-2 bg-white p-3 shadow-soft transition-colors hover:border-brand sm:p-4 ${on ? "border-brand" : "border-transparent"}`}>
-              <span className="flex items-center gap-2 text-xs font-semibold text-slate-700 sm:text-sm"><span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${TONE[g.key].dot}`} />{g.title}</span>
-              <span className="mt-1 block text-3xl font-semibold tabular-nums sm:text-4xl">{sum}</span>
-              <span className="block text-xs text-slate-500">{total ? Math.round((sum / total) * 100) : 0}% of people</span>
-            </Link>);
-        })}
-      </div>
-      {inside.length > 0 && (
-        <nav aria-label="Results in this group" className="mt-3 flex flex-wrap gap-2">
-          <Link href={href(`group:${open}`)} className={chip(filter.bucket === `group:${open}`)}>All</Link>
+    <div className="mb-4">
+      {tiles.length > 0 && (
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+          {tiles.map(b => {
+            const on = filter.bucket === b.key, timed = b.left.filter(p => p.callbackTime).length;
+            return (
+              <Link key={b.key} href={href(on ? undefined : b.key)} aria-current={on ? "true" : undefined} title={b.hint}
+                className={`min-w-0 rounded-xl border-2 bg-white px-3 py-2 shadow-soft transition-colors hover:border-brand ${on ? "border-brand" : "border-transparent"}`}>
+                <span className="block text-2xl font-semibold tabular-nums">{b.left.length}</span>
+                <span className="block text-sm font-medium leading-snug text-slate-700">{b.label}</span>
+                {/call.?back/i.test(b.label) && timed > 0 && <span className="block text-xs text-slate-500">{timed} gave a time</span>}
+              </Link>);
+          })}
+        </div>)}
+      <nav aria-label="Lists" className="flex flex-wrap gap-2">
+        {tabs.map(([key, label, n]) => <Link key={label} href={href(key)} className={chip(filter.bucket === key || (!!key?.startsWith("group:") && open === key.slice(6)))}>{label}<span className="tabular-nums opacity-70">{n}</span></Link>)}
+      </nav>
+      {inside.length > 1 && (
+        <nav aria-label="Results in this list" className="mt-2 flex flex-wrap gap-2 border-l-2 border-slate-200 pl-3">
           {inside.map(b => <Link key={b.key} href={href(b.key)} title={b.hint} className={chip(filter.bucket === b.key)}>{b.label}<span className="tabular-nums opacity-70">{b.count}</span></Link>)}
         </nav>)}
     </div>
@@ -73,19 +84,23 @@ export function Breakdown({ base, filter, facet, buckets, people }: { base: stri
   );
 }
 
-export function PeopleList({ base, filter, buckets, facets, people, page, canWrite, canExport }: {
-  base: string; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean;
+export function PeopleList({ base, filter, buckets, facets, outcomes, people, page, canWrite, canExport }: {
+  base: string; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean;
 }) {
   const bucket = new Map(buckets.map(b => [b.key, b]));
-  const picked = filter.bucket?.startsWith("group:") ? GROUPS.find(g => `group:${g.key}` === filter.bucket)?.title : bucket.get(filter.bucket ?? "")?.label;
+  const searching = !!(filter.q || filter.follow);
+  const picked = filter.bucket === "all" ? "Everyone" : filter.bucket === "done" ? "Done"
+    : filter.bucket?.startsWith("group:") ? GROUPS.find(g => `group:${g.key}` === filter.bucket)?.title
+    : filter.bucket ? bucket.get(filter.bucket)?.label : searching ? "Found" : "To do";
   const pages = Math.max(1, Math.ceil(people.length / PAGE)), at = Math.min(Math.max(page, 1), pages);
   const self = `${base}${filterQuery(filter, { page: at > 1 ? String(at) : undefined })}`;
-  const filtered = !!(filter.bucket || filter.q || filter.follow || Object.keys(filter.details).length);
+  const filtered = !!(filter.bucket || searching || Object.keys(filter.details).length);
+  const todo = !filter.bucket && !searching;
   return (
     <section id="people" aria-label="People" className="mb-4 scroll-mt-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{picked ?? "Everyone"} <span className="font-normal text-slate-500">({people.length})</span></h2>
-        {canExport && people.length > 0 && <a className={btnGhost} href={`${base}/export${filterQuery(filter)}`}>Download this list</a>}
+        <h2 className="text-lg font-semibold">{picked} <span className="font-normal text-slate-500">({people.length})</span></h2>
+        {canExport && people.length > 0 && <a className="text-sm text-brand" href={`${base}/export${filterQuery(filter)}`}>Download this list</a>}
       </div>
       <form key={filterQuery(filter)} action={base} className="mb-3">
         {filter.bucket && <input type="hidden" name="bucket" value={filter.bucket} />}
@@ -107,47 +122,60 @@ export function PeopleList({ base, filter, buckets, facets, people, page, canWri
             <button className={btnGhost}>Apply</button>
           </div>
         </details>
-        {filtered && <Link className="mt-2 inline-block text-sm text-brand" href={`${base}#people`}>Show everyone</Link>}
+        {filtered && <Link className="mt-2 inline-block text-sm text-brand" href={`${base}#people`}>Back to my to-do list</Link>}
       </form>
 
-      {people.length === 0 ? <Empty title="No one matches these filters">{filtered && <Link className="text-brand" href={`${base}#people`}>Clear filters</Link>}</Empty> : (
+      {people.length === 0 ? (
+        todo && !filtered ? <Empty title="Nothing to do right now">People who need a follow-up appear here as calls finish.</Empty>
+          : <Empty title="No one in this list">{filtered && <Link className="text-brand" href={`${base}#people`}>Back to my to-do list</Link>}</Empty>) : (
         <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-soft">
           {people.slice((at - 1) * PAGE, at * PAGE).map(p => {
             const b = bucket.get(p.bucket);
+            const callback = !!b && /call.?back/i.test(b.label);
+            const info = [...facets.filter(f => p.details[f.key]).map(f => ({ label: f.label, value: p.details[f.key]! })), ...p.answers];
             return (
-              <li key={p.contactId} className="grid gap-x-4 gap-y-2 p-4 md:grid-cols-[15rem_1fr_auto] md:items-start">
+              <li key={p.contactId} className="grid gap-x-4 gap-y-2 p-4 md:grid-cols-[1fr_auto] md:items-start">
                 <div className="min-w-0">
-                  <p className="break-words font-medium">{p.name}</p>
-                  <a className="text-sm text-brand tabular-nums" href={`tel:${p.phone}`}>{p.phone}</a>
-                </div>
-                <div className="min-w-0 text-sm">
-                  <p className="flex flex-wrap items-center gap-2">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="break-words font-medium">{p.name}</span>
                     {b && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${TONE[b.group].pill}`}>{b.label}</span>}
+                    {callback && <span className="text-sm font-semibold">{p.callbackTime ? `Time asked: ${p.callbackTime}` : "No time given"}</span>}
                     {p.onDncList && p.bucket !== "dnc" && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">On do-not-call list</span>}
-                    <span className="text-xs text-slate-500">{p.calls ? `${p.calls} ${p.calls === 1 ? "call" : "calls"}, last ${when(p.lastCallAt!)}` : "No calls yet"}</span>
                   </p>
-                  {(p.summary || p.answers.length > 0 || Object.keys(p.details).length > 0) && (
-                    <details className="group mt-1">
-                      <summary className="cursor-pointer list-none text-slate-700">
-                        {p.summary && <span className="line-clamp-1 break-words group-open:line-clamp-none">{p.summary}</span>}
-                        <span className="text-xs text-brand group-open:hidden">More details</span>
-                        <span className="hidden text-xs text-brand group-open:inline">Hide details</span>
-                      </summary>
+                  {p.said ? <p className="mt-1 break-words text-sm text-slate-800">They said: &ldquo;{p.said}&rdquo;</p>
+                    : p.summary ? <p className="mt-1 break-words text-sm text-slate-700">{p.summary}</p> : null}
+                  <p className="mt-1 text-xs text-slate-500">{p.calls ? `${p.calls} ${p.calls === 1 ? "call" : "calls"}, last ${when(p.lastCallAt!)}` : "No calls yet"}</p>
+                  {(info.length > 0 || (p.said && p.summary)) && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs text-brand">More details</summary>
+                      {p.said && p.summary && <p className="mt-1 break-words text-sm text-slate-700">{p.summary}</p>}
                       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
-                        {[...facets.filter(f => p.details[f.key]).map(f => ({ label: f.label, value: p.details[f.key]! })), ...p.answers].map(a => (
-                          <Fragment key={a.label}><dt className="text-slate-500">{a.label}</dt><dd className="break-words text-slate-800">{a.value}</dd></Fragment>))}
+                        {info.map(a => <Fragment key={a.label}><dt className="text-slate-500">{a.label}</dt><dd className="break-words text-slate-800">{a.value}</dd></Fragment>)}
                       </dl>
                     </details>)}
                 </div>
-                <div className="flex items-center gap-3 md:flex-col md:items-end md:gap-2">
+                <div className="flex flex-wrap items-center gap-2 md:justify-end">
+                  {b?.group !== "no" && !p.onDncList && <a className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700" href={`tel:${p.phone}`} aria-label={`Call ${p.name} on ${p.phone}`}>Call</a>}
                   {p.callId && p.tickable && canWrite && b?.group === "act" && (
                     <form action={followUpAction}>
                       <input type="hidden" name="id" value={p.callId} /><input type="hidden" name="back" value={self} /><input type="hidden" name="actioned" value={String(!p.actioned)} />
-                      <button aria-pressed={p.actioned} className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${p.actioned ? "bg-green-50 text-green-800 ring-green-200" : "bg-white text-slate-700 ring-slate-300 hover:text-brand hover:ring-brand"}`}>
-                        {p.actioned ? "Followed up ✓" : "Mark followed up"}
+                      <button aria-pressed={p.actioned} className={`rounded-md px-3 py-1.5 text-sm font-medium ring-1 ring-inset ${p.actioned ? "bg-green-50 text-green-800 ring-green-200" : "bg-white text-slate-700 ring-slate-300 hover:ring-brand"}`}>
+                        {p.actioned ? "Done ✓" : "Mark done"}
                       </button>
                     </form>)}
-                  {p.callId && <Link className="text-sm text-brand" href={`/results/call/${p.callId}`} aria-label={`Open the call with ${p.name}`}>Open call</Link>}
+                  {p.callId && <Link className="px-1 text-sm text-brand" href={`/results/call/${p.callId}`} aria-label={`Open the call with ${p.name}`}>Open call</Link>}
+                  {p.callId && canWrite && outcomes.length > 0 && p.bucket !== "silent" && p.bucket !== "unreached" && p.bucket !== "waiting" && (
+                    <details className="w-full md:text-right">
+                      <summary className="cursor-pointer text-xs text-brand">Wrong result?</summary>
+                      <form action={correctResultAction} className="mt-1 flex gap-2 md:justify-end">
+                        <input type="hidden" name="id" value={p.callId} /><input type="hidden" name="back" value={self} />
+                        <select name="outcome" required defaultValue="" className="min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm" aria-label={`Correct result for ${p.name}`}>
+                          <option value="" disabled>Choose the right one</option>
+                          {outcomes.filter(o => o !== b?.label).map(o => <option key={o} value={o}>{o}</option>)}
+                        </select>
+                        <button className={btnGhost}>Save</button>
+                      </form>
+                    </details>)}
                 </div>
               </li>);
           })}

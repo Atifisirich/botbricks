@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireCtx } from "@/lib/campaigns/action";
 import { UserError, audit, userMessage } from "@/lib/campaigns/common";
 import { getCampaign } from "@/lib/campaigns/service";
-import { applyFilter, inBucket, loadPeople, peopleCsv, readFilter } from "@/lib/dashboards/buckets";
+import { applyFilter, loadPeople, peopleCsv, readFilter, view } from "@/lib/dashboards/buckets";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +17,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!c) throw new UserError("We could not find that campaign.");
     const f = readFilter(Object.fromEntries(new URL(req.url).searchParams));
     const { people, buckets, facets } = await loadPeople(db, ctx.tenantId, c, ctx.branchIds);
-    const rows = inBucket(applyFilter(people, f), buckets, f.bucket);
+    const rows = view(applyFilter(people, f), buckets, f);
     await audit(db, ctx, "results.export", "campaign", id, { format: "csv", rows: rows.length, bucket: f.bucket ?? null });
     const name = `${String(c.name).replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "campaign"}-${new Date().toISOString().slice(0, 10)}.csv`;
     return new NextResponse(peopleCsv(rows, buckets, facets), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" } });

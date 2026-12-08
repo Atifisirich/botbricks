@@ -7,12 +7,12 @@
  * Every value is checked against the agent's own field types and outcomes; nothing outside them is stored.
  */
 import type { Pool } from "pg";
-import type { AgentSnapshot, Turn } from "@botbricks/channels";
+import { judgeResult, rulesPrompt, type AgentSnapshot, type Turn } from "@botbricks/channels";
 import { createLlmClient, llmConfigFromEnv, quoteData, type LlmClient } from "@botbricks/dashboards";
 import { loadAgentSnapshot } from "./snapshot";
 import { cleanExtracted } from "./whatsapp/brain";
 
-export interface CallAnalysis { extracted: Record<string, unknown>; outcome?: string; summary?: string; sentiment?: number; nextStep?: string }
+export interface CallAnalysis { extracted: Record<string, unknown>; outcome?: string; said?: string; summary?: string; sentiment?: number; nextStep?: string }
 export type AnalyzeStatus = "analyzed" | "skipped_no_ai" | "skipped_no_transcript" | "skipped_not_connected" | "skipped_done" | "not_found";
 
 /** The LLM client when LLM_BASE_URL / LLM_API_KEY / LLM_MODEL are set, else null (call reading is then off). */
@@ -22,7 +22,7 @@ export function callReaderFromEnv(e: Record<string, string | undefined> = proces
 }
 
 const SCHEMA = { type: "object", additionalProperties: false, required: ["extracted", "summary"], properties: {
-  extracted: { type: "object" }, outcome: { type: "string" }, summary: { type: "string", maxLength: 400 },
+  extracted: { type: "object" }, outcome: { type: "string" }, evidence: { type: "string", maxLength: 300 }, summary: { type: "string", maxLength: 400 },
   sentiment: { type: "number", minimum: -1, maximum: 1 }, next_step: { type: "string", maxLength: 200 } } };
 
 export function analysisPrompt(agent: AgentSnapshot, businessName: string): string {
@@ -31,7 +31,8 @@ export function analysisPrompt(agent: AgentSnapshot, businessName: string): stri
     `You read transcripts of phone calls made by "${agent.name}", an AI calling agent for ${businessName}, and report what happened.`,
     `The agent's job was:\n${agent.instructions.slice(0, 4000)}`,
     `Details the agent had to collect (use these keys in "extracted"):\n${fields}`,
-    `Possible outcomes (pick exactly one, or omit if none fits): ${agent.outcomes.join(", ") || "none"}.`,
+    `Possible outcomes (pick exactly one, or omit if none is clearly met): ${agent.outcomes.join(", ") || "none"}.\n${rulesPrompt(agent.outcomes, agent.resultRules)}`,
+    `"evidence": the caller's exact words that prove the outcome, copied letter for letter in their own language and script, at most 12 words. Omit if there are none.`,
     `Rules: put a value in "extracted" ONLY if the caller clearly gave it; never guess. If the caller corrected themselves, use the final answer.`,
     `Formats: yes_no as true/false; number and rating as numbers; date as YYYY-MM-DD (resolve words like "next Monday" only if the call date makes it certain, else omit); choice as one of the listed options exactly.`,
     `"summary": one or two plain sentences a busy business owner can read in five seconds (who, what they want, what was agreed). English.`,
@@ -46,10 +47,10 @@ const transcriptBlock = (turns: Turn[], callDate: Date) =>
 
 export async function readCall(llm: LlmClient, agent: AgentSnapshot, businessName: string, turns: Turn[], callDate: Date): Promise<CallAnalysis> {
   const raw = await llm.json({ schemaName: "call_report", schema: SCHEMA, system: analysisPrompt(agent, businessName), user: transcriptBlock(turns, callDate) }) as Record<string, unknown>;
-  const outcome = typeof raw?.outcome === "string" ? agent.outcomes.find(o => o.toLowerCase() === (raw.outcome as string).trim().toLowerCase()) : undefined;
+  const judged = agent.outcomes.length ? judgeResult(raw?.outcome, raw?.evidence, turns, agent.outcomes, agent.resultRules) : undefined;
   const sentiment = typeof raw?.sentiment === "number" && raw.sentiment >= -1 && raw.sentiment <= 1 ? Math.round(raw.sentiment * 100) / 100 : undefined;
   const text = (v: unknown, n: number) => typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined;
-  return { extracted: cleanExtracted(agent.fields, raw?.extracted), outcome, summary: text(raw?.summary, 400), sentiment, nextStep: text(raw?.next_step, 200) };
+  return { extracted: cleanExtracted(agent.fields, raw?.extracted), ...judged, summary: text(raw?.summary, 400), sentiment, nextStep: text(raw?.next_step, 200) };
 }
 
 /**
@@ -58,7 +59,8 @@ export async function readCall(llm: LlmClient, agent: AgentSnapshot, businessNam
  */
 export async function analyzeConversation(pool: Pool, llm: LlmClient | null, conversationId: string, o: { force?: boolean } = {}): Promise<AnalyzeStatus> {
   const conv = (await pool.query(`select c.id, c.tenant_id, c.agent_id, c.agent_version, c.status, c.summary, c.created_at, c.campaign_contact_id, t.name as business,
-      (select turns from transcripts where conversation_id=c.id) as turns from conversations c join tenants t on t.id=c.tenant_id where c.id=$1`, [conversationId])).rows[0];
+      (select turns from transcripts where conversation_id=c.id) as turns,
+      (select "values"->>'_by' from extracted_results where conversation_id=c.id) as corrected_by from conversations c join tenants t on t.id=c.tenant_id where c.id=$1`, [conversationId])).rows[0];
   if (!conv) return "not_found";
   if (!llm) return "skipped_no_ai";
   if (conv.status !== "completed") return "skipped_not_connected";
@@ -68,6 +70,8 @@ export async function analyzeConversation(pool: Pool, llm: LlmClient | null, con
 
   const agent = await loadAgentSnapshot(pool, conv.agent_id, conv.agent_version);
   const a = await readCall(llm, agent, conv.business, turns, new Date(conv.created_at));
+  // A person who corrected the result has the last word.
+  if (conv.corrected_by) { delete a.outcome; delete a.said; }
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -80,7 +84,7 @@ export async function analyzeConversation(pool: Pool, llm: LlmClient | null, con
         on conflict (conversation_id) do update set
           "values" = case when $6 then coalesce(extracted_results."values",'{}'::jsonb) || excluded."values" else excluded."values" || coalesce(extracted_results."values",'{}'::jsonb) end,
           next_step = case when $6 or extracted_results.next_step is null then coalesce(excluded.next_step, extracted_results.next_step) else extracted_results.next_step end`,
-      [conv.tenant_id, conversationId, JSON.stringify(a.extracted), conv.agent_id, a.nextStep ?? null, f]);
+      [conv.tenant_id, conversationId, JSON.stringify(a.said ? { ...a.extracted, _said: a.said } : a.extracted), conv.agent_id, a.nextStep ?? null, f]);
     // Reporting: the contact's last outcome shows the agent's outcome rather than just "completed".
     if (a.outcome && conv.campaign_contact_id) await client.query("update campaign_contacts set last_outcome=$2 where id=$1 and status='done' and last_outcome='completed'", [conv.campaign_contact_id, a.outcome]);
     await client.query("commit");

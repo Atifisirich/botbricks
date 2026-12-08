@@ -1,4 +1,5 @@
-import { applyFilter, inBucket, loadPeople, peopleCsv, readFilter } from "../../src/lib/dashboards/buckets";
+import { missingDetails } from "../../src/lib/agents/contact-vars";
+import { applyFilter, correctResult, inBucket, loadPeople, peopleCsv, readFilter } from "../../src/lib/dashboards/buckets";
 import { updateFollowUp } from "../../src/lib/results/queries";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkConcurrency, clampCampaignWindow, estimateCost, validateWindow } from "../../src/lib/campaigns/rules";
@@ -241,6 +242,10 @@ describe("campaign buckets", () => {
     await quiet(3, "completed", 5); await set(3, "done");
     await quiet(4, "busy", 5); await set(4, "retry");
 
+    // The script asks for a column the list has and one it does not.
+    await pool.query("update agent_versions set config = config || '{\"openingLine\":\"Class {{class}}, {{student_name}}\"}' where agent_id=$1", [s.agent]);
+    expect(await missingDetails(s.t, s.agent, list, null, pool)).toEqual([{ key: "student_name", missing: 6 }]);
+
     const c = { id, agent_id: s.agent };
     const { people, buckets, facets } = await loadPeople(pool, s.t, c);
     expect(people.map(p => p.bucket)).toEqual(["o:Interested", "o:Not interested", "dnc", "silent", "waiting", "new"]);
@@ -261,5 +266,15 @@ describe("campaign buckets", () => {
     expect(csv).toContain("Parent 0");
     expect(csv).not.toContain("Parent 1");
     expect((await loadPeople(pool, (await mkTenant()).t, c)).people).toHaveLength(0);
+
+    // A person fixes a wrong result: it moves, goes back on the to-do list, and "do not call" also stops the calls.
+    const wrong = people[0]!.callId!;
+    await pool.query("update agent_versions set config = config || '{\"outcomes\":[\"Interested\",\"Not interested\",\"Do Not Call\"]}' where agent_id=$1", [s.agent]);
+    await expect(correctResult(pool, s.admin, wrong, "Made up")).rejects.toThrow("Choose one of the results");
+    await expect(correctResult(pool, (await mkTenant()).admin, wrong, "Not interested")).rejects.toThrow("not found");
+    await correctResult(pool, s.admin, wrong, "Not interested");
+    expect((await loadPeople(pool, s.t, c)).people[0]).toMatchObject({ bucket: "o:Not interested", actioned: false });
+    await correctResult(pool, s.admin, wrong, "Do Not Call");
+    expect((await loadPeople(pool, s.t, c)).people[0]).toMatchObject({ bucket: "dnc", onDncList: true });
   });
 });

@@ -7,6 +7,8 @@ export interface CostParts { stt: number; sarvamVoice: number; plivoVoice: numbe
 export interface ConversationResult {
   providerRef: string; status: "completed" | "failed" | "no_answer" | "busy" | "voicemail";
   turns: Turn[]; extracted: Record<string, unknown>; outcome?: string; sentiment?: number; summary?: string;
+  /** The caller's own words that prove the outcome. */
+  said?: string;
   recordingUrl?: string; usage: UsageReport; startedAt: string; endedAt: string;
 }
 export interface InboundEvent { providerEventId: string; providerRef: string; type: string; payload: unknown }
@@ -20,6 +22,8 @@ export interface ChannelAdapter {
   fetchResult(providerRef: string): Promise<ConversationResult>;
 }
 export interface FieldSpec { key: string; label: string; type: "yes_no" | "choice" | "date" | "number" | "rating" | "text"; options?: string[]; required?: boolean }
+/** When a call result may be chosen. `group` says whether the business still has something to do. */
+export interface ResultRule { group: "act" | "closed"; when: string; notWhen?: string; proof: boolean }
 export interface AgentSnapshot {
   agentId: string; version: number; name: string; openingLine: string; instructions: string; languages: string[];
   /** Optional builder sections: what the call is about, how to sound, and what to always or never do. */
@@ -28,6 +32,8 @@ export interface AgentSnapshot {
   languageVoices?: Record<string, string>;
   voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
   voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
+  /** Rules the business wrote per outcome; missing ones come from defaultRule(). */
+  resultRules?: Record<string, ResultRule>;
   knowledge: string[]; voicemail: "hangup" | "hangup_and_retry" | "leave_message";
 }
 export interface StartRequest { tenantId: string; conversationId: string; to: string; fromNumber?: string; agent: AgentSnapshot; vars: Record<string, string> }

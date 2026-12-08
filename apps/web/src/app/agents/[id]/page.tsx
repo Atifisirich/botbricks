@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/session";
@@ -8,6 +9,8 @@ import { Banner } from "../ui";
 import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
 import CallMyPhone from "./call-my-phone";
+import ChangeBox from "./change-box";
+import { ruleFor } from "@botbricks/channels";
 import { contactVars } from "@/lib/agents/contact-vars";
 import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
 import { languageVoiceOptions } from "@botbricks/channels";
@@ -30,11 +33,24 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const c = agent.config;
   const initial: BuilderInitial = {
     name: agent.name, job: c.job, description: agent.description ?? "", voiceId: c.voiceId ?? "", languages: c.languages, openingLine: c.openingLine, instructions: c.instructions,
-    overview: c.overview ?? "", style: c.style ?? "", rules: c.rules ?? "", voiceTuning: c.voiceTuning ?? {}, languageVoices: c.languageVoices ?? {}, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
+    overview: c.overview ?? "", style: c.style ?? "", rules: c.rules ?? "",
+    // Older agents have no saved details: suggest the ones their script already uses.
+    details: c.details ?? columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "").map(k => ({ key: k, label: k.replaceAll("_", " "), example: vars.sample?.custom[k] ?? "" })),
+    resultRules: Object.fromEntries(c.outcomes.map(o => { const r = ruleFor(o, c.resultRules); return [o, { group: r.group, when: r.when, notWhen: r.notWhen ?? "", proof: r.proof }]; })), voiceTuning: c.voiceTuning ?? {}, languageVoices: c.languageVoices ?? {}, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
   };
+  // Anything the builder shows has changed (a saved suggestion, say), so it must start again from the saved values.
+  const revision = createHash("sha1").update(JSON.stringify([agent.currentVersion, c.openingLine, c.instructions, c.style, c.rules])).digest("hex");
+  const tried = (await query<{ n: number }>("select count(*)::int n from conversations where tenant_id=$1 and agent_id=$2", [s.tenantId, agent.id]))[0]?.n ?? 0;
+  const steps: { label: string; done: boolean; href: string }[] = [
+    { label: "Details needed", done: initial.details.length > 0, href: "#details" },
+    { label: "Results and rules", done: Object.keys(c.resultRules ?? {}).length > 0, href: "#results" },
+    { label: "Script", done: !!c.instructions.trim(), href: "#script" },
+    { label: "Test call", done: tried > 0, href: "#rehearse" },
+    { label: "Switched on", done: agent.status === "active", href: "#top" },
+  ];
   const badge = agent.status === "active" ? "bg-green-100 text-green-800" : agent.status === "paused" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
   return (
-    <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
+    <main id="top" className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
       <div>
         <Link href="/agents" className="text-sm text-brand">← Calling Agents</Link>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -46,9 +62,16 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
           )}
         </div>
         <Banner msg={sp.msg} error={sp.error} />
+        <nav aria-label="Setup steps" className="mt-3">
+          <ol className="flex flex-wrap gap-2 text-sm">
+            {steps.map((x, i) => (
+              <li key={x.label}><a href={x.href} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 ${x.done ? "border-green-300 bg-green-50 text-green-800" : "border-slate-300 bg-white text-slate-700 hover:border-brand"}`}>
+                <span aria-hidden>{x.done ? "✓" : i + 1}</span>{x.label}<span className="sr-only">{x.done ? " (done)" : " (to do)"}</span></a></li>))}
+          </ol>
+        </nav>
       </div>
 
-      <BuilderForm agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} voiceOptions={voiceOptions} contactColumns={vars.columns} sampleContact={vars.sample} />
+      <BuilderForm key={revision} agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} voiceOptions={voiceOptions} contactColumns={vars.columns} sampleContact={vars.sample} />
 
       <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h2 className="text-lg font-medium">Uploaded documents</h2>
@@ -63,11 +86,15 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
           <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Upload</button></form>}
       </section>
 
+      <div id="rehearse" className="scroll-mt-4 space-y-6">
+      {!readOnly && agent.status !== "archived" && <ChangeBox agentId={agent.id} />}
+
       {!readOnly && agent.status !== "paused" && agent.status !== "archived" && (
-        <CallMyPhone agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "")} sample={vars.sample?.custom ?? {}} ratePaise={rate.ratePaise} anyHour={s.isPlatformAdmin} />
+        <CallMyPhone agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "")} sample={{ ...vars.sample?.custom, ...Object.fromEntries(initial.details.filter(d => d.example).map(d => [d.key, d.example])) }} ratePaise={rate.ratePaise} anyHour={s.isPlatformAdmin} />
       )}
 
       <TestPanel agentId={agent.id} disabled={readOnly} />
+      </div>
 
       <AgentWhatsAppToggle tenantId={s.tenantId} agentId={agent.id} readOnly={readOnly || agent.status === "archived"} />
 

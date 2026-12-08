@@ -19,15 +19,15 @@ const NAV = [
   { href: "/settings/integrations", label: "Integrations" },
 ];
 
-export function Shell({ title, subtitle, back, actions, flash, children }: {
-  title: string; subtitle?: ReactNode; back?: { href: string; label: string }; actions?: ReactNode; flash?: { error?: string; ok?: string }; children: ReactNode;
+export function Shell({ title, subtitle, back, actions, flash, bare, children }: {
+  title: string; subtitle?: ReactNode; back?: { href: string; label: string }; actions?: ReactNode; flash?: { error?: string; ok?: string }; /** Leave out the row of section links, to save room. */ bare?: boolean; children: ReactNode;
 }) {
   return (
     <main className="mx-auto max-w-6xl p-4 sm:p-6">
-      <nav aria-label="Sections" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      {!bare && <nav aria-label="Sections" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <Link href="/" className="text-brand">Home</Link>
         {NAV.map(n => <Link key={n.href} href={n.href} className="text-slate-600 hover:text-brand">{n.label}</Link>)}
-      </nav>
+      </nav>}
       {back && <Link href={back.href} className="text-sm text-brand">← {back.label}</Link>}
       <div className="mt-1 mb-4 flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-2xl font-semibold">{title}</h1>{subtitle && <p className="mt-1 text-sm text-slate-600">{subtitle}</p>}</div>

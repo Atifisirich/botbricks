@@ -25,6 +25,8 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // Knowledge is pinned inside the version's config at save/upload time (prioritised, <= 12000 chars). Only versions that pre-date pinning read live docs.
   const kb: string[] = Array.isArray(c.knowledge) ? c.knowledge as string[]
     : (await db.query("select content from knowledge_docs where agent_id=$1 or (agent_id is null and tenant_id=(select tenant_id from agents where id=$1)) order by created_at, id", [agentId])).rows.map(r => r.content as string);
+  // Result rules are read from the agent's latest version, so a corrected rule applies from the next call.
+  const latest = (await db.query("select v.config->'resultRules' as rules from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version where a.id=$1", [agentId])).rows[0]?.rules;
   // The voice engine is read at dial time, not pinned in the version, so a super admin's switch applies from the next call.
   // On Sarvam the female Telugu permission does not apply: the admin chose Sarvam for everything.
   const sarvam = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" && (await voiceEngineFor(db, a.tenant_id)) === "sarvam";
@@ -37,5 +39,5 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // A voice picked for one language that these calls cannot use is dropped; that language follows voiceId.
   const languageVoices = allowedLanguageVoices(c.languageVoices, c.languages ?? [], sarvam ? "sarvam" : "plivo", femaleTelugu);
   return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, voiceTuning: c.voiceTuning, languageVoices, languages: c.languages ?? ["en"], voiceId,
-    fields, outcomes: c.outcomes ?? [], maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
+    fields, outcomes: c.outcomes ?? [], resultRules: latest ?? undefined, maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

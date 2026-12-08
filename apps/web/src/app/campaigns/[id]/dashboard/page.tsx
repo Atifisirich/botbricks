@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Shell, StatusBadge, btnGhost } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
 import { getCampaign, getProgress } from "@/lib/campaigns/service";
-import { applyFilter, inBucket, loadPeople, readFilter } from "@/lib/dashboards/buckets";
+import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buckets";
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
@@ -20,7 +20,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   const { ctx, db } = await requireCtx();
   const c = await getCampaign(db, ctx.tenantId, id, ctx.branchIds);
   if (!c) notFound();
-  const [{ people, buckets, facets }, widgets, progress, tenant] = await Promise.all([
+  const [{ people, buckets, facets, outcomes }, widgets, progress, tenant] = await Promise.all([
     loadPeople(db, ctx.tenantId, c, ctx.branchIds),
     campaignDashboard(db, ctx.tenantId, c, ctx.branchIds),
     getProgress(db, ctx.tenantId, id, ctx.branchIds),
@@ -36,17 +36,14 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   const branch = facets.find(f => /branch|campus|centre|center|location/i.test(f.key));
   const pickedUp = matching.filter(p => p.calls > 0 && !NOT_PICKED_UP.has(p.bucket)).length;
   return (
-    <Shell title={c.name} back={{ href: `/campaigns/${id}`, label: "Back to the campaign" }} flash={{ error: typeof sp.error === "string" ? sp.error : undefined }}
-      subtitle={<><StatusBadge status={progress.status} /> <span className="ml-2">Only this campaign&apos;s calls · Agent {c.agent_name}{live ? " · updates every 20 seconds" : ""}</span></>}
-      actions={<Link className={btnGhost} href={`/results/campaign/${id}`}>View results</Link>}>
+    <Shell bare title={c.name} back={{ href: `/campaigns/${id}`, label: "Back to the campaign" }} flash={{ error: typeof sp.error === "string" ? sp.error : undefined, ok: typeof sp.ok === "string" ? sp.ok : undefined }}
+      subtitle={<><StatusBadge status={progress.status} /> <span className="ml-2">{matching.length === people.length ? `${people.length} people` : `${matching.length} of ${people.length} people`}, {pickedUp} picked up{live ? ". Updates every 20 seconds." : "."}</span></>}
+      actions={<Link className={btnGhost} href={`/results/campaign/${id}`}>All calls</Link>}>
       {live && <AutoRefresh seconds={20} />}
-      <p className="mb-3 text-sm text-slate-600">
-        {matching.length === people.length ? `${people.length} people` : `${matching.length} of ${people.length} people`}
-        {`, ${pickedUp} picked up, ${progress.callsPlaced} calls made.`}
-      </p>
-      <BucketBoard base={base} filter={filter} buckets={counted} />
-      <PeopleList base={base} filter={filter} buckets={counted} facets={facets} people={inBucket(matching, buckets, filter.bucket)} page={Number(sp.page) || 1}
+      <BucketBoard base={base} filter={filter} buckets={counted} people={matching} />
+      <PeopleList base={base} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}
         canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} />
+      <p className="mb-3 text-sm text-slate-600">{progress.callsPlaced} calls made by {c.agent_name}. <Link className="text-brand" href={`/agents/${c.agent_id}#results`}>Change the rules for results</Link></p>
       {branch && <Breakdown base={base} filter={filter} facet={branch} buckets={buckets} people={people} />}
       <details className="mb-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-700">Charts for the whole campaign</summary>

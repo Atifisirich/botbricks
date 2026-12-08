@@ -18,7 +18,7 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
     await client.query(`update conversations set status=$2, outcome=$3, sentiment=$4, summary=$5, duration_sec=$6, recording_path=coalesce($7,recording_path), started_at=$8, ended_at=$9, processed_at=$10 where id=$1`,
       [conversationId, r.status, r.outcome ?? null, r.sentiment ?? null, r.summary ?? null, r.usage.rawSeconds, r.recordingUrl ?? null, r.startedAt, r.endedAt, now]);
     await client.query("insert into transcripts(tenant_id,conversation_id,turns) values ($1,$2,$3) on conflict (conversation_id) do nothing", [conv.tenant_id, conversationId, JSON.stringify(r.turns)]);
-    await client.query(`insert into extracted_results(tenant_id,conversation_id,agent_id,"values") values ($1,$2,$3,$4) on conflict (conversation_id) do nothing`, [conv.tenant_id, conversationId, conv.agent_id, JSON.stringify(r.extracted)]);
+    await client.query(`insert into extracted_results(tenant_id,conversation_id,agent_id,"values") values ($1,$2,$3,$4) on conflict (conversation_id) do nothing`, [conv.tenant_id, conversationId, conv.agent_id, JSON.stringify(r.said ? { ...r.extracted, _said: r.said } : r.extracted)]);
 
     // --- billing ---
     const rc = (await client.query(`select rate_paise, floor_paise, pulse_seconds, charge_unanswered from rate_cards where product_id=$2 and (tenant_id=$1 or tenant_id is null)
@@ -45,7 +45,7 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
       await client.query("update campaign_contacts set status=$2, last_outcome=$3, next_attempt_at=$4, locked_until=null where id=$1", [conv.campaign_contact_id, retry ? "retry" : "done", key, retry]);
     }
     // --- opt-out: agent outcome or the caller said so -> tenant DNC (applies across channels) ---
-    const optedOut = /do[_ ]not[_ ]contact|opt[_ -]?out/i.test(r.outcome ?? "") || r.turns.some(t => t.role === "user" && isOptOut(t.text));
+    const optedOut = /do[_ ]not[_ ](contact|call)|opt[_ -]?out/i.test(r.outcome ?? "") || r.turns.some(t => t.role === "user" && isOptOut(t.text));
     if (optedOut && conv.contact_id) {
       const ph = (await client.query("select phone from contacts where id=$1", [conv.contact_id])).rows[0]?.phone;
       if (ph) await client.query("insert into dnc_entries(tenant_id,phone,reason,branch_id) values ($1,$2,'opted out on call',(select coalesce(v.branch_id, a.branch_id) from conversations v left join agents a on a.id=v.agent_id where v.id=$3::uuid)) on conflict do nothing", [conv.tenant_id, ph, conversationId]);

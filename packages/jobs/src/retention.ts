@@ -22,6 +22,8 @@ export async function purgeExpiredData(pool: Pool, now = new Date(), storage: St
     const rec = await pool.query("update conversations set recording_path=null where tenant_id=$1 and id = any($2) and recording_path is not null", [t.id, ids]);
     const tr = await pool.query("delete from transcripts where tenant_id=$1 and conversation_id = any($2)", [t.id, ids]);
     const su = await pool.query("update conversations set summary=null where tenant_id=$1 and id = any($2) and summary is not null", [t.id, ids]);
+    // The proof quote is the caller's own words, so it goes with the transcript.
+    await pool.query(`update extracted_results set "values" = "values" - '_said' where tenant_id=$1 and conversation_id = any($2) and "values" ? '_said'`, [t.id, ids]);
     const n = { transcripts: tr.rowCount ?? 0, recordings: rec.rowCount ?? 0, summaries: su.rowCount ?? 0 };
     if (n.transcripts + n.recordings + n.summaries === 0) continue;
     sum.tenants++; sum.transcripts += n.transcripts; sum.recordings += n.recordings; sum.summaries += n.summaries;

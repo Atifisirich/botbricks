@@ -491,7 +491,7 @@ export class CallEngine {
     const outcome = this.doNotContact ? "opted_out" : this.voicemail ? "voicemail" : ext?.outcome;
     const result: ConversationResult = {
       providerRef: this.d.ctx.conversationId, status, turns: this.transcript, extracted: ext?.extracted ?? {},
-      ...(outcome ? { outcome } : {}), ...(ext?.sentiment !== undefined ? { sentiment: ext.sentiment } : {}), ...(ext?.summary ? { summary: ext.summary } : {}),
+      ...(outcome ? { outcome } : {}), ...(ext?.said && outcome === ext.outcome ? { said: ext.said } : {}), ...(ext?.sentiment !== undefined ? { sentiment: ext.sentiment } : {}), ...(ext?.summary ? { summary: ext.summary } : {}),
       usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round(cost.total * 100),
         // Rupees to paise. Female Telugu and "automatic" calls can mix suppliers, so the voices label follows what spoke most.
         costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),

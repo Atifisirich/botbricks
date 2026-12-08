@@ -202,21 +202,27 @@ describe("voicemail", () => {
 });
 
 describe("result and extraction", () => {
-  const good = JSON.stringify({ fields: { will_pay: true, pay_date: "2026-12-10", mood: "happy", rating: 4 }, outcome: "promised", sentiment: 0.6, summary: "Will pay on the 10th." });
+  const good = JSON.stringify({ fields: { will_pay: true, pay_date: "2026-12-10", mood: "happy", rating: 4 }, outcome: "promised", evidence: "I will pay", sentiment: 0.6, summary: "Will pay on the 10th." });
   it("produces a validated ConversationResult with usage and cost", async () => {
     const { engine } = make({ replies: ["Great, thank you. [END]"], extraction: "```json\n" + good + "\n```" });
     void engine.start(); await tick(500); await say(engine); await tick(2500);
     const { result } = await engine.done;
     expect(result.extracted).toEqual({ will_pay: true, pay_date: "2026-12-10", mood: "happy", rating: 4 });
-    expect(result).toMatchObject({ providerRef: "conv1", status: "completed", outcome: "promised", sentiment: 0.6, summary: "Will pay on the 10th." });
+    expect(result).toMatchObject({ providerRef: "conv1", status: "completed", outcome: "promised", sentiment: 0.6, summary: "Will pay on the 10th.", said: "I will pay on Monday" });
     expect(result.turns.length).toBeGreaterThanOrEqual(3);
     expect(result.usage.connected).toBe(true);
     expect(result.usage.providerCostPaise).toBeGreaterThan(0);
   });
   it("drops invalid fields instead of failing the whole extraction", () => {
     const v = validateExtraction({ fields: { will_pay: "maybe", pay_date: "next monday", mood: "angry", rating: 9, extra: 1 }, outcome: "bogus", sentiment: 5 }, agent());
-    expect(v).toEqual({ extracted: {} });
-    expect(validateExtraction({ fields: { will_pay: false, mood: "upset" }, outcome: "refused" }, agent())).toEqual({ extracted: { will_pay: false, mood: "upset" }, outcome: "refused" });
+    expect(v).toEqual({ extracted: {}, outcome: "Unclear" });
+    const turns = [{ role: "user" as const, text: "No, I will not pay.", at: "x" }];
+    expect(validateExtraction({ fields: { will_pay: false, mood: "upset" }, outcome: "refused", evidence: "I will not pay" }, agent(), turns))
+      .toEqual({ extracted: { will_pay: false, mood: "upset" }, outcome: "refused", said: "No, I will not pay." });
+    // Words the caller never said, or a callback nobody asked for, are not proof.
+    expect(validateExtraction({ outcome: "refused", evidence: "never call me" }, agent(), turns)!.outcome).toBe("Unclear");
+    expect(validateExtraction({ outcome: "callback", evidence: "yes yes" }, agent(), [{ role: "user", text: "yes yes", at: "x" }])!.outcome).toBe("Unclear");
+    expect(validateExtraction({ outcome: "callback", evidence: "पांच बजे के बाद" }, agent(), [{ role: "user", text: "पांच बजे के बाद।", at: "x" }])!.outcome).toBe("callback");
     expect(validateExtraction("nope", agent())).toBeNull();
   });
   it("retries once then falls back to empty extraction on garbage", async () => {

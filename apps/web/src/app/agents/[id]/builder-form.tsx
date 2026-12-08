@@ -18,8 +18,12 @@ export interface BuilderInitial {
   name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; overview: string; style: string; rules: string; knowledgeText: string;
   voiceTuning: Tuning;
   languageVoices: Record<string, string>;
+  details: Detail[]; resultRules: Record<string, Rule>;
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
 }
+export interface Detail { key: string; label: string; example: string }
+export interface Rule { group: "act" | "closed"; when: string; notWhen: string; proof: boolean }
+const NEW_RULE: Rule = { group: "act", when: "", notWhen: "", proof: true };
 export interface VoiceOption { id: string; name: string; languages: string[]; sampleUrl?: string }
 export interface LanguageVoiceOption { id: string; name: string; gender: "female" | "male"; style?: string }
 
@@ -41,14 +45,20 @@ function Slider({ id, title, low, high, min, max, normal, value, disabled, onCha
 }
 
 /** Buttons that drop a {{placeholder}} into a text box at the cursor. */
-function InsertBar({ columns, onPick }: { columns: string[]; onPick: (key: string) => void }) {
+function InsertBar({ details, columns, onPick }: { details: Detail[]; columns: string[]; onPick: (key: string) => void }) {
+  const others = columns.filter(k => !details.some(d => d.key === k));
   const chip = "rounded border border-slate-300 bg-white px-2 py-1 text-xs hover:bg-slate-50";
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
       <span className="text-xs text-slate-500">Insert:</span>
       <button type="button" className={chip} onClick={() => onPick("contact_name")}>Contact name</button>
       <button type="button" className={chip} onClick={() => onPick("business_name")}>Business name</button>
-      {columns.map(k => <button key={k} type="button" className={chip} onClick={() => onPick(k)}>{k.replaceAll("_", " ")}</button>)}
+      {details.filter(d => d.key).map(d => <button key={d.key} type="button" className={chip} onClick={() => onPick(d.key)}>{d.label}</button>)}
+      {others.length > 0 && (
+        <details className="text-xs">
+          <summary className="cursor-pointer text-brand">From your other sheets</summary>
+          <div className="mt-1 flex flex-wrap gap-1.5">{others.map(k => <button key={k} type="button" className={chip} onClick={() => onPick(k)}>{k.replaceAll("_", " ")}</button>)}</div>
+        </details>)}
     </div>
   );
 }
@@ -85,14 +95,24 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
     set(k, (text.slice(0, at) + token + text.slice(end)).slice(0, k === "openingLine" ? 500 : 8000));
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + token.length, at + token.length); });
   };
-  const missing = columnVarsIn(v.openingLine, v.instructions, v.overview, v.style, v.rules).filter(k => !contactColumns.includes(k));
-  const previewVars = { ...(sampleContact?.custom ?? {}), contact_name: sampleContact?.name ?? "Mrs. Rao", name: sampleContact?.name ?? "Mrs. Rao", business_name: businessName };
+  const missing = columnVarsIn(v.openingLine, v.instructions, v.overview, v.style, v.rules).filter(k => !v.details.some(d => d.key === k));
+  const examples = Object.fromEntries(v.details.filter(d => d.key && d.example).map(d => [d.key, d.example]));
+  const setDetail = (i: number, patch: Partial<Detail>) => set("details", v.details.map((d, j) => j === i ? { ...d, ...patch } : d));
+  // A result's rule follows it when it is renamed.
+  const renameResult = (i: number, name: string) => {
+    const old = v.outcomes[i]!, rules = { ...v.resultRules };
+    const rule = rules[old]; delete rules[old];
+    if (name && rule) rules[name] = rule;
+    setV(p => ({ ...p, outcomes: p.outcomes.map((o, j) => j === i ? name : o), resultRules: rules })); setRes(null);
+  };
+  const setRule = (name: string, patch: Partial<Rule>) => set("resultRules", { ...v.resultRules, [name]: { ...(v.resultRules[name] ?? NEW_RULE), ...patch } });
+  const previewVars = { ...(sampleContact?.custom ?? {}), ...examples, contact_name: sampleContact?.name ?? "Mrs. Rao", name: sampleContact?.name ?? "Mrs. Rao", business_name: businessName };
 
   const setField = (i: number, patch: Partial<FieldRow>) => set("fields", v.fields.map((f, j) => j === i ? { ...f, ...patch } : f));
   const save = () => start(async () => {
     const r = await saveAgentAction(agentId, {
       name: v.name, job: v.job, description: v.description, voiceId: v.voiceId, languages: v.languages as never, openingLine: v.openingLine, instructions: v.instructions,
-      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, languageVoices: v.languageVoices, knowledgeText: v.knowledgeText, outcomes: v.outcomes.filter(o => o.trim()), transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
+      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, languageVoices: v.languageVoices, knowledgeText: v.knowledgeText, outcomes: v.outcomes.map(o => o.trim()).filter(Boolean), details: v.details.filter(d => d.label.trim()), resultRules: v.resultRules, transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
       fields: v.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.type === "choice" ? (f.options ?? []).filter(o => o.trim()) : undefined, required: f.required })),
     });
     setRes(r);
@@ -215,11 +235,28 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">This voice can change speed and loudness only.</p>}
         </section>
 
-        <section className={card}>
+        <section className={card} id="details">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-medium">Details this agent needs</h2>
+            <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50" onClick={() => set("details", [...v.details, { key: "", label: "", example: "" }])}>Add a detail</button></div>
+          <p className="mt-1 text-sm text-slate-600">What you know about each person that the agent should say, for example student name or class. The person&apos;s name and your business name are always filled in.</p>
+          {v.details.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {v.details.map((d, i) => (
+                <li key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                  <div><label className="text-xs text-slate-600">Detail</label><input className={input} value={d.label} maxLength={60} placeholder="Student name" aria-label={`Detail ${i + 1} name`}
+                    onChange={e => setDetail(i, { label: e.target.value, ...(initial.details.some(x => x.key === d.key && d.key) ? {} : { key: slugifyKey(e.target.value) }) })} /></div>
+                  <div><label className="text-xs text-slate-600">An example</label><input className={input} value={d.example} maxLength={120} placeholder="Abdur" aria-label={`Detail ${i + 1} example`} onChange={e => setDetail(i, { example: e.target.value })} /></div>
+                  <button type="button" className="pb-2 text-sm text-red-700 hover:underline" onClick={() => set("details", v.details.filter((_, j) => j !== i))}>Remove</button>
+                </li>))}
+            </ul>)}
+          <p className="mt-3 text-sm"><a className="text-brand" href={`/agents/${agentId}/sample-sheet`}>Download a sample contact sheet</a> <span className="text-slate-500">(save the agent first, so the sheet has your latest details)</span></p>
+        </section>
+
+        <section className={card} id="script">
           <h2 className="text-lg font-medium">What the agent says</h2>
           <div className="mt-3">
             <label className={label} htmlFor="open">Opening line</label>
-            <InsertBar columns={contactColumns} onPick={k => insert("openingLine", openRef, k)} />
+            <InsertBar details={v.details} columns={contactColumns} onPick={k => insert("openingLine", openRef, k)} />
             <textarea ref={openRef} id="open" className={input} rows={3} value={v.openingLine} onChange={e => set("openingLine", e.target.value)} maxLength={500} />
             <p className="mt-1 text-xs text-slate-500">If someone asks whether they are talking to a person, the agent always says honestly that it is an AI assistant.{disclosed ? "" : " A note that the call is recorded is added when you save."}</p>
           </div>
@@ -234,7 +271,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           </div>
           <div className="mt-4">
             <label className={label} htmlFor="ins">Conversation steps</label>
-            <InsertBar columns={contactColumns} onPick={k => insert("instructions", insRef, k)} />
+            <InsertBar details={v.details} columns={contactColumns} onPick={k => insert("instructions", insRef, k)} />
             <textarea ref={insRef} id="ins" className={input} rows={8} value={v.instructions} onChange={e => set("instructions", e.target.value)} maxLength={8000} placeholder="Describe the goal, what to ask, how to handle common answers. Use the Insert buttons to add contact details." />
             <p className="mt-1 text-xs text-slate-500">{v.instructions.length}/8000</p>
           </div>
@@ -249,7 +286,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           </div>
           {missing.length > 0 && (
             <p role="status" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              None of your contact lists has a column for {missing.map(k => `{{${k}}}`).join(", ")}. The agent will say nothing in that place. Add a column with that name to your contact file (for example "{missing[0]!.replaceAll("_", " ")}"), or remove it.
+              The script uses {missing.map(k => `{{${k}}}`).join(", ")}, which is not in your details yet.{" "}
+              <button type="button" className="font-medium underline" onClick={() => set("details", [...v.details, ...missing.map(k => ({ key: k, label: k.replaceAll("_", " "), example: "" }))])}>Add to details</button>
             </p>
           )}
         </section>
@@ -285,10 +323,34 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <p className="mt-2 text-xs text-slate-500">Keys use lowercase letters, numbers and underscores, and must start with a letter or underscore.</p>
         </section>
 
-        <section className={card}>
-          <h2 className="text-lg font-medium">Outcomes</h2>
-          <p className="mt-1 text-sm text-slate-600">How a finished call can be classified. One per line.</p>
-          <textarea className={input + " mt-3"} rows={5} value={v.outcomes.join("\n")} onChange={e => set("outcomes", e.target.value.split("\n"))} aria-label="Outcomes" />
+        <section className={card} id="results">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-medium">Call results and their rules</h2>
+            <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50" onClick={() => set("outcomes", [...v.outcomes, ""])}>Add a result</button></div>
+          <p className="mt-1 text-sm text-slate-600">Each call gets one result, and only when its rule is met. Otherwise it shows as &ldquo;Unclear&rdquo; for you to check. Rule changes apply from the next call.</p>
+          <ul className="mt-3 space-y-2">
+            {v.outcomes.map((o, i) => {
+              const r = v.resultRules[o] ?? NEW_RULE;
+              return (
+                <li key={i} className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                  <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                    <div><label className="text-xs text-slate-600">Result</label><input className={input} value={o} maxLength={60} placeholder="Callback" aria-label={`Result ${i + 1} name`} onChange={e => renameResult(i, e.target.value)} /></div>
+                    <div><label className="text-xs text-slate-600">On the dashboard</label>
+                      <select className={input} value={r.group} disabled={!o} aria-label={`Result ${i + 1} group`} onChange={e => setRule(o, { group: e.target.value as Rule["group"] })}>
+                        <option value="act">We have something to do</option><option value="closed">Closed, nothing to do</option>
+                      </select></div>
+                    <button type="button" className="pb-2 text-sm text-red-700 hover:underline" onClick={() => set("outcomes", v.outcomes.filter((_, j) => j !== i))}>Remove</button>
+                  </div>
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-sm text-brand">Rule: <span className="text-slate-700">{r.when || "standard rule"}</span></summary>
+                    <label className="mt-2 block text-xs text-slate-600">Choose this only when</label>
+                    <textarea className={input} rows={2} maxLength={300} value={r.when} disabled={!o} aria-label={`Result ${i + 1}: choose only when`} onChange={e => setRule(o, { when: e.target.value })} />
+                    <label className="mt-2 block text-xs text-slate-600">Do not choose it when</label>
+                    <textarea className={input} rows={2} maxLength={300} value={r.notWhen} disabled={!o} aria-label={`Result ${i + 1}: do not choose when`} onChange={e => setRule(o, { notWhen: e.target.value })} />
+                    <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={r.proof} disabled={!o} onChange={e => setRule(o, { proof: e.target.checked })} />Only with the person&apos;s own words as proof</label>
+                  </details>
+                </li>);
+            })}
+          </ul>
         </section>
 
         <section className={card}>

@@ -1,5 +1,6 @@
-import { branchCond, type BranchIds } from "../auth/branch";
-import type { Q } from "../campaigns/common";
+import { ruleFor, UNCLEAR, type ResultRule } from "@botbricks/channels";
+import { branchAllowed, branchCond, type BranchIds } from "../auth/branch";
+import { assertWrite, audit, isUuid, UserError, type Ctx, type Db, type Q } from "../campaigns/common";
 import { getFields } from "../results/queries";
 import { toCsv } from "../results/pivot";
 
@@ -17,7 +18,7 @@ export const GROUPS: { key: GroupKey; title: string; hint: string }[] = [
 export interface Bucket { key: string; label: string; group: GroupKey; hint?: string; count: number }
 
 const DNC = /do.?not.?(call|contact)|opt(ed)?.?out/i;
-const SAYS_NO = /not.?interested|no eligible|not eligible|wrong number|declin|refus/i;
+const UNCLEAR_BUCKET = { label: "Unclear, please check", group: "act" as GroupKey, hint: "We could not prove a result from what was said" };
 const FIXED: Record<string, Omit<Bucket, "count" | "key">> = {
   dnc: { label: "Do not call", group: "no", hint: "Asked us to stop" },
   silent: { label: "Picked up, no result", group: "open", hint: "Hung up early or gave no clear answer" },
@@ -26,7 +27,20 @@ const FIXED: Record<string, Omit<Bucket, "count" | "key">> = {
   new: { label: "Not called yet", group: "open" },
 };
 const outcomeKey = (outcome: string) => `o:${outcome}`;
-const outcomeBucket = (outcome: string) => ({ key: outcomeKey(outcome), label: outcome, group: (SAYS_NO.test(outcome) ? "no" : "act") as GroupKey });
+/** The business's own rule decides whether there is still something to do; without one, the result's name does. */
+const outcomeBucket = (outcome: string, rules?: Record<string, ResultRule>) => outcome === UNCLEAR
+  ? { key: outcomeKey(outcome), ...UNCLEAR_BUCKET }
+  : { key: outcomeKey(outcome), label: outcome, group: (ruleFor(outcome, rules).group === "closed" ? "no" : "act") as GroupKey };
+/** Callbacks are time-bound so they come first, then people who asked for a person; unclear ones last. */
+const urgency = (label: string) => /call.?back/i.test(label) ? 0 : /person|human/i.test(label) ? 1 : label === UNCLEAR_BUCKET.label ? 3 : 2;
+
+const stem = (s: string) => s.toLowerCase().split(/\s+[-–—]\s+|[(:]/)[0]!.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** Older calls were saved under earlier wording ("Interested – link sent"): count them under today's name for it. */
+export function currentName(outcome: string, current: string[]): string {
+  if (outcome === UNCLEAR || current.includes(outcome)) return outcome;
+  const same = current.filter(c => stem(c) === stem(outcome));
+  return same.length === 1 ? same[0]! : outcome;
+}
 
 export interface PersonCall { id: string; status: string; outcome: string | null; summary: string | null; at: Date; actioned: boolean; tickable: boolean; values: Record<string, unknown> }
 
@@ -48,6 +62,8 @@ export interface Person {
   contactId: string; name: string; phone: string; details: Record<string, string>; bucket: string;
   calls: number; lastCallAt: Date | null; callId: string | null; summary: string | null;
   answers: { label: string; value: string }[]; actioned: boolean; tickable: boolean; onDncList: boolean;
+  /** Their own words behind the result, and the time they asked to be called back. */
+  said: string | null; callbackTime: string | null;
 }
 /** A column from the uploaded sheet that is worth filtering by (a few repeating values, e.g. branch or class). */
 export interface Facet { key: string; label: string; options: string[] }
@@ -69,7 +85,11 @@ function facetsOf(people: Person[]): Facet[] {
     .map(([key, set]) => ({ key, label: titleCase(key), options: [...set].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) }));
 }
 
-export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent_id: string }, branchIds?: BranchIds): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[] }> {
+export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent_id: string }, branchIds?: BranchIds): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[] }> {
+  const config = (await db.query(`select v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
+    where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId])).rows[0]?.config;
+  const current = Array.isArray(config?.outcomes) ? (config.outcomes as string[]) : [];
+  const rules = config?.resultRules as Record<string, ResultRule> | undefined;
   const queue = (await db.query(`select cc.id, cc.status, cc.contact_id, ct.name, ct.phone, ct.custom,
       exists (select 1 from dnc_entries d where d.tenant_id=$2 and d.phone=ct.phone) as on_dnc
     from campaign_contacts cc join contacts ct on ct.id=cc.contact_id and ct.tenant_id=$2
@@ -82,7 +102,11 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent
     from conversations v left join extracted_results er on er.conversation_id=v.id and er.tenant_id=$2
     where v.campaign_id=$1 and v.tenant_id=$2 and ${scope} order by v.created_at desc, v.id desc`, params)).rows;
   const callsBy = new Map<string, PersonCall[]>();
-  for (const r of rows) (callsBy.get(r.campaign_contact_id) ?? callsBy.set(r.campaign_contact_id, []).get(r.campaign_contact_id)!).push(r as PersonCall);
+  for (const r of rows) {
+    // "Completed" only says the call happened, so it is not a result.
+    if (r.outcome) r.outcome = /^completed$/i.test(r.outcome) ? null : current.length ? currentName(r.outcome, current) : r.outcome;
+    (callsBy.get(r.campaign_contact_id) ?? callsBy.set(r.campaign_contact_id, []).get(r.campaign_contact_id)!).push(r as PersonCall);
+  }
 
   const fields = await getFields(db, tenantId, c.agent_id);
   const people: Person[] = queue.map(q => {
@@ -97,18 +121,67 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent
       bucket, calls: calls.length, lastCallAt: calls[0]?.at ?? null, callId: call?.id ?? null, summary: call?.summary ?? null,
       answers: fields.filter(f => f.key in values).map(f => ({ label: f.label, value: show(values[f.key]) })),
       actioned: call?.actioned ?? false, tickable: call?.tickable ?? false, onDncList: q.on_dnc,
+      said: typeof call?.values?._said === "string" ? call.values._said : null,
+      callbackTime: Object.entries(values).find(([k]) => /call.?back/i.test(k))?.[1]?.toString() ?? null,
     };
   });
 
-  const config = (await db.query(`select v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
-    where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId])).rows[0]?.config;
-  const outcomes = [...(Array.isArray(config?.outcomes) ? (config.outcomes as string[]) : []),
-    ...people.filter(p => p.bucket.startsWith("o:")).map(p => p.bucket.slice(2))];
+  const outcomes = [...current, ...people.filter(p => p.bucket.startsWith("o:")).map(p => p.bucket.slice(2))];
   const defs = new Map<string, Omit<Bucket, "count">>();
-  for (const o of outcomes) if (!DNC.test(o)) defs.set(outcomeKey(o), outcomeBucket(o));
+  for (const o of outcomes) if (!DNC.test(o)) defs.set(outcomeKey(o), outcomeBucket(o, rules));
   for (const [key, b] of Object.entries(FIXED)) defs.set(key, { key, ...b });
-  const buckets = [...defs.values()].map(b => ({ ...b, count: people.filter(p => p.bucket === b.key).length }));
-  return { people, buckets, facets: facetsOf(people) };
+  const buckets = [...defs.values()].map(b => ({ ...b, count: people.filter(p => p.bucket === b.key).length }))
+    .sort((a, b) => (a.group === "act" && b.group === "act" ? urgency(a.label) - urgency(b.label) : 0));
+  return { people, buckets, facets: facetsOf(people), outcomes: current.length ? current : Object.keys(rules ?? {}) };
+}
+
+/** "after 5", "5 pm", "Evening around 5" -> minutes from midnight, for putting callbacks in order. Unknown times go last. */
+export function timeOrder(text: string | null): number {
+  const m = text?.match(/(\d{1,2})(?:[:.](\d{2}))?\s*([ap])?\.?m?/i);
+  if (!m) return 24 * 60 + 1;
+  let h = Number(m[1]);
+  // Calls happen from 9 AM to 9 PM, so a bare "5" means 5 in the evening.
+  if (m[3]?.toLowerCase() === "p" ? h < 12 : !m[3] && h < 9) h += 12;
+  return h * 60 + Number(m[2] ?? 0);
+}
+
+/**
+ * The list on screen. With nothing chosen it is the to-do list; a search looks through everyone.
+ * Other choices: "all", "done", one result ("o:..."), or a whole group ("group:...").
+ */
+export function view(people: Person[], buckets: Bucket[], f: PeopleFilter): Person[] {
+  if (!f.bucket) return f.q || f.follow ? people : toDo(people, buckets);
+  if (f.bucket === "all") return people;
+  if (f.bucket === "done") { const act = new Set(buckets.filter(b => b.group === "act").map(b => b.key)); return people.filter(p => act.has(p.bucket) && p.actioned); }
+  return [...inBucket(people, buckets, f.bucket)].sort((a, b) => Number(a.actioned) - Number(b.actioned) || timeOrder(a.callbackTime) - timeOrder(b.callbackTime));
+}
+
+/** What is still to be done: waiting people not ticked off, most urgent first. */
+export function toDo(people: Person[], buckets: Bucket[]): Person[] {
+  const rank = new Map(buckets.filter(b => b.group === "act").map((b, i) => [b.key, i]));
+  return people.filter(p => rank.has(p.bucket) && !p.actioned)
+    .sort((a, b) => rank.get(a.bucket)! - rank.get(b.bucket)! || timeOrder(a.callbackTime) - timeOrder(b.callbackTime));
+}
+
+/** A person fixes a wrong result. It wins over any later automatic reading. */
+export async function correctResult(db: Db, ctx: Ctx, conversationId: string, outcome: string): Promise<void> {
+  assertWrite(ctx);
+  if (!isUuid(conversationId)) throw new UserError("That call was not found.");
+  const v = (await db.query(`select v.agent_id, v.contact_id, v.campaign_contact_id, v.outcome, coalesce(v.branch_id, a.branch_id) as branch_id, ver.config
+    from conversations v join agents a on a.id=v.agent_id join agent_versions ver on ver.agent_id=a.id and ver.version=a.current_version
+    where v.id=$1 and v.tenant_id=$2`, [conversationId, ctx.tenantId])).rows[0];
+  if (!v || !branchAllowed(ctx.branchIds, v.branch_id)) throw new UserError("That call was not found.");
+  const allowed = Array.isArray(v.config?.outcomes) ? (v.config.outcomes as string[]) : [];
+  if (!allowed.includes(outcome)) throw new UserError("Choose one of the results listed.");
+  await db.query("update conversations set outcome=$3 where id=$1 and tenant_id=$2", [conversationId, ctx.tenantId, outcome]);
+  await db.query(`insert into extracted_results(tenant_id,conversation_id,agent_id,"values") values ($1,$2,$3,'{"_by":"person"}')
+    on conflict (conversation_id) do update set "values" = (coalesce(extracted_results."values",'{}'::jsonb) - '_said') || '{"_by":"person"}', actioned=false`, [ctx.tenantId, conversationId, v.agent_id]);
+  if (v.campaign_contact_id) await db.query("update campaign_contacts set last_outcome=$3 where id=$1 and tenant_id=$2 and status <> 'skipped_dnc'", [v.campaign_contact_id, ctx.tenantId, outcome]);
+  // Marking "do not call" by hand must also stop the calls.
+  if (DNC.test(outcome) && v.contact_id) await db.query(`insert into dnc_entries(tenant_id,phone,reason,branch_id)
+    select $1, c.phone, 'marked on the dashboard', $3::uuid from contacts c where c.id=$2 and c.tenant_id=$1
+      and not exists (select 1 from dnc_entries d where d.tenant_id=$1 and d.phone=c.phone)`, [ctx.tenantId, v.contact_id, v.branch_id]);
+  await audit(db, ctx, "results.corrected", "conversation", conversationId, { from: v.outcome, to: outcome });
 }
 
 export interface PeopleFilter { bucket?: string; q?: string; follow?: "open" | "done"; details: Record<string, string> }

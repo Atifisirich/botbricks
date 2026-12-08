@@ -5,7 +5,7 @@ import { createCampaignAction } from "./actions";
 
 interface Agent { id: string; name: string; status: string; hasVersion: boolean; currentVersion: number; expectedMinutes: number }
 interface ListOpt { id: string; name: string; contacts: number; segments: string[] }
-interface Estimate { contacts: number; blockedByDnc: number; billedMinutesEach: number; ratePaise: number; totalPaise: number; gstPaise: number; totalInclGstPaise: number; balancePaise: number; balanceAfterPaise: number; shortfallPaise: number; sufficient: boolean; rateSource: string }
+interface Estimate { missing?: { key: string; missing: number }[]; contacts: number; blockedByDnc: number; billedMinutesEach: number; ratePaise: number; totalPaise: number; gstPaise: number; totalInclGstPaise: number; balancePaise: number; balanceAfterPaise: number; shortfallPaise: number; sufficient: boolean; rateSource: string }
 
 const inr = (p: number | string) => formatInr(p);
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
@@ -44,11 +44,11 @@ export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise,
   useEffect(() => {
     if (step !== 3 || !listId) return;
     let live = true; setEst(null); setEstErr(null);
-    fetch(`/campaigns/new/estimate?${new URLSearchParams({ listId, tag, minutes: String(minutes) })}`).then(async r => {
+    fetch(`/campaigns/new/estimate?${new URLSearchParams({ listId, tag, agentId, minutes: String(minutes) })}`).then(async r => {
       const b = await r.json(); if (!live) return; if (!r.ok) setEstErr(b.error ?? "Could not estimate the cost."); else setEst(b);
     }).catch(() => live && setEstErr("Could not estimate the cost. Please try again."));
     return () => { live = false; };
-  }, [step, listId, tag, minutes]);
+  }, [step, listId, tag, agentId, minutes]);
 
   const errors: string[][] = [
     [!name.trim() && "Give the campaign a name.", !agentId && "Choose an agent.", !listId && "Choose a contact list."].filter(Boolean) as string[],
@@ -129,6 +129,13 @@ export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise,
               {!est.sufficient && <p className="text-xs text-red-700">Your wallet may run out before the campaign finishes. Calls stop automatically when the balance is used up; top up to keep going.</p>}
             </div>)}
         </div>
+        {!!est?.missing?.length && (
+          <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="font-medium">Some details the agent says are missing from this list</p>
+            <ul className="mt-1 list-disc pl-5">{est.missing.map(m => <li key={m.key}>{m.key.replaceAll("_", " ")}: missing for {m.missing} of {est.contacts} people</li>)}</ul>
+            <p className="mt-1">The agent skips a missing detail, which can sound odd. Add the column to your sheet and upload it again, or tick below to go ahead.</p>
+            <label className="mt-2 flex items-center gap-2"><input type="checkbox" required={step === 3} /> Save anyway</label>
+          </div>)}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="startNow" value="1" /> Start calling as soon as it is saved</label>
       </section>
 

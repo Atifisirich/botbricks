@@ -21,7 +21,7 @@ async function register(over = {}) {
 
 beforeEach(async () => {
   hooks = []; hookStatus = [];
-  const f = fakes({ replies: ["Thanks, bye. [END]"], extraction: JSON.stringify({ fields: { will_pay: true }, outcome: "promised" }) });
+  const f = fakes({ replies: ["Thanks, bye. [END]"], extraction: JSON.stringify({ fields: { will_pay: true }, outcome: "promised", evidence: "I will pay" }) });
   srv = createVoiceServer({
     secret: SECRET, publicUrl: "https://voice.example.com", resultWebhookUrl: "https://app.example.com/hook", providersFor: () => f.providers,
     sleep: async () => undefined, webhookBaseDelayMs: 1,

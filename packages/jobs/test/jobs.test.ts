@@ -160,14 +160,14 @@ describe("post-call reading", () => {
     await processResult(pool, conv.id, { providerRef: conv.provider_ref, status: "completed", turns: [{ role: "agent", text: "When can you pay?", at: "x" }, { role: "user", text: "On 10th December", at: "x" }],
       extracted: {}, usage: { unit: "minute", rawSeconds: 40, connected: true, providerCostPaise: 0 }, startedAt: NOW.toISOString(), endedAt: NOW.toISOString() }, NOW);
     let prompt = "";
-    const llm = { json: async (r: { system: string; user: string }) => { prompt = r.user; return { extracted: { promise_date: "2026-12-10", made_up: "x" }, outcome: "promised", summary: "Will pay on 10 Dec.", sentiment: 0.4, next_step: "Remind on 9 Dec" }; } };
+    const llm = { json: async (r: { system: string; user: string }) => { prompt = r.user; return { extracted: { promise_date: "2026-12-10", made_up: "x" }, outcome: "promised", evidence: "On 10th December", summary: "Will pay on 10 Dec.", sentiment: 0.4, next_step: "Remind on 9 Dec" }; } };
     expect(await analyzeConversation(pool, null, conv.id)).toBe("skipped_no_ai");
     expect(await analyzeConversation(pool, llm, conv.id)).toBe("analyzed");
     expect(prompt).toContain("<transcript>");
     const c = (await pool.query("select outcome, summary, sentiment from conversations where id=$1", [conv.id])).rows[0];
     expect(c).toMatchObject({ outcome: "Promised", summary: "Will pay on 10 Dec." }); expect(Number(c.sentiment)).toBe(0.4);
     const e = (await pool.query(`select "values" v, next_step from extracted_results where conversation_id=$1`, [conv.id])).rows[0];
-    expect(e.v).toEqual({ promise_date: "2026-12-10" }); expect(e.next_step).toBe("Remind on 9 Dec");
+    expect(e.v).toEqual({ promise_date: "2026-12-10", _said: "On 10th December" }); expect(e.next_step).toBe("Remind on 9 Dec");
     expect(await analyzeConversation(pool, llm, conv.id)).toBe("skipped_done");   // already read; force re-reads
     expect(await analyzeConversation(pool, llm, conv.id, { force: true })).toBe("analyzed");
   });
