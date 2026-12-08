@@ -33,6 +33,32 @@ describe("opening", () => {
   });
 });
 
+describe("recording notice in the introduction", () => {
+  const over = { openingLine: "Hello!", instructions: "Say: I am Asha, on a recorded line." };
+  it("keeps it out of the opening and tells the model to say it", async () => {
+    const { f, engine } = make({ texts: ["yes"] }, over);
+    void engine.start(); await tick(500);
+    expect(f.spoken[0]).toBe("Hello!");
+    await say(engine); await tick(500);
+    expect(f.chatCalls[0]![0]!.content).toContain("recorded line");
+    await engine.end("remote_hangup");
+  });
+  it("says it itself if the model never does, once", async () => {
+    const { f, engine } = make({ texts: ["yes"], replies: ["Which class?"] }, over);
+    void engine.start(); await tick(500);
+    for (let i = 0; i < 4; i++) { await say(engine); await tick(1000); }
+    expect(f.spoken.filter((s) => /recorded/i.test(s))).toEqual(["Just so you know, this call is recorded."]);
+    await engine.end("remote_hangup");
+  });
+  it("stays quiet when the model said it", async () => {
+    const { f, engine } = make({ texts: ["yes"], replies: ["I am Asha, on a recorded line. One minute?", "Which class?"] }, over);
+    void engine.start(); await tick(500);
+    for (let i = 0; i < 4; i++) { await say(engine); await tick(1000); }
+    expect(f.spoken.some((s) => s.startsWith("Just so you know"))).toBe(false);
+    await engine.end("remote_hangup");
+  });
+});
+
 describe("audio out", () => {
   it("hints only names, and listens again when all it heard was a hinted word", async () => {
     const { f, engine } = make({}, { openingLine: "Hello?" });

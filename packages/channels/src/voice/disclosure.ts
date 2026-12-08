@@ -2,11 +2,15 @@
 export const AI_DISCLOSURE = "automated assistant";
 /** Accepts "automated assistant", "automated AI assistant" and "AI assistant". */
 const DISCLOSURE_RE = /automated\s+(ai\s+)?assistant|\bAI\s+assistant/i;
+/** A script that has the agent introduce itself "on a recorded line" gives the notice there, not in the opening line. */
+export const noticeInScript = (script?: string) => /\bon a recorded line\b/i.test(script ?? "");
+/** Whether spoken words tell the person about recording (the word is usually said in English in Hindi and Telugu too). */
+export const mentionsRecording = (text: string) => /record|रिकॉर्ड|रिकार्ड|రికార్డ/i.test(text);
 /** Adds the recording notice when the call is recorded. The name is kept for its callers. */
-export function enforceDisclosure(opening: string, businessName: string, recording: boolean): string {
+export function enforceDisclosure(opening: string, businessName: string, recording: boolean, script?: string): string {
   let line = opening.trim();
   if (!line) line = `Hello, this is a call from ${businessName}.`;
-  if (recording && !/record/i.test(line)) line += " This call may be recorded.";
+  if (recording && !mentionsRecording(line) && !noticeInScript(script)) line += " This call may be recorded.";
   return line;
 }
 export function hasDisclosure(opening: string) { return DISCLOSURE_RE.test(opening); }

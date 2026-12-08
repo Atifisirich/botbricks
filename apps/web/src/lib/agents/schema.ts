@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { toE164IN } from "@botbricks/core";
-import { enforceDisclosure, hasDisclosure, mainVoiceFor } from "@botbricks/channels";
+import { enforceDisclosure, hasDisclosure, mainVoiceFor, noticeInScript } from "@botbricks/channels";
 
 /** Plain-English error that is safe to show to end users. */
 export class AppError extends Error {
@@ -82,13 +82,13 @@ export interface NormalizeCtx { businessName: string; recording?: boolean; /** L
 /** Looser than hasDisclosure(): also accepts the "automated AI assistant" wording our templates use, so we do not double-disclose. */
 export function isDisclosed(line: string) { return hasDisclosure(line) || /\bautomated\s+(ai\s+)?(voice\s+)?assistant\b|\bAI\s+assistant\b/i.test(line); }
 /** The opening line with the recording notice added when calls are recorded. Saying it is AI is the business's choice. */
-export function ensureDisclosure(opening: string, businessName: string, recording = true): string {
+export function ensureDisclosure(opening: string, businessName: string, recording = true, script?: string): string {
   if (isDisclosed(opening)) {
     let line = opening.trim();
-    if (recording && !/record/i.test(line)) line += " This call may be recorded.";
+    if (recording && !/record/i.test(line) && !noticeInScript(script)) line += " This call may be recorded.";
     return line;
   }
-  return enforceDisclosure(opening, businessName, recording);
+  return enforceDisclosure(opening, businessName, recording, script);
 }
 
 function fieldProblems(fields: FieldInput[]): string[] {
@@ -135,7 +135,7 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
     name: d.name, description: d.description, knowledgeText: d.knowledgeText,
     config: {
       job: d.job, voiceId: d.languageVoices[d.languages[0]!] ? mainVoiceFor(d.languageVoices[d.languages[0]!]!, d.languages) : d.voiceId, languages: [...new Set(d.languages)],
-      languageVoices: Object.fromEntries(Object.entries(d.languageVoices).filter(([l, id]) => id && d.languages.includes(l as never))), openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true),
+      languageVoices: Object.fromEntries(Object.entries(d.languageVoices).filter(([l, id]) => id && d.languages.includes(l as never))), openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true, d.instructions),
       instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields, details: d.details,
       // A rule with nothing written in it falls back to the standard one.
       resultRules: Object.fromEntries(outcomes.flatMap(o => d.resultRules[o]?.when ? [[o, d.resultRules[o]!]] : [])),

@@ -5,7 +5,7 @@
  */
 import { englishNumbers } from "./numbers";
 import {
-  isOptOut, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage,
+  isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
@@ -15,7 +15,7 @@ import {
 import { extractFromTranscript } from "./extract";
 import { nextLanguage, preferredLanguage } from "./language";
 import { Player } from "./player";
-import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, openingLine, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
+import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
 
 export const RATE = 16000;
 
@@ -130,6 +130,7 @@ export class CallEngine {
   private speechStarts = 0;
   private doNotContact = false; private voicemail = false; private silences = 0; private failures = 0; private userTurns = 0;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private owesNotice = false;
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -139,6 +140,7 @@ export class CallEngine {
     this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs, endSilenceMs: this.cfg.endSilenceMs });
     this.lang = d.ctx.agent.languages[0] ?? "en";
     this.opening = openingLine(d.ctx);
+    this.owesNotice = noticePending(d.ctx, this.opening);
     this.system = buildSystemPrompt(d.ctx, this.opening, Math.max(1, Math.round(d.ctx.agent.maxDurationSec / 60)));
     this.player = new Player((f) => d.transport.sendFrame(f), this.now);
     this.done = new Promise((r) => (this.resolveDone = r));
@@ -378,6 +380,11 @@ export class CallEngine {
       for (const h of held.splice(0)) say(h);
     };
     try {
+      // The introduction should have said the call is recorded. If two replies went by without it, say it ourselves.
+      if (this.owesNotice && this.userTurns >= 3) {
+        if (this.transcript.some((t) => t.role === "agent" && mentionsRecording(t.text))) this.owesNotice = false;
+        else say(pick(RECORDED, this.lang));
+      }
       for await (const delta of this.d.providers.chat.stream(messages, signal)) {
         if (signal.aborted) break;
         if (delta.usage) { this.llm.push(delta.usage); continue; }

@@ -86,7 +86,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
     if (!r.ok) { setHearError(r.message); return; }
     if (audio.current) { audio.current.src = r.audio; void audio.current.play().catch(() => setHearError("Your browser blocked the sound. Press Hear it again.")); }
   };
-  const disclosed = /record/i.test(v.openingLine);
+  // "on a recorded line" in the steps means the agent gives the notice when it introduces itself.
+  const disclosed = /record/i.test(v.openingLine) || /\bon a recorded line\b/i.test(v.instructions);
 
   const openRef = useRef<HTMLTextAreaElement>(null), insRef = useRef<HTMLTextAreaElement>(null);
   const insert = (k: "openingLine" | "instructions", ref: React.RefObject<HTMLTextAreaElement | null>, key: string) => {
