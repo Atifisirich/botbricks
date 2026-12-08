@@ -35,7 +35,7 @@ describe("which voice speaks", () => {
   });
   it("keeps the gender across languages, on Plivo wherever it has that voice", () => {
     const ritika = "koyal:Hiqcy02wuf8a4sCMcdNO";
-    const plan = (chosen: string | undefined, langs: string[]) => langs.map((l) => { const v = voiceLabel(voiceForLanguage(chosen, l, langs)); return `${v.name}/${v.vendor}`; });
+    const plan = (chosen: string | undefined, langs: string[]) => langs.map((l) => { const id = voiceForLanguage(chosen, l, langs); return `${voiceLabel(id).name}/${id.startsWith("koyal:") ? "Plivo" : "Sarvam"}`; });
     expect(plan(ritika, ["en", "hi", "kn", "ta"])).toEqual(["Prerna/Plivo", "Ritika/Plivo", "Bhavana/Plivo", "Nandhini/Plivo"]);
     expect(plan(undefined, ["en", "hi", "te"])).toEqual(["Karan/Plivo", "Aman/Plivo", "Pavan/Plivo"]);
     expect(plan(undefined, ["en", "hi"])).toEqual(["Prerna/Plivo", "Ritika/Plivo"]);
@@ -48,8 +48,8 @@ describe("which voice speaks", () => {
     expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
     expect(plan("set:edcruiter", ["en", "hi", "te"])).toEqual(["Aparna/Sarvam", "Sanchita/Sarvam", "Kavitha/Sarvam"]);
     expect(needsFemaleTelugu("set:edcruiter", ["te"])).toBe(true);
-    expect(languageVoiceOptions("hi", "sarvam").every((v) => v.best && v.id.includes("_hi_"))).toBe(true);
-    expect(languageVoiceOptions("hi", "plivo").every((v) => v.vendor === "Plivo")).toBe(true);
+    expect(languageVoiceOptions("hi", "sarvam").every((v) => v.id.includes("_hi_"))).toBe(true);
+    expect(languageVoiceOptions("hi", "plivo").every((v) => v.id.startsWith("koyal:"))).toBe(true);
     expect(mainVoiceFor("rahul_hi_conversational", ["hi"])).toBe("set:male");
     expect(allowedLanguageVoices({ hi: "rahul_hi_conversational", te: "x" }, ["hi", "te"], "sarvam")).toEqual({ hi: "rahul_hi_conversational" });
     expect(voiceSpeaks(ritika, "en")).toBe(false);

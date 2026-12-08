@@ -43,7 +43,8 @@ const SARVAM_BEST: [id: string, name: string, gender: "female" | "male", lang: s
   ["chaitra_kn_conversation", "Chaitra", "female", "kn"], ["chetan_kn_conversation", "Chetan", "male", "kn"],
   ["gokul_ta_narration", "Gokul", "male", "ta"], ["vijay_ta_narration", "Vijay", "male", "ta"],
 ];
-export interface LanguageVoice { id: string; name: string; gender: "female" | "male"; vendor: "Sarvam" | "Plivo"; best: boolean }
+/** What a business sees when choosing: a name and a gender, never who supplies the voice. */
+export interface LanguageVoice { id: string; name: string; gender: "female" | "male" }
 export const CALL_VOICE_MALE = `${SET_PREFIX}male`;
 const multiGender = (voiceId: string | undefined): "female" | "male" | undefined =>
   (voiceId && SETS[voiceId]?.gender) || (["female", "male"] as const).find((g) => SARVAM_V3[g].some((n) => MULTI_PREFIX + n === voiceId));
@@ -127,13 +128,13 @@ export function voiceForLanguage(chosen: string | undefined, lang: string, langu
 /** The all-language voice of the same gender: what speaks when Plivo cannot. */
 export const backupVoiceFor = (voiceId: string): string => (voiceGender(voiceId, []) === "male" ? MULTI_MALE : MULTI_FEMALE);
 
-/** Name and vendor of a voice, for showing which voice speaks which language. */
-export function voiceLabel(voiceId: string): { name: string; vendor: "Plivo" | "Sarvam" } {
+/** Name of a voice, for showing which voice speaks which language. */
+export function voiceLabel(voiceId: string): { name: string } {
   const k = KOYAL.find((v) => KOYAL_PREFIX + v[0] === voiceId);
-  if (k) return { name: k[1], vendor: "Plivo" };
+  if (k) return { name: k[1] };
   const female = FEMALE_TELUGU.find(([id]) => id === voiceId);
   const name = female ? female[1].split(",")[0]! : voiceId.startsWith(MULTI_PREFIX) ? title(voiceId.slice(MULTI_PREFIX.length)) : /^[a-z]+_[a-z]{2,4}_/.test(voiceId) ? title(voiceId.split("_")[0]!) : voiceId;
-  return { name, vendor: "Sarvam" };
+  return { name };
 }
 
 /** Sarvam speaker for a language, "" meaning the model's own default. */
@@ -166,7 +167,7 @@ export const sarvamEngineVoice = (voiceId: string | undefined, languages: string
 
 export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo[] {
   return [
-    { id: SARVAM_DEFAULT_VOICE_ID, name: "Automatic (Plivo voices, same gender in every language)", languages: SARVAM_LANGUAGES },
+    { id: SARVAM_DEFAULT_VOICE_ID, name: "Automatic (same gender in every language)", languages: SARVAM_LANGUAGES },
     ...Object.entries(SETS).map(([id, s]) => ({ id, name: s.name, languages: SARVAM_LANGUAGES })),
     ...KOYAL.map(([id, name, gender, lang, language]) => ({ id: KOYAL_PREFIX + id, name: `${name} (${gender}, ${language})`, languages: [lang] })),
     ...(opts.femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name: `${name} (female, Telugu)`, languages: ["te", "en"] })) : []),
@@ -175,9 +176,9 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
 
 /** The voices that can speak one language on this business's calls. */
 export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
-  if (engine === "sarvam") return SARVAM_BEST.filter((v) => v[3] === lang).map(([id, name, gender]) => ({ id, name, gender, vendor: "Sarvam" as const, best: true }));
-  const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2], vendor: "Plivo" as const, best: false }));
-  const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const, vendor: "Sarvam" as const, best: true })) : [];
+  if (engine === "sarvam") return SARVAM_BEST.filter((v) => v[3] === lang).map(([id, name, gender]) => ({ id, name, gender }));
+  const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
+  const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const })) : [];
   return [...koyal, ...te];
 }
 /** Keeps only the voices picked per language that can really speak it on this business's calls. */

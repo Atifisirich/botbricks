@@ -21,7 +21,7 @@ export interface BuilderInitial {
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
 }
 export interface VoiceOption { id: string; name: string; languages: string[]; sampleUrl?: string }
-export interface LanguageVoiceOption { id: string; name: string; gender: "female" | "male"; vendor: string; best: boolean }
+export interface LanguageVoiceOption { id: string; name: string; gender: "female" | "male" }
 
 const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:bg-slate-100";
 const label = "block text-sm font-medium text-slate-700";
@@ -126,7 +126,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                           <option value="">Automatic{plan?.[l] ? `: ${plan[l]}` : ""}</option>
                           {(["female", "male"] as const).filter(g => opts.some(o => o.gender === g)).map(g => (
                             <optgroup key={g} label={g === "female" ? "Female" : "Male"}>
-                              {opts.filter(o => o.gender === g).map(o => <option key={o.id} value={o.id}>{o.name} · {o.best ? "Sarvam best" : o.vendor}</option>)}
+                              {opts.filter(o => o.gender === g).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
                             </optgroup>
                           ))}
                         </select>
@@ -167,8 +167,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <p className="font-medium">Who speaks each language</p>
                   <ul className="mt-1 space-y-0.5">{v.languages.filter(l => plan[l]).map(l => <li key={l} className="flex justify-between gap-3"><span>{LANGUAGES.find(x => x.code === l)?.label}</span><span>{plan[l]}</span></li>)}</ul>
-                  {voiceEngine === "sarvam" ? <p className="mt-1 text-slate-500">Your calls are set to Sarvam voices. Each set has one voice per language, all the same gender. Use Hear it to compare.</p>
-                    : v.languages.length > 1 && <p className="mt-1 text-slate-500">The gender stays the same. Plivo voices speak one language each; choose Shubh or Ishita to keep one voice throughout (costs more).</p>}
+                  {voiceEngine === "sarvam" ? <p className="mt-1 text-slate-500">Each set has one voice per language, all the same gender. Use Hear it to compare.</p>
+                    : v.languages.length > 1 && <p className="mt-1 text-slate-500">The gender stays the same in every language. Use Hear it to compare.</p>}
                 </div>
               )}
             </div>
@@ -201,7 +201,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             <Slider id="pitch" title="Pitch" low="Deeper" high="Higher" min={-0.5} max={0.5} normal={0} value={v.voiceTuning.pitch} disabled={!sarvamVoice} onChange={tune("pitch")} />
             <Slider id="expr" title="Expressiveness" low="Steady" high="Lively" min={0.1} max={1} normal={0.6} value={v.voiceTuning.expressiveness} disabled={!sarvamVoice} onChange={tune("expressiveness")} />
           </div>
-          {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">Plivo voices can change speed and loudness only. For pitch and expressiveness choose one of the "call voices".</p>}
+          {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">This voice can change speed and loudness only.</p>}
         </section>
 
         <section className={card}>

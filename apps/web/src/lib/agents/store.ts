@@ -22,7 +22,7 @@ export const listVoices = async (tenantId?: string): Promise<VoiceInfo[]> => {
   const live = (process.env.VOICE_PROVIDER || "mock").trim().toLowerCase();
   if (live === "pipeline") {
     const voices = pipelineVoices({ femaleTelugu: tenantId ? await femaleTeluguAllowed(pool, tenantId) : false });
-    if (tenantId && (await voiceEngineFor(pool, tenantId)) === "sarvam") return voices.map(v => v.id === "sarvam-default" ? { ...v, name: "Automatic (Sarvam call voices, same gender in every language)" } : v);
+    if (tenantId && (await voiceEngineFor(pool, tenantId)) === "sarvam") return voices.map(v => v.id === "sarvam-default" ? { ...v, name: "Automatic (same gender in every language)" } : v);
     return voices;
   }
   if (live === "sarvam") return sarvamVoices(process.env).map(({ id, name, languages }) => ({ id, name, languages }));
@@ -35,7 +35,7 @@ export function voicePlans(voices: VoiceInfo[], languages: readonly string[], en
   const table = (picked: string[]) => Object.fromEntries(["", ...voices.map(v => v.id)].map(id => {
     const chosen = id && id !== "sarvam-default" ? id : undefined;
     const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, picked) : chosen;
-    return [id, Object.fromEntries(languages.map(l => { const v = voiceLabel(voiceForLanguage(speaks, l, picked)); return [l, `${v.name} (${v.vendor})`]; }))];
+    return [id, Object.fromEntries(languages.map(l => { const v = voiceLabel(voiceForLanguage(speaks, l, picked)); return [l, v.name]; }))];
   }));
   return { withTelugu: table(["te"]), without: table([]) };
 }

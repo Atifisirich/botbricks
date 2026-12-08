@@ -42,7 +42,8 @@ describe("voice engine switch", () => {
     await saveAgent(ctx(), agent, form(["en", "te"]));
     expect(await spoken()).toBe("set:edcruiter");
     const plan = voicePlans(await listVoices(tenant), ["en", "te"], "sarvam")!;
-    expect(plan.withTelugu[RITIKA]).toEqual({ en: "Aparna (Sarvam)", te: "Kavitha (Sarvam)" });
+    expect(plan.withTelugu[RITIKA]).toEqual({ en: "Aparna", te: "Kavitha" });
+    expect(JSON.stringify(plan)).not.toMatch(/sarvam\)|plivo/i);
   });
   it("refuses unknown choices", async () => {
     await expect(setVoiceEngine(pool, admin, null, "default")).rejects.toThrow(/Plivo or Sarvam/);
