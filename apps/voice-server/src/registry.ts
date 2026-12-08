@@ -18,6 +18,7 @@ export const callContextSchema = z.object({
 export interface CallEntry {
   ctx: CallContext; registeredAt: number; plivoCallId?: string;
   recordingUrl?: string; finalized: boolean; seenEvents: Set<string>;
+  opening?: Promise<{ audio: Uint8Array; speaker: string }>;
 }
 
 /**

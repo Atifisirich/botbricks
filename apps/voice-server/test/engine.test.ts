@@ -34,6 +34,16 @@ describe("opening", () => {
 });
 
 describe("audio out", () => {
+  it("listens again in our language when the recogniser reports one we do not speak", async () => {
+    const { f, engine } = make({}, { languages: ["en", "hi"] });
+    const asked: string[] = [];
+    f.providers.stt.transcribe = async (_p, _r, o) => { asked.push(o.language); return o.language === "unknown" ? { text: "দাদা", language: "bn-IN" } : { text: "grade nine", language: o.language }; };
+    void engine.start(); await tick(500);
+    await say(engine); await tick(500);
+    expect(asked).toEqual(["unknown", "en-IN"]);
+    expect(engine.transcript.some((t) => t.text === "grade nine")).toBe(true);
+    await engine.end("remote_hangup");
+  });
   it("sends exact 640-byte frames paced at 20 ms", async () => {
     const { t, engine } = make({ ttsSamples: 3260 }); // 10.19 frames -> 11, last padded
     void engine.start(); await tick(1000);

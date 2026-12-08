@@ -28,9 +28,9 @@ export interface CallTransport {
 export interface EngineConfig {
   silenceTimeoutSec: number; maxSilences: number; bargeInMs: number; wrapUpGraceMs: number;
   /** Shortest sound treated as speech, and the least time between two "say that again" prompts. */
-  minSpeechMs: number; sorryGapMs: number;
+  minSpeechMs: number; sorryGapMs: number; /** Quiet after which the person is taken to have finished. */ endSilenceMs: number;
 }
-export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 400, sorryGapMs: 8_000 };
+export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 400, sorryGapMs: 8_000, endSilenceMs: 550 };
 
 export type EndReason = "agent_end" | "opt_out" | "max_duration" | "silence" | "remote_hangup" | "voicemail" | "error";
 export interface CallEnd { result: ConversationResult; doNotContact: boolean; reason: EndReason }
@@ -59,13 +59,33 @@ export function takeSpeakable(buffer: string, final: boolean): { sentences: stri
 }
 const clean = (l: string[]) => l.map((s) => s.replace(/[*_#`[\]]/g, "").trim()).filter(Boolean);
 
+export interface Spoken { audio: Uint8Array; speaker: string }
+/** One sentence in the agent's voice, as the bytes a call sends. */
+export async function speakLine(providers: VoiceProviders, ctx: CallContext, text: string, lang: string, signal?: AbortSignal, override?: string): Promise<Spoken> {
+  const chosen = override ?? ctx.agent.voiceId ?? "";
+  // "sarvam-default" is our placeholder for "no particular voice", not a speaker name.
+  const own = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID ? undefined : chosen;
+  // VOICE_TTS_SPEAKER_<LANG> overrides the automatic voice for a language, e.g. _HI.
+  const speaker = (!own && process.env[`VOICE_TTS_SPEAKER_${lang.toUpperCase()}`]) || voiceForLanguage(own, lang, ctx.agent.languages);
+  const speak = (s: string) => providers.tts.synthesize(text, { language: langCode(lang), speaker: s, rate: RATE, tune: ctx.agent.voiceTuning }, signal);
+  const pcm = await speak(speaker).catch((e: unknown) => {
+    // A voice the model does not know must not silence the call: use the model's own default.
+    if (!speaker || signal?.aborted || (e as { status?: number }).status !== 400) throw e;
+    return speak("");
+  });
+  return { audio: pcmToBytes(pcm), speaker };
+}
+
 export interface EngineDeps {
   ctx: CallContext; providers: VoiceProviders; transport: CallTransport;
   speaker?: string; config?: Partial<EngineConfig>; rates?: RateCard; now?: () => number;
+  /** The opening line, already being made since the phone was answered. */
+  opening?: Promise<Spoken>;
   log?: (msg: string, extra?: unknown) => void;
 }
 
 interface ActiveTurn { ctl: AbortController }
+interface Timing { quietSince: number; heardMs: number }
 
 export class CallEngine {
   readonly transcript: Turn[] = [];
@@ -92,7 +112,7 @@ export class CallEngine {
   constructor(private d: EngineDeps) {
     this.cfg = { ...DEFAULT_ENGINE_CONFIG, ...d.config };
     this.now = d.now ?? Date.now;
-    this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs });
+    this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs, endSilenceMs: this.cfg.endSilenceMs });
     this.lang = d.ctx.agent.languages[0] ?? "en";
     this.opening = openingLine(d.ctx);
     this.system = buildSystemPrompt(d.ctx, this.opening, Math.max(1, Math.round(d.ctx.agent.maxDurationSec / 60)));
@@ -113,7 +133,9 @@ export class CallEngine {
     // People say "hello" as they pick up; that must not swallow the opening.
     this.greeting = true;
     try {
-      await this.speakFixed(this.opening, ctl.signal);
+      const ready = await this.d.opening?.catch(() => undefined);
+      if (!ready) await this.speakFixed(this.opening, ctl.signal);
+      else if (!ctl.signal.aborted) { this.count(ready.speaker, this.opening); this.enqueueSpoken(ready.audio, this.opening, {}); }
       await this.player.whenIdle();
     } catch (e) {
       if (!ctl.signal.aborted) { this.d.log?.("opening failed", e instanceof Error ? e.message : e); await this.end("error"); return; }
@@ -152,14 +174,16 @@ export class CallEngine {
     this.clearSilence();
     try {
       this.usage.sttSeconds += pcm.length / RATE;
+      const quietSince = this.now();
       const { text, language } = await this.transcribe(pcm, ctl.signal);
       if (ctl.signal.aborted) return;
+      const timing = { quietSince, heardMs: this.now() - quietSince };
       if (!text) { await this.sayAgain(ctl); return; }
       this.pushTurn("user", text); this.userTurns++;
       if (this.multilingual) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language) ?? this.lang;
       if (this.userTurns <= 2 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
-      await this.respond(ctl);
+      await this.respond(ctl, timing);
     } catch (e) {
       if (ctl.signal.aborted) return;
       this.d.log?.("turn failed", e instanceof Error ? e.message : e);
@@ -186,7 +210,14 @@ export class CallEngine {
     const hints = [this.d.ctx.businessName, ...Object.values(this.d.ctx.vars)].filter((h) => h && h.length < 64).slice(0, 20);
     try {
       // With several languages the recogniser works out which one it is hearing.
-      const r = await this.d.providers.stt.transcribe(pcm, RATE, { language: this.multilingual ? "unknown" : langCode(this.lang), hints }, signal);
+      const hear = (language: string) => this.d.providers.stt.transcribe(pcm, RATE, { language, hints }, signal);
+      let r = await hear(this.multilingual ? "unknown" : langCode(this.lang));
+      // On a noisy line the recogniser may "hear" a language this agent does not speak, and write nonsense. Listen again in ours.
+      const detected = r.language?.slice(0, 2).toLowerCase();
+      if (this.multilingual && detected && detected !== "en" && detected !== "un" && !this.d.ctx.agent.languages.includes(detected)) {
+        this.usage.sttSeconds += pcm.length / RATE;
+        r = await hear(langCode(this.lang));
+      }
       return { text: r.text.trim(), language: r.language };
     } catch (e) {
       if (signal.aborted) throw e;
@@ -198,25 +229,20 @@ export class CallEngine {
   // --- speaking -----------------------------------------------------------------------------------
 
   private async synth(text: string, signal: AbortSignal): Promise<Uint8Array> {
-    const chosen = this.d.speaker ?? this.d.ctx.agent.voiceId ?? "";
-    // "sarvam-default" is our placeholder for "no particular voice", not a speaker name.
-    const own = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID ? undefined : chosen;
-    // VOICE_TTS_SPEAKER_<LANG> overrides the automatic voice for a language, e.g. _HI.
-    const speaker = (!own && process.env[`VOICE_TTS_SPEAKER_${this.lang.toUpperCase()}`]) || voiceForLanguage(own, this.lang, this.d.ctx.agent.languages);
-    const speak = (s: string) => this.d.providers.tts.synthesize(text, { language: langCode(this.lang), speaker: s, rate: RATE, tune: this.d.ctx.agent.voiceTuning }, signal);
-    const pcm = await speak(speaker).catch((e: unknown) => {
-      // A voice the model does not know must not silence the call: use the model's own default.
-      if (!speaker || signal.aborted || (e as { status?: number }).status !== 400) throw e;
-      return speak("");
-    });
+    const r = await speakLine(this.d.providers, this.d.ctx, text, this.lang, signal, this.d.speaker);
+    this.count(r.speaker, text);
+    return r.audio;
+  }
+  private count(speaker: string, text: string): void {
     if (speaker.startsWith(KOYAL_PREFIX)) this.usage.ttsKoyalChars += text.length;
     else if (speaker.startsWith(MULTI_PREFIX)) this.usage.ttsMultiChars += text.length;
     else this.usage.ttsChars += text.length;
-    return pcmToBytes(pcm);
   }
   /** Records the sentence in the transcript at the moment its first frame is sent, so interrupted speech is not claimed. */
-  private enqueueSpoken(audio: Uint8Array, text: string, spoken: { turn?: Turn }): void {
+  private enqueueSpoken(audio: Uint8Array, text: string, spoken: { turn?: Turn; timing?: Timing }): void {
     this.player.enqueue(audio, () => {
+      // How long the person waited after falling silent, to find what is slow.
+      if (!spoken.turn && spoken.timing) this.d.log?.("reply timing ms", { silenceWait: this.cfg.endSilenceMs, hearing: spoken.timing.heardMs, replying: this.now() - spoken.timing.quietSince - spoken.timing.heardMs });
       if (!spoken.turn) { spoken.turn = this.pushTurn("agent", text); } else spoken.turn.text += " " + text;
     });
   }
@@ -245,8 +271,8 @@ export class CallEngine {
   }
 
   /** One agent turn: stream the chat reply, speaking each sentence as soon as it is complete. */
-  private async respond(ctl: AbortController): Promise<void> {
-    const signal = ctl.signal, spoken: { turn?: Turn } = {};
+  private async respond(ctl: AbortController, timing?: Timing): Promise<void> {
+    const signal = ctl.signal, spoken: { turn?: Turn; timing?: Timing } = { timing };
     const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.multilingual ? `${this.clockNote()} (Reply in ${LANG_NAME[this.lang] ?? "English"}.)` : this.clockNote())];
     let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0;
     const say = (text: string) => {

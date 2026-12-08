@@ -5,7 +5,8 @@ import {
   type CallContext, type ConversationResult, type PlivoApi, type VoiceResultEnvelope,
 } from "@botbricks/channels";
 import { resample, wavWrap, type VoiceProviders } from "@botbricks/voice-engine";
-import { CallEngine, RATE, type CallEnd, type EngineConfig } from "./engine";
+import { CallEngine, RATE, speakLine, type CallEnd, type EngineConfig } from "./engine";
+import { openingLine } from "./prompt";
 import { deliverEnvelope } from "./deliver";
 import { CallRegistry, callContextSchema, previewSchema, type CallEntry } from "./registry";
 import { encodeClearAudio, encodePlayAudio, parseInbound, PcmReader } from "./wire";
@@ -116,6 +117,11 @@ export function createVoiceServer(d: ServerDeps) {
 
       if (url.pathname === "/plivo/answer") {
         // Idempotent: Plivo may fetch the answer URL again; it always gets the same XML.
+        // Make the opening line now, while the audio stream is still connecting, so the person is not met with silence.
+        if (!entry.opening) {
+          entry.opening = speakLine(d.providersFor(entry.ctx), entry.ctx, openingLine(entry.ctx), entry.ctx.agent.languages[0] ?? "en");
+          entry.opening.catch((e: unknown) => log("opening not ready", e instanceof Error ? e.message : e));
+        }
         const xml = buildStreamXml({ wssUrl: `${wsBase}/ws?${q(id)}`, ...(entry.ctx.recording ? { recordCallbackUrl: `${base}/plivo/recording?${q(id)}` } : {}), maxRecordSeconds: entry.ctx.agent.maxDurationSec + 60 });
         return send(res, 200, xml, "text/xml");
       }
@@ -174,7 +180,7 @@ export function createVoiceServer(d: ServerDeps) {
         streamId = m.streamId; callId = m.callId;
         if (callId) registry.bindCallId(callId, id);
         engine = new CallEngine({
-          ctx: entry.ctx, providers: d.providersFor(entry.ctx), config: d.engineConfig, now: d.now, log,
+          ctx: entry.ctx, providers: d.providersFor(entry.ctx), config: d.engineConfig, now: d.now, log, opening: entry.opening,
           transport: {
             sendFrame: (fr) => safe(encodePlayAudio(fr, streamId)),
             clearAudio: () => safe(encodeClearAudio(streamId)),
