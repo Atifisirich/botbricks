@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { pool } from "../../src/lib/db";
 import { AppError, ensureDisclosure, isDisclosed, normalizeAgentInput, slugifyKey, type AgentInput } from "../../src/lib/agents/schema";
-import { activateAgent, addKnowledgeDoc, createAgent, getAgent, listAgents, listTemplates, pauseAgent, saveAgent, type Ctx } from "../../src/lib/agents/store";
+import { activateAgent, addKnowledgeDoc, createAgent, getAgent, listAgents, listTemplates, pauseAgent, removeAgent, saveAgent, type Ctx } from "../../src/lib/agents/store";
 import { simulateCall } from "../../src/lib/agents/simulate";
 import { extractDocumentText } from "../../src/lib/agents/extract";
 
@@ -29,6 +29,8 @@ beforeAll(async () => {
   await pool.query("delete from entitlements where tenant_id=$1", [tenantC]);
 });
 afterAll(async () => { await pool.end(); });
+// A business has three agent slots; each test starts with all of them free.
+beforeEach(async () => { await pool.query("update agents set status='archived' where tenant_id = any($1)", [[tenantA, tenantB]]); });
 
 describe("opening line", () => {
   it("keeps the business's own words and adds only the recording notice", () => {
@@ -107,7 +109,7 @@ describe("activation limit", () => {
   });
   it("is race-safe: parallel activations never exceed the limit", async () => {
     const t = await mkTenant("Race Co", 1);
-    const ids = await Promise.all([1, 2, 3, 4].map(() => createAgent(ctx(t), {})));
+    const ids = await Promise.all([1, 2, 3].map(() => createAgent(ctx(t), {})));
     for (const id of ids) await saveAgent(ctx(t), id, valid());
     const res = await Promise.allSettled(ids.map(id => activateAgent(ctx(t), id)));
     expect(res.filter(r => r.status === "fulfilled")).toHaveLength(1);
@@ -232,5 +234,35 @@ describe("tenant isolation", () => {
   });
   it("rejects malformed agent ids without hitting the database", async () => {
     expect(await getAgent(tenantA, "not-a-uuid'; drop table agents;--")).toBeNull();
+  });
+});
+
+describe("three agent slots", () => {
+  it("refuses a fourth agent, even when asked at the same moment, until one is removed", async () => {
+    const t = await mkTenant("Slots Co", 3);
+    const res = await Promise.allSettled([1, 2, 3, 4, 5].map(() => createAgent(ctx(t), {})));
+    expect(res.filter(r => r.status === "fulfilled")).toHaveLength(3);
+    await expect(createAgent(ctx(t), {})).rejects.toThrow(/All 3 agent slots are in use/);
+    const first = (await listAgents(t)).agents[0]!.id;
+    await expect(removeAgent(ctx(t, "viewer"), first)).rejects.toThrow(/read-only/);
+    await expect(removeAgent(ctx(tenantB), first)).rejects.toThrow(/could not find/);
+    await removeAgent(ctx(t), first);
+    const l = await listAgents(t);
+    expect(l.slotsUsed).toBe(2);
+    expect(l.agents.some(a => a.id === first)).toBe(false);
+    await createAgent(ctx(t), {});
+    expect((await listAgents(t)).slotsUsed).toBe(3);
+  });
+  it("does not remove an agent that is calling, and stops its unfinished campaigns when it is removed", async () => {
+    const t = await mkTenant("Busy Co", 3);
+    const id = await createAgent(ctx(t), {});
+    await saveAgent(ctx(t), id, valid());
+    const list = (await pool.query("insert into contact_lists(tenant_id,name) values ($1,'L') returning id", [t])).rows[0].id;
+    const camp = (await pool.query("insert into campaigns(tenant_id,agent_id,agent_version,list_id,name,status) values ($1,$2,1,$3,'C','running') returning id", [t, id, list])).rows[0].id;
+    await expect(removeAgent(ctx(t), id)).rejects.toThrow(/calling right now/);
+    await pool.query("update campaigns set status='paused' where id=$1", [camp]);
+    await removeAgent(ctx(t), id);
+    expect((await pool.query("select status from campaigns where id=$1", [camp])).rows[0].status).toBe("stopped");
+    expect((await listAgents(t)).slotsUsed).toBe(0);
   });
 });

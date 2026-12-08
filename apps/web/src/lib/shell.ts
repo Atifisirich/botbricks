@@ -53,6 +53,7 @@ export const SETTINGS_NAV: NavItem[] = [
 export const ADMIN_NAV: NavItem[] = [
   { href: "/admin", label: "Control room", icon: "admin" },
   { href: "/admin/tenants", label: "Businesses", icon: "building" },
+  { href: "/admin/costs", label: "Call costs", icon: "billing" },
   { href: "/admin/finance", label: "Revenue", icon: "trend" },
   { href: "/admin/catalog", label: "Packs and prices", icon: "tag" },
   { href: "/admin/providers", label: "Voice providers", icon: "server" },

@@ -393,7 +393,11 @@ export class CallEngine {
     const result: ConversationResult = {
       providerRef: this.d.ctx.conversationId, status, turns: this.transcript, extracted: ext?.extracted ?? {},
       ...(outcome ? { outcome } : {}), ...(ext?.sentiment !== undefined ? { sentiment: ext.sentiment } : {}), ...(ext?.summary ? { summary: ext.summary } : {}),
-      usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round(cost.total * 100) },
+      usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round(cost.total * 100),
+        // Rupees to paise. Female Telugu and "automatic" calls can mix suppliers, so the voices label follows what spoke most.
+        costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),
+          ai: Math.round(cost.llm * 100), phone: Math.round(cost.phone * 100),
+          voices: this.usage.ttsKoyalChars >= this.usage.ttsChars + this.usage.ttsMultiChars ? "plivo" : "sarvam" } },
       startedAt: new Date(startedAtMs).toISOString(), endedAt: new Date(endedAtMs).toISOString(),
     };
     const end: CallEnd = { result, doNotContact: this.doNotContact, reason };

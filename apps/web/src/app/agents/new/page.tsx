@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
-import { listTemplates, type TemplateRow } from "@/lib/agents/store";
+import { agentSlotsUsed, listTemplates, type TemplateRow } from "@/lib/agents/store";
+import { AGENT_SLOTS } from "@botbricks/core";
 import { allowedBranches } from "@/lib/auth/branch";
 import { pool } from "@/lib/db";
 import { createAgentAction } from "../actions";
@@ -23,6 +24,7 @@ function Card({ t, branchId }: { t: TemplateRow; branchId?: string }) {
 export default async function NewAgent({ searchParams }: { searchParams: Promise<{ error?: string; branch?: string }> }) {
   const sp = await searchParams, s = await getSession();
   if (s.role === "viewer") redirect("/agents?error=" + encodeURIComponent("Your role is read-only. Ask an admin or agent manager to create agents."));
+  if (await agentSlotsUsed(pool, s.tenantId) >= AGENT_SLOTS) redirect("/agents?error=" + encodeURIComponent(`All ${AGENT_SLOTS} agent slots are in use. Remove an agent to create another.`));
   const { mine, others } = await listTemplates(s.tenantId);
   // Branch-restricted members: the agent is created in their branch (one branch: automatic; several: they pick via ?branch=).
   const branches = s.branchIds.length ? await allowedBranches(pool, s.tenantId, s.branchIds) : [];

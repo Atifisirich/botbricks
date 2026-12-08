@@ -1,21 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
-import { canAddUser, type Entitlement } from "@botbricks/core";
+import { canAddUser, SEATS_PER_BUSINESS, type Entitlement } from "@botbricks/core";
 import { EMAIL_RE, UserError, isRole, isUuid, normEmail, tx, writeAudit, type Actor, type Q, type Role } from "./common";
 import { ensureProfile } from "./tenancy";
 import type { AuthUser } from "./identity";
 
 export const INVITE_TTL_DAYS = 7;
-/** A tenant with no active pack yet gets exactly one seat (the owner). */
-export const NO_PACK_MAX_USERS = 1;
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
-/** Tenant-wide entitlement: the most generous unexpired product entitlement; one seat when nothing is bought yet. */
+/** Tenant-wide entitlement: the most generous unexpired product entitlement. Seats are the same for every business. */
 export async function tenantEntitlement(q: Q, tenantId: string, now = new Date()): Promise<Entitlement> {
   const r = (await q.query("select max_active_agents,max_users,max_concurrent,expires_at from entitlements where tenant_id=$1 and (expires_at is null or expires_at > $2)", [tenantId, now])).rows;
-  if (!r.length) return { maxActiveAgents: 0, maxUsers: NO_PACK_MAX_USERS, maxConcurrentCalls: 0, expiresAt: null };
+  if (!r.length) return { maxActiveAgents: 0, maxUsers: SEATS_PER_BUSINESS, maxConcurrentCalls: 0, expiresAt: null };
   return {
-    maxActiveAgents: Math.max(...r.map(x => Number(x.max_active_agents))), maxUsers: Math.max(...r.map(x => Number(x.max_users))),
+    maxActiveAgents: Math.max(...r.map(x => Number(x.max_active_agents))), maxUsers: SEATS_PER_BUSINESS,
     maxConcurrentCalls: Math.max(...r.map(x => Number(x.max_concurrent))), expiresAt: null,
   };
 }
@@ -40,7 +38,7 @@ async function checkBranches(q: Q, tenantId: string, ids: string[]): Promise<str
   return clean;
 }
 
-/** Invite by email (tenant_admin only; the caller checks the role). Enforces entitlement max_users incl. pending invites. */
+/** Invite by email (tenant_admin only; the caller checks the role). Enforces the seat limit, pending invites included. */
 export async function inviteMember(db: Pool, actor: Actor, i: { email: string; role: string; branchIds?: string[] }, now = new Date()): Promise<{ token: string; invitationId: string; email: string }> {
   const email = normEmail(i.email);
   if (!EMAIL_RE.test(email)) throw new UserError("Enter a valid email address.");
@@ -56,7 +54,7 @@ export async function inviteMember(db: Pool, actor: Actor, i: { email: string; r
     const seats = Number((await c.query(
       "select (select count(*) from memberships where tenant_id=$1) + (select count(*) from invitations where tenant_id=$1 and accepted_at is null and expires_at > $2) as n", [tenantId, now])).rows[0].n);
     const ok = canAddUser(ent, seats);
-    if (!ok.ok) throw new UserError(`${ok.reason} Upgrade your pack to add more people.`);
+    if (!ok.ok) throw new UserError(`${ok.reason} Remove someone, or cancel a pending invitation, to add another.`);
     const token = randomBytes(32).toString("base64url");
     const expires = new Date(now.getTime() + INVITE_TTL_DAYS * 86_400_000);
     const id = (await c.query("insert into invitations(tenant_id,email,role,branch_ids,token_hash,invited_by,expires_at) values ($1,$2,$3,$4,$5,$6,$7) returning id",

@@ -9,6 +9,7 @@ export const metadata = { title: "Control room" };
 
 const SECTIONS = [
   { href: "/admin/tenants", title: "Businesses", body: "Status, wallets, impersonation and limits for every customer." },
+  { href: "/admin/costs", title: "Call costs", body: "Every call: what Sarvam and Plivo cost you, averages and profit by business." },
   { href: "/admin/finance", title: "Revenue and margins", body: "Collections, provider cost and margin by product." },
   { href: "/admin/catalog", title: "Packs and prices", body: "Plans, add-ons and per-minute rate cards shown to customers." },
   { href: "/admin/providers", title: "Voice providers", body: "Plivo or Sarvam voices, cost per minute and concurrency." },

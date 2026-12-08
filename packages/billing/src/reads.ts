@@ -27,6 +27,9 @@ export async function getTenantBillingOverview(q: Queryable, tenantId: string, n
          from tenant_subscriptions s join products p on p.id=s.product_id join packs k on k.id=s.pack_id left join packs pk on pk.id=s.pending_pack_id
         where s.tenant_id=$1 and s.status in ('active','expired') order by s.product_id, s.ends_at desc) x order by x.ends_at`, [tenantId]);
   const ents = await q.query<any>("select * from entitlements where tenant_id=$1", [tenantId]);
+  // The super admin may have given this business its own call limit, which wins over the pack's.
+  const own = (await q.query<any>("select value from platform_settings where key=$1", [`concurrency:${tenantId}`])).rows[0]?.value;
+  const callLimit = typeof own === "number" ? own : null;
   const w = (await q.query<any>("select balance_paise, credit_limit_paise, low_threshold_paise from wallets where tenant_id=$1", [tenantId])).rows[0];
   const tx = await q.query<any>("select id, amount_paise, kind, balance_after_paise, created_at, ref_type from wallet_transactions where tenant_id=$1 order by created_at desc, id desc limit $2", [tenantId, opts.txLimit ?? 50]);
   const inv = await q.query<any>("select id, number, kind, total_paise, taxable_paise, issued_at, description from invoices where tenant_id=$1 order by issued_at desc, seq desc limit 100", [tenantId]);
@@ -40,7 +43,7 @@ export async function getTenantBillingOverview(q: Queryable, tenantId: string, n
         pendingPackName: r.pending_pack_name ?? null, pendingExtraAgents: r.pending_extra_agents ?? null,
         extraLandlines: r.extra_landlines ?? 0, mobileNumbers: r.mobile_numbers ?? 0,
         pendingExtraLandlines: r.pending_extra_landlines ?? null, pendingMobileNumbers: r.pending_mobile_numbers ?? null,
-        entitlement: e ? { maxActiveAgents: e.max_active_agents, maxUsers: e.max_users, maxConcurrent: e.max_concurrent, bundledRemaining: Number(e.bundled_remaining),
+        entitlement: e ? { maxActiveAgents: e.max_active_agents, maxUsers: e.max_users, maxConcurrent: callLimit ?? e.max_concurrent, bundledRemaining: Number(e.bundled_remaining),
           maxLandlines: e.max_landlines ?? 0, maxMobiles: e.max_mobiles ?? 0 } : null,
       };
     }),

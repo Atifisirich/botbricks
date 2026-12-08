@@ -857,3 +857,6 @@ select id, 'Mobile number', 1, 1800000, 'mobile' from products where slug = 'cal
 update entitlements e set max_landlines = k.included_numbers
   from tenant_subscriptions s join packs k on k.id = s.pack_id
  where s.id = e.subscription_id and e.max_landlines = 0 and e.max_mobiles = 0;
+-- supabase/migrations/0037_call_cost_parts.sql
+-- What each call cost the platform, split by who is paid (Sarvam or Plivo). Calls made before this stay null: only their total is known.
+alter table usage_records add column if not exists cost_parts jsonb;

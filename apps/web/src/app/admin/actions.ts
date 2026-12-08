@@ -26,6 +26,10 @@ export async function setFemaleTeluguAction(f: FormData) {
   const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
   return guarded(to, async () => { const { actor } = await ctx(); const on = bool(f, "on"); await admin.setFemaleTelugu(pool, actor, id, on); return back(to, on ? "Female Telugu voices switched on." : "Female Telugu voices switched off."); });
 }
+export async function setTenantConcurrencyAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => { const { actor } = await ctx(); await admin.setTenantConcurrency(pool, actor, id, str(f, "limit")); return back(to, "Call limit saved. It applies from the next call."); });
+}
 export async function setVoiceEngineAction(f: FormData) {
   const id = str(f, "tenantId") || null; const to = id ? `/admin/tenants/${id}` : "/admin/providers";
   return guarded(to, async () => { const { actor } = await ctx(); await admin.setVoiceEngine(pool, actor, id, str(f, "engine")); return back(to, "Voice engine saved. It applies from the next call."); });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Pool } from "pg";
 import { completeCampaignIfDone } from "@botbricks/jobs";
-import { canPlaceCall, isWithinWindow, toE164IN } from "@botbricks/core";
+import { callLimitSql, canPlaceCall, isWithinWindow, toE164IN } from "@botbricks/core";
 import { UserError, assertWrite, audit, isUuid, num, tx, type Ctx, type Db, type Q } from "./common";
 import { DEFAULT_RATE_PAISE, RETRY_OUTCOME_OPTIONS, checkConcurrency, estimateCost, validateWindow, type CostEstimate } from "./rules";
 import { loadDncSets } from "../contacts/import";
@@ -35,9 +35,27 @@ export async function getTenantRate(db: Q, tenantId: string): Promise<{ ratePais
   return { ratePaise: num(rc.rate_paise), pulseSeconds: rc.pulse_seconds, source: rc.tenant_id ? "tenant" : "platform" };
 }
 
+/** Calls at once this business may make: the super admin's setting for it, else its pack's limit. */
 export async function getPackMaxConcurrent(db: Q, tenantId: string): Promise<number> {
-  const r = (await db.query("select max_concurrent from entitlements where tenant_id=$1 and product_id=(select id from products where slug='calling')", [tenantId])).rows[0];
-  return r ? Math.max(1, num(r.max_concurrent)) : 1;
+  const r = (await db.query(`select ${callLimitSql("$1::text", "(select max_concurrent from entitlements where tenant_id=$1::uuid and product_id=(select id from products where slug='calling'))")} as n`, [tenantId])).rows[0];
+  return Math.max(1, num(r?.n));
+}
+
+/** Change how many calls one campaign makes at once, any time before it finishes. Calls already talking are not touched. */
+export async function setCampaignConcurrency(db: Db, ctx: Ctx, campaignId: string, requested: number): Promise<number> {
+  assertWrite(ctx);
+  if (!isUuid(campaignId)) throw new UserError("That campaign was not found.");
+  if (!Number.isInteger(requested) || requested < 1) throw new UserError("Calls at once must be a whole number, at least 1.");
+  const check = checkConcurrency(requested, await getPackMaxConcurrent(db, ctx.tenantId));
+  if (!check.ok) throw new UserError(check.message!);
+  return tx(db, async c => {
+    const camp = (await c.query("select c.status, c.concurrency, coalesce(c.branch_id, a.branch_id) as branch_id from campaigns c join agents a on a.id=c.agent_id where c.id=$1 and c.tenant_id=$2 for update of c", [campaignId, ctx.tenantId])).rows[0];
+    if (!camp || !branchAllowed(ctx.branchIds, camp.branch_id)) throw new UserError("That campaign was not found.");
+    if (!["draft", "scheduled", "running", "paused"].includes(camp.status)) throw new UserError(`A ${camp.status} campaign cannot be changed.`);
+    await c.query("update campaigns set concurrency=$3 where id=$1 and tenant_id=$2", [campaignId, ctx.tenantId, requested]);
+    await audit(c, ctx, "campaign.concurrency", "campaign", campaignId, { from: camp.concurrency, to: requested });
+    return requested;
+  });
 }
 
 /** True when the tenant's calling entitlement exists and has not expired (no entitlement => cannot call). */

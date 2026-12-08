@@ -115,12 +115,11 @@ describe("team", () => {
     tenant = (await Ten.provisionTenant(pool, admin, biz("Team Co"))).tenantId;
     branch = await Ten.createBranch(pool, actor(), { name: "Main" });
   });
-  it("one seat without a pack; max_users enforced from entitlements incl. pending invites", async () => {
-    await expect(T.inviteMember(pool, actor(), { email: "a@team.test", role: "viewer" })).rejects.toThrow(/Pack allows 1 user/);
-    await pool.query("insert into entitlements(tenant_id,product_id,max_active_agents,max_users,max_concurrent) values ($1,$2,1,3,3)", [tenant, calling]);
+  it("every business has three seats, pack or not, and pending invites take one", async () => {
+    await pool.query("insert into entitlements(tenant_id,product_id,max_active_agents,max_users,max_concurrent) values ($1,$2,1,20,3)", [tenant, calling]);
     await T.inviteMember(pool, actor(), { email: "A@team.test", role: "viewer", branchIds: [branch] });
     await T.inviteMember(pool, actor(), { email: "b@team.test", role: "agent_manager" });
-    await expect(T.inviteMember(pool, actor(), { email: "c@team.test", role: "viewer" })).rejects.toThrow(/Upgrade/);
+    await expect(T.inviteMember(pool, actor(), { email: "c@team.test", role: "viewer" })).rejects.toThrow(/Your business can have 3 user/);
     // re-inviting the same email replaces, not adds a seat
     await T.inviteMember(pool, actor(), { email: "b@team.test", role: "viewer" });
     expect((await T.listInvites(pool, tenant))).toHaveLength(2);
@@ -131,7 +130,7 @@ describe("team", () => {
     await expect(T.inviteMember(pool, actor(), { email: "z@team.test", role: "god" })).rejects.toThrow(/role/);
   });
   it("accept requires the invited, confirmed email; token is single-use; expiry honoured", async () => {
-    await pool.query("update entitlements set max_users=10 where tenant_id=$1", [tenant]);
+    await pool.query("delete from invitations where tenant_id=$1", [tenant]); // free the seats
     const inv = await T.inviteMember(pool, actor(), { email: "joiner@team.test", role: "agent_manager", branchIds: [branch] });
     expect((await pool.query("select token_hash from invitations where id=$1", [inv.invitationId])).rows[0].token_hash).not.toBe(inv.token);   // stored hashed
     expect(await T.previewInvite(pool, inv.token)).toMatchObject({ tenantName: "Team Co", state: "open" });
@@ -263,5 +262,19 @@ describe("super admin", () => {
   });
   it("audit log is append-only", async () => {
     await expect(pool.query("delete from audit_logs")).rejects.toThrow(/append-only/);
+  });
+});
+
+describe("calls at the same time, set by the super admin", () => {
+  it("saves a number per business, rejects nonsense and goes back to the pack when emptied", async () => {
+    const t = (await Ten.provisionTenant(pool, mk("cc@x.test"), biz("Lines Co"))).tenantId;
+    const actor = { userId: uuid() };
+    expect(await A.concurrencySetting(pool, t)).toBeNull();
+    await A.setTenantConcurrency(pool, actor, t, "7");
+    expect(await A.concurrencySetting(pool, t)).toBe(7);
+    await expect(A.setTenantConcurrency(pool, actor, t, "0")).rejects.toThrow(/Calls at once/);
+    await expect(A.setTenantConcurrency(pool, actor, uuid(), "2")).rejects.toThrow(/Unknown tenant/);
+    await A.setTenantConcurrency(pool, actor, t, "");
+    expect(await A.concurrencySetting(pool, t)).toBeNull();
   });
 });

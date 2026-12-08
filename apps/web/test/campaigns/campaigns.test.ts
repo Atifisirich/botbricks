@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { checkConcurrency, clampCampaignWindow, estimateCost, validateWindow } from "../../src/lib/campaigns/rules";
 import {
   attachInboundNumber, createCampaign, createOnDemandCall, getProgress, getTenantRate, listCampaignAgents, listCampaigns, listPhoneNumbers, nextStatus, previewCost,
-  setCampaignStatus, validateCampaignInput,
+  setCampaignConcurrency, setCampaignStatus, validateCampaignInput,
 } from "../../src/lib/campaigns/service";
 import { mkCall, mkList, mkTenant, phone, pool, type Tenant } from "./helpers";
 
@@ -40,7 +40,7 @@ describe("concurrency cap", () => {
     expect(checkConcurrency(4, 3)).toMatchObject({ ok: false, value: 3 });
     expect(checkConcurrency(0, 3).ok).toBe(false);
     const s = await mkTenant({ maxConcurrent: 3 }); const list = await mkList(s.t, [{ phone: phone(2) }]);
-    await expect(createCampaign(pool, s.admin, base(s, list, { concurrency: 4 }))).rejects.toThrow(/at most 3 simultaneous/);
+    await expect(createCampaign(pool, s.admin, base(s, list, { concurrency: 4 }))).rejects.toThrow(/at most 3 calls/);
     const ok = await createCampaign(pool, s.admin, base(s, list, { concurrency: 3 }));
     expect((await pool.query("select concurrency from campaigns where id=$1", [ok.id])).rows[0].concurrency).toBe(3);
   });
@@ -180,5 +180,20 @@ describe("on-demand call and inbound numbers", () => {
     await attachInboundNumber(pool, a.admin, num, null);
     expect((await listPhoneNumbers(pool, a.t))[0]!.agent_id).toBeNull();
     expect((await listCampaignAgents(pool, a.t)).map(x => [x.name, x.currentVersion, x.hasVersion])).toEqual([["Fees", 2, true]]);
+  });
+});
+
+describe("calls at once on one campaign", () => {
+  it("follows the super admin's limit for the business and can be changed after creation", async () => {
+    const s = await mkTenant({ maxConcurrent: 3 }); const list = await mkList(s.t, [{ phone: phone(900) }]);
+    const camp = (await createCampaign(pool, s.admin, base(s, list, { concurrency: 2 }))).id;
+    await expect(setCampaignConcurrency(pool, s.admin, camp, 4)).rejects.toThrow(/at most 3 calls/);
+    await expect(setCampaignConcurrency(pool, s.admin, camp, 0)).rejects.toThrow(/at least 1/);
+    await expect(setCampaignConcurrency(pool, s.viewer, camp, 1)).rejects.toThrow();
+    await pool.query("insert into platform_settings(key,value) values ($1,'8'::jsonb)", [`concurrency:${s.t}`]);
+    expect(await setCampaignConcurrency(pool, s.admin, camp, 8)).toBe(8);
+    expect((await pool.query("select concurrency from campaigns where id=$1", [camp])).rows[0].concurrency).toBe(8);
+    const other = await mkTenant();
+    await expect(setCampaignConcurrency(pool, other.admin, camp, 1)).rejects.toThrow(/not found/);
   });
 });

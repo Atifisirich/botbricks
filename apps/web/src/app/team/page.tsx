@@ -20,7 +20,7 @@ export default async function TeamPage({ searchParams }: { searchParams: SP }) {
   const [members, invites, branches, ent] = await Promise.all([listMembers(pool, s.tenantId), isAdmin ? listInvites(pool, s.tenantId) : [], listBranches(pool, s.tenantId), tenantEntitlement(pool, s.tenantId)]);
   const seats = members.length + invites.filter(i => !i.expired).length;
   return (
-    <Page title="Team" subtitle={`${seats} of ${ent.maxUsers} seat(s) used on your pack.`} flash={{ error: one(sp.error), ok: one(sp.ok) }}>
+    <Page title="Team" subtitle={`${seats} of ${ent.maxUsers} users. Pending invitations count too.`} flash={{ error: one(sp.error), ok: one(sp.ok) }}>
       <section className={cardCls}>
         <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>Person</th><th className={th}>Role</th>{isAdmin && <th className={th}>Manage</th>}</tr></thead>
           <tbody>{members.map(m => (
@@ -37,7 +37,7 @@ export default async function TeamPage({ searchParams }: { searchParams: SP }) {
       </section>
 
       {isAdmin && <>
-        <section className={`${cardCls} mt-6`}>
+        {seats >= ent.maxUsers ? <p className="mt-6 text-sm text-slate-600">All {ent.maxUsers} places are taken. Remove someone, or cancel a pending invitation, to invite another person.</p> : <section className={`${cardCls} mt-6`}>
           <h2 className="mb-2 text-lg font-medium">Invite someone</h2>
           <form action={inviteAction} className="space-y-3">
             <Field label="Email" name="email" type="email" required />
@@ -45,7 +45,7 @@ export default async function TeamPage({ searchParams }: { searchParams: SP }) {
             <BranchBoxes branches={branches} />
             <button className={btn}>Send invitation</button>
           </form>
-        </section>
+        </section>}
         {invites.length > 0 && <section className={`${cardCls} mt-6`}><h2 className="mb-2 text-lg font-medium">Pending invitations</h2>
           <ul className="divide-y text-sm">{invites.map(i => <li key={i.id} className="flex items-center justify-between py-2"><span>{i.email} <span className="text-slate-500">({ROLES.find(r => r[0] === i.role)![1]}{i.expired ? ", expired" : ""})</span></span>
             <form action={revokeInviteAction}><input type="hidden" name="id" value={i.id} /><button className={btnDanger}>Cancel</button></form></li>)}</ul></section>}

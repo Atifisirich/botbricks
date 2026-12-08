@@ -5,7 +5,7 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantStatusAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantConcurrencyAction, setTenantStatusAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 const inr = (p: number | string) => formatInr(p);
@@ -64,6 +64,13 @@ export default async function TenantDetail({ params, searchParams }: { params: P
           <Field label="Reason (audited)" name="reason" required placeholder="Owner testing" />
           <button className={btn}>Grant pack</button>
         </form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Calls at the same time: {d.concurrency ?? calling?.max_concurrent ?? 1}</h2>
+        <p className="mb-2 text-xs text-slate-500">The most calls this business can have in progress at once, across all its campaigns. It chooses a number up to this for each campaign. Leave empty to use its pack&apos;s limit ({calling?.max_concurrent ?? "no pack"}). All businesses together are also limited by the platform total (20 unless GLOBAL_CALL_LIMIT is set).</p>
+        <form action={setTenantConcurrencyAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="limit">Limit for this business</label>
+            <input id="limit" name="limit" type="number" min={1} max={1000} className={`${inputCls} !w-32`} defaultValue={d.concurrency ?? ""} key={d.concurrency ?? "pack"} placeholder="Pack" /></div>
+          <button className={btn}>Save</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Voice engine: {(d.voiceEngine ?? d.voiceEngineDefault) === "sarvam" ? "Sarvam" : "Plivo"}</h2>
         <p className="mb-2 text-xs text-slate-500">Plivo: a different voice for each language, same gender, cheapest. Sarvam: one voice for every language, speech costs about 4.6 times as much. Calls go over Plivo phone lines either way, and what this client pays does not change.</p>

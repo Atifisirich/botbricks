@@ -172,3 +172,32 @@ describe("post-call reading", () => {
     expect(await analyzeConversation(pool, llm, conv.id, { force: true })).toBe("analyzed");
   });
 });
+
+describe("calls at once", () => {
+  const quiet = async () => { await pool.query("update campaigns set status='paused'"); await pool.query("update conversations set status='completed'"); };
+  const live = async (t: string) => (await pool.query("select count(*)::int n from conversations where tenant_id=$1", [t])).rows[0].n;
+  it("the business's own limit replaces the pack's, in both directions", async () => {
+    await quiet();
+    const low = await setup({ start: 9150000000, cap: 5, concurrency: 5 }), high = await setup({ start: 9160000000, cap: 1, concurrency: 4 });
+    await pool.query("insert into platform_settings(key,value) values ($1,'2'::jsonb), ($2,'4'::jsonb)", [`concurrency:${low.t}`, `concurrency:${high.t}`]);
+    await dispatchTick(pool, new MockVoiceProvider(), { now: NOW, globalLimit: 50 });
+    expect(await live(low.t)).toBe(2); expect(await live(high.t)).toBe(4);
+  });
+  it("two dispatchers running at the same moment still respect the limit", async () => {
+    await quiet();
+    const s = await setup({ start: 9170000000, contacts: 12, concurrency: 2 });
+    const p = new MockVoiceProvider();
+    await Promise.all([1, 2, 3, 4].map(() => dispatchTick(pool, p, { now: NOW, globalLimit: 50, campaignId: s.camp })));
+    expect(await live(s.t)).toBe(2);
+  });
+  it("keeps the split of what a call cost", async () => {
+    await quiet();
+    const s = await setup({ start: 9180000000, contacts: 1 });
+    await dispatchTick(pool, new MockVoiceProvider(), { now: NOW, globalLimit: 50 });
+    const conv = (await pool.query("select id, provider_ref from conversations where tenant_id=$1", [s.t])).rows[0];
+    const costParts = { stt: 10, sarvamVoice: 40, plivoVoice: 0, ai: 5, phone: 60, voices: "sarvam" as const };
+    await processResult(pool, conv.id, { providerRef: conv.provider_ref, status: "completed", turns: [], extracted: {},
+      usage: { unit: "minute", rawSeconds: 40, connected: true, providerCostPaise: 115, costParts }, startedAt: NOW.toISOString(), endedAt: NOW.toISOString() }, NOW);
+    expect((await pool.query("select cost_parts from usage_records where conversation_id=$1", [conv.id])).rows[0].cost_parts).toEqual(costParts);
+  });
+});

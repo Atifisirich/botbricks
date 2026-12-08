@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/session";
 import { AppError, type AgentInput } from "@/lib/agents/schema";
-import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeKnowledgeDoc, saveAgent, type Ctx } from "@/lib/agents/store";
+import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeAgent, removeKnowledgeDoc, saveAgent, type Ctx } from "@/lib/agents/store";
 import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
 import { extractDocumentText } from "@/lib/agents/extract";
 import { voiceSample, type PreviewInput } from "@/lib/agents/preview";
@@ -44,6 +44,13 @@ export async function setStatusAction(form: FormData): Promise<void> {
   } catch (e) { msg = `error=${enc(plain(e))}`; }
   revalidatePath("/agents");
   redirect(`${str(form, "back") === "detail" ? `/agents/${id}` : "/agents"}?${msg}`);
+}
+
+export async function removeAgentAction(form: FormData): Promise<void> {
+  let msg = "msg=Agent removed. Its past calls and results are still in Results.";
+  try { await removeAgent(await ctx(), str(form, "agentId")); } catch (e) { msg = `error=${enc(plain(e))}`; }
+  revalidatePath("/agents");
+  redirect(`/agents?${msg}`);
 }
 
 export interface SaveResult { ok: boolean; message: string; details?: string[]; version?: number; openingLine?: string }

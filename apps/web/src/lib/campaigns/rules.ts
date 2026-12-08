@@ -39,7 +39,7 @@ export function clampCampaignWindow(w: WindowInput): WindowInput {
 /** Requested concurrency vs the tenant's pack limit. */
 export function checkConcurrency(requested: number, packMax: number): { ok: boolean; value: number; message?: string } {
   if (!Number.isInteger(requested) || requested < 1) return { ok: false, value: 1, message: "Concurrency must be at least 1." };
-  if (requested > packMax) return { ok: false, value: packMax, message: `Your pack allows at most ${packMax} simultaneous call${packMax === 1 ? "" : "s"}. Lower the concurrency or upgrade your pack.` };
+  if (requested > packMax) return { ok: false, value: packMax, message: `Your account allows at most ${packMax} call${packMax === 1 ? "" : "s"} at the same time. Lower the number or ask us to raise it.` };
   return { ok: true, value: requested };
 }
 

@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { allocateSlots, canPlaceCall, filterDnc, isWithinWindow, type CampaignDemand } from "@botbricks/core";
+import { allocateSlots, callLimitSql, canPlaceCall, filterDnc, isWithinWindow, type CampaignDemand } from "@botbricks/core";
 import type { VoiceProvider } from "@botbricks/channels";
 import { loadAgentSnapshot } from "./snapshot";
 
@@ -18,7 +18,7 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
   const res: DispatchResult = { placed: 0, skippedDnc: 0, failed: 0 };
 
   const camps = (await pool.query(`
-    select c.*, t.status as tenant_status, coalesce(e.max_concurrent, 1) as cap, coalesce(w.balance_paise,0) as bal, coalesce(w.credit_limit_paise,0) as credit,
+    select c.*, t.status as tenant_status, coalesce(${callLimitSql("c.tenant_id::text", "e.max_concurrent")}, 1) as cap, coalesce(w.balance_paise,0) as bal, coalesce(w.credit_limit_paise,0) as credit,
            (e.expires_at is not null and e.expires_at <= $1) as expired
     from campaigns c join tenants t on t.id=c.tenant_id
     left join entitlements e on e.tenant_id=c.tenant_id and e.product_id=(select product_id from agents where id=c.agent_id)
@@ -32,56 +32,71 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
     && ((o.anyHour === true && !!o.campaignId) || isWithinWindow(now, { startHour: c.window_start, endHour: c.window_end, days: c.days })));
   if (!usable.length) return res;
 
-  const active = (await pool.query("select tenant_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' group by 1")).rows;
-  const activeByTenant: Record<string, number> = Object.fromEntries(active.map(r => [r.tenant_id, r.n]));
-  const activeTotal = active.reduce((s, r) => s + r.n, 0);
-  const activeByCampaign: Record<string, number> = Object.fromEntries((await pool.query(
-    "select campaign_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' and campaign_id is not null group by 1")).rows.map(r => [r.campaign_id, r.n]));
-
-  const demands: CampaignDemand[] = [];
+  const dncByCamp = new Map<string, { tenant: Set<string>; global: Set<string> }>();
   for (const c of usable) {
-    const pending = (await pool.query(`select count(*)::int n from campaign_contacts where campaign_id=$1 and status in ('pending','retry')
-      and (next_attempt_at is null or next_attempt_at<=$2) and (locked_until is null or locked_until<=$2)`, [c.id, now])).rows[0].n as number;
-    // The campaign's own limit counts only its own calls; the business's plan limit counts all of them.
-    const room = Math.min(pending, Number(c.concurrency) - (activeByCampaign[c.id] ?? 0));
-    if (room > 0) demands.push({ campaignId: c.id, tenantId: c.tenant_id, pending: room, tenantCap: Number(c.cap) });
-  }
-  const slots = allocateSlots(demands, { activeByTenant, activeTotal }, o.globalLimit);
-
-  for (const c of usable) {
-    const n = slots[c.id] ?? 0; if (n <= 0) continue;
-    const snapshot = await loadAgentSnapshot(pool, c.agent_id, c.agent_version);
     const dncRows = (await pool.query("select tenant_id, phone from dnc_entries where tenant_id=$1 or tenant_id is null", [c.tenant_id])).rows;
-    const tenantDnc = new Set(dncRows.filter(r => r.tenant_id).map(r => r.phone as string)), globalDnc = new Set(dncRows.filter(r => !r.tenant_id).map(r => r.phone as string));
-    const bizName = (await pool.query("select name from tenants where id=$1", [c.tenant_id])).rows[0].name as string;
-
+    const tenant = new Set(dncRows.filter(r => r.tenant_id).map(r => r.phone as string)), global = new Set(dncRows.filter(r => !r.tenant_id).map(r => r.phone as string));
+    dncByCamp.set(c.id, { tenant, global });
     // Contacts on a do-not-contact list are never dialled and never use a call slot: flag them all up front.
-    const dncAll = [...tenantDnc, ...globalDnc];
+    const dncAll = [...tenant, ...global];
     if (dncAll.length) {
       const skipped = await pool.query(`update campaign_contacts cc set status='skipped_dnc', last_outcome='do_not_contact', locked_until=null
         from contacts ct where ct.id=cc.contact_id and cc.campaign_id=$1 and cc.status in ('pending','retry') and ct.phone = any($2)`, [c.id, dncAll]);
       res.skippedDnc += skipped.rowCount ?? 0;
     }
+  }
 
-    // Claim contacts + create conversation rows atomically.
-    const client = await pool.connect(); let claimed: any[] = [];
-    try {
-      await client.query("begin");
-      claimed = (await client.query(`select cc.id as cc_id, cc.attempts, ct.id as contact_id, ct.name, ct.phone, ct.custom
+  // Counting the calls in progress and claiming new contacts happen under one lock. Calls end at the same moment and each one
+  // runs this: without the lock two runs would both see the same free slot and go over the limit.
+  const claimedByCamp = new Map<string, any[]>();
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext('botbricks.dispatch'))");
+    const active = (await client.query("select tenant_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' group by 1")).rows;
+    const activeByTenant: Record<string, number> = Object.fromEntries(active.map(r => [r.tenant_id, r.n]));
+    const activeTotal = active.reduce((s, r) => s + r.n, 0);
+    const activeByCampaign: Record<string, number> = Object.fromEntries((await client.query(
+      "select campaign_id, count(*)::int n from conversations where status in ('queued','in_progress') and channel <> 'whatsapp' and campaign_id is not null group by 1")).rows.map(r => [r.campaign_id, r.n]));
+
+    const demands: CampaignDemand[] = [];
+    for (const c of usable) {
+      // Read again inside the lock: a campaign paused a moment ago must not place another call.
+      const live = (await client.query("select status, concurrency from campaigns where id=$1", [c.id])).rows[0];
+      if (live?.status !== "running") continue;
+      const pending = (await client.query(`select count(*)::int n from campaign_contacts where campaign_id=$1 and status in ('pending','retry')
+        and (next_attempt_at is null or next_attempt_at<=$2) and (locked_until is null or locked_until<=$2)`, [c.id, now])).rows[0].n as number;
+      // The campaign's own limit counts only its own calls; the business's limit counts all of them.
+      const room = Math.min(pending, Number(live.concurrency) - (activeByCampaign[c.id] ?? 0));
+      if (room > 0) demands.push({ campaignId: c.id, tenantId: c.tenant_id, pending: room, tenantCap: Number(c.cap) });
+    }
+    const slots = allocateSlots(demands, { activeByTenant, activeTotal }, o.globalLimit);
+
+    for (const c of usable) {
+      const n = slots[c.id] ?? 0; if (n <= 0) continue;
+      const claimed = (await client.query(`select cc.id as cc_id, cc.attempts, ct.id as contact_id, ct.name, ct.phone, ct.custom
         from campaign_contacts cc join contacts ct on ct.id=cc.contact_id
         where cc.campaign_id=$1 and cc.status in ('pending','retry') and (cc.next_attempt_at is null or cc.next_attempt_at<=$2) and (cc.locked_until is null or cc.locked_until<=$2)
         order by cc.next_attempt_at nulls first, cc.id limit $3 for update of cc skip locked`, [c.id, now, n])).rows;
-      const { allowed, blocked } = filterDnc(claimed, tenantDnc, globalDnc);
+      const dnc = dncByCamp.get(c.id)!;
+      const { allowed, blocked } = filterDnc(claimed, dnc.tenant, dnc.global);
       for (const b of blocked) { await client.query("update campaign_contacts set status='skipped_dnc', last_outcome='do_not_contact' where id=$1", [b.cc_id]); res.skippedDnc++; } // race safety net
       for (const a of allowed) {
         const conv = (await client.query(`insert into conversations(tenant_id,product_id,channel,agent_id,agent_version,campaign_id,campaign_contact_id,contact_id,branch_id,direction,provider,status,started_at)
           values ($1,(select product_id from agents where id=$2),'voice',$2,$3,$4,$5,$6,$7,'outbound',$8,'queued',$9) returning id`,
           [c.tenant_id, c.agent_id, c.agent_version, c.id, a.cc_id, a.contact_id, c.branch_id, provider.provider, now])).rows[0];
         await client.query("update campaign_contacts set status='dialing', attempts=attempts+1, locked_until=$2 where id=$1", [a.cc_id, new Date(now.getTime() + 15 * 60000)]);
-        a.conversationId = conv.id;
+        (a as { conversationId?: string }).conversationId = conv.id;
       }
-      await client.query("commit"); claimed = allowed;
-    } catch (e) { await client.query("rollback"); throw e; } finally { client.release(); }
+      if (allowed.length) claimedByCamp.set(c.id, allowed);
+    }
+    await client.query("commit");
+  } catch (e) { await client.query("rollback"); throw e; } finally { client.release(); }
+
+  for (const c of usable) {
+    const claimed = claimedByCamp.get(c.id); if (!claimed) continue;
+    const snapshot = await loadAgentSnapshot(pool, c.agent_id, c.agent_version);
+    const bizName = (await pool.query("select name from tenants where id=$1", [c.tenant_id])).rows[0].name as string;
 
     // Our own pipeline dials from the number allotted to this business; without one, the platform's default caller ID.
     const fromNumber: string | undefined = claimed.length && provider.provider === "plivo_pipeline"

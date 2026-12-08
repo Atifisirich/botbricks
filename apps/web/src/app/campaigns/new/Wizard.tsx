@@ -53,7 +53,7 @@ export default function Wizard({ agents, lists, packMax, ratePaise, walletPaise,
   const errors: string[][] = [
     [!name.trim() && "Give the campaign a name.", !agentId && "Choose an agent.", !listId && "Choose a contact list."].filter(Boolean) as string[],
     [end <= start && "The calling window must end after it starts.", !days.length && "Pick at least one day.", startsOn && endsOn && endsOn < startsOn && "The end date must be on or after the start date."].filter(Boolean) as string[],
-    [concurrency < 1 && "Concurrency must be at least 1.", concurrency > packMax && `Your pack allows at most ${packMax} simultaneous calls.`, retryOn.length === 0 && attempts > 1 && "Pick at least one outcome to retry, or set attempts to 1."].filter(Boolean) as string[],
+    [concurrency < 1 && "Concurrency must be at least 1.", concurrency > packMax && `Your account allows at most ${packMax} calls at the same time.`, retryOn.length === 0 && attempts > 1 && "Pick at least one outcome to retry, or set attempts to 1."].filter(Boolean) as string[],
     [],
   ];
   const toggleDay = (d: number) => setDays(x => x.includes(d) ? x.filter(y => y !== d) : [...x, d].sort());

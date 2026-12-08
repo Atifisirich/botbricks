@@ -27,9 +27,9 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
     const mins = billedMinutes(r.usage.rawSeconds, connected, { pulseSeconds: rate.pulseSeconds, chargeUnanswered: rate.chargeUnanswered });
     const ent = (await client.query("select bundled_remaining from entitlements where tenant_id=$1 and product_id=$2 for update", [conv.tenant_id, conv.product_id])).rows[0];
     const ch = chargeUsage(mins, Number(ent?.bundled_remaining ?? 0), rate.ratePaise);
-    const ins = await client.query(`insert into usage_records(tenant_id,product_id,conversation_id,unit,raw_seconds,billed_units,bundled_used,amount_paise,provider_cost_paise,provider)
-       values ($1,$2,$3,'minute',$4,$5,$6,$7,$8,$9) on conflict (conversation_id, product_id) do nothing returning id`,
-      [conv.tenant_id, conv.product_id, conversationId, r.usage.rawSeconds, ch.billedMinutes, ch.bundledUsed, ch.amountPaise, r.usage.providerCostPaise, conv.provider]);
+    const ins = await client.query(`insert into usage_records(tenant_id,product_id,conversation_id,unit,raw_seconds,billed_units,bundled_used,amount_paise,provider_cost_paise,provider,cost_parts)
+       values ($1,$2,$3,'minute',$4,$5,$6,$7,$8,$9,$10) on conflict (conversation_id, product_id) do nothing returning id`,
+      [conv.tenant_id, conv.product_id, conversationId, r.usage.rawSeconds, ch.billedMinutes, ch.bundledUsed, ch.amountPaise, r.usage.providerCostPaise, conv.provider, r.usage.costParts ? JSON.stringify(r.usage.costParts) : null]);
     if (ins.rowCount && ch.bundledUsed > 0) await client.query("update entitlements set bundled_remaining=bundled_remaining-$3 where tenant_id=$1 and product_id=$2", [conv.tenant_id, conv.product_id, ch.bundledUsed]);
     if (ins.rowCount && ch.amountPaise > 0) {
       const w = await client.query("update wallets set balance_paise=balance_paise-$2 where tenant_id=$1 returning balance_paise", [conv.tenant_id, ch.amountPaise]);

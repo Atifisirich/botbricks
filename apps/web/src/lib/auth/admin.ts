@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { toE164IN } from "@botbricks/core";
+import { concurrencyKey, toE164IN } from "@botbricks/core";
 import { femaleTeluguKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
@@ -49,7 +49,7 @@ export async function getTenantDetail(q: Q, id: string) {
     q.query("select id,amount_paise,kind,ref_type,balance_after_paise,created_at from wallet_transactions where tenant_id=$1 order by created_at desc limit 25", [id]),
     q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
-  return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id),
+  return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id), concurrency: await concurrencySetting(q, id),
     voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo" };
 }
 
@@ -75,6 +75,22 @@ export async function setVoiceEngine(q: Q, actor: Actor, tenantId: string | null
   if (engine === "default") await q.query("delete from platform_settings where key=$1", [key]);
   else await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(engine)]);
   await writeAudit(q, { ...actor, tenantId }, "admin.voice_engine", tenantId ? "tenant" : "platform", tenantId, { engine });
+}
+
+/** The super admin's call limit for one business, or null when its pack's limit applies. */
+export async function concurrencySetting(q: Q, tenantId: string): Promise<number | null> {
+  const v = (await q.query("select value from platform_settings where key=$1", [concurrencyKey(tenantId)])).rows[0]?.value;
+  return typeof v === "number" ? v : null;
+}
+
+/** How many calls one business may have in progress at once. Empty goes back to the pack's limit. */
+export async function setTenantConcurrency(q: Q, actor: Actor, tenantId: string, limit: string) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  const key = concurrencyKey(tenantId);
+  const n = String(limit).trim() === "" ? null : int(limit, "Calls at once", 1, 1000);
+  if (n === null) await q.query("delete from platform_settings where key=$1", [key]);
+  else await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(n)]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.concurrency", "tenant", tenantId, { limit: n });
 }
 
 /** Female Telugu voices come from Sarvam and cost more, so the platform admin decides client by client. Off unless set. */

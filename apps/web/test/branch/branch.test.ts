@@ -112,6 +112,9 @@ describe("agents", () => {
     await expect(saveAgent(only(A), agentB, { name: "x", job: "j", openingLine: "hi", instructions: "i", languages: ["en"], outcomes: ["a"], voicemail: "hangup", maxDurationSec: 300, knowledgeText: "", fields: [] } as never)).rejects.toThrow(/could not find/);
   });
   it("creating sets/validates branch_id", async () => {
+    // All three agent slots are taken by the fixtures, so free two for this test only.
+    const slots = [agentB, agentNone];
+    await pool.query("update agents set status='archived' where id = any($1)", [slots]);
     const id = await createAgent(only(A), {});
     expect((await pool.query("select branch_id from agents where id=$1", [id])).rows[0].branch_id).toBe(A);
     await expect(createAgent(only(A), { branchId: B })).rejects.toThrow(/access to that branch/);
@@ -119,6 +122,8 @@ describe("agents", () => {
     const id2 = await createAgent(only(A, B), { branchId: B });
     expect((await pool.query("select branch_id from agents where id=$1", [id2])).rows[0].branch_id).toBe(B);
     expect(await getAgent(tenant, id2, [A])).toBeNull();
+    await pool.query("update agents set status='archived' where id = any($1)", [[id, id2]]);
+    await pool.query("update agents set status='active' where id = any($1)", [slots]);
   });
 });
 

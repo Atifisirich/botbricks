@@ -58,6 +58,8 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
 export interface CostBreakdown {
   stt: number;
   tts: number;
+  /** The share of tts spoken by Plivo's Koyal voices; the rest is Sarvam's. */
+  ttsPlivo: number;
   llm: number;
   phone: number;
   total: number;
@@ -75,5 +77,6 @@ export function costOf(usage: Usage, card: RateCard): CostBreakdown {
   const billedSeconds = usage.streamSeconds > 0 ? Math.ceil(usage.streamSeconds / card.telephonyStepSec) * card.telephonyStepSec : 0;
   const billedMinutes = billedSeconds / 60;
   const phone = billedMinutes * (card.telephonyPerMinute + card.streamingPerMinute);
-  return { stt: r2(stt), tts: r2(tts), llm: r2(llm), phone: r2(phone), total: r2(stt + tts + llm + phone), billedMinutes };
+  const ttsPlivo = (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars;
+  return { stt: r2(stt), tts: r2(tts), ttsPlivo: r2(ttsPlivo), llm: r2(llm), phone: r2(phone), total: r2(stt + tts + llm + phone), billedMinutes };
 }

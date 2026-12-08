@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Shell, StatusBadge, btn, btnDanger, btnGhost, card, first, type SearchParams } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
-import { getCampaign, getProgress } from "@/lib/campaigns/service";
+import { getCampaign, getPackMaxConcurrent, getProgress } from "@/lib/campaigns/service";
 import { DAY_NAMES } from "@/lib/campaigns/rules";
-import { campaignControlAction } from "./actions";
+import { campaignConcurrencyAction, campaignControlAction } from "./actions";
 import LiveProgress from "./LiveProgress";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +19,8 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   if (!progress) notFound();
   const status = progress.status;
   const canWrite = ctx.role !== "viewer";
+  const maxAtOnce = await getPackMaxConcurrent(db, ctx.tenantId);
+  const talking = Number((await db.query("select count(*)::int n from conversations where campaign_id=$1 and tenant_id=$2 and status in ('queued','in_progress')", [id, ctx.tenantId])).rows[0]?.n ?? 0);
   const Ctl = ({ action, label, cls }: { action: string; label: string; cls: string }) => (
     <form action={campaignControlAction}><input type="hidden" name="id" value={id} /><input type="hidden" name="action" value={action} /><button className={cls}>{label}</button></form>);
   return (
@@ -33,6 +35,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
       </>}>
       <div className="space-y-4">
         <LiveProgress id={id} initial={progress} />
+        {status === "paused" && talking > 0 && <p role="status" className="text-sm text-amber-800">Paused. {talking} call{talking === 1 ? " is" : "s are"} still in progress and will finish. No new calls will start.</p>}
         {(status === "draft") && <p className="text-sm text-slate-600">This campaign is a draft. Press Start to begin calling; calls are only placed inside the window below.</p>}
         {c.starts_on && new Date(c.starts_on) > new Date() && status === "running" && <p className="text-sm text-slate-600">Calling begins on {String(c.starts_on).slice(0, 10)}.</p>}
         <section className={card} aria-label="Settings">
@@ -42,6 +45,13 @@ export default async function CampaignPage({ params, searchParams }: { params: P
             <Row k="Dates" v={`${c.starts_on ? String(c.starts_on).slice(0, 10) : "from start"} to ${c.ends_on ? String(c.ends_on).slice(0, 10) : "no end date"}`} /><Row k="Calls at once" v={String(c.concurrency)} />
             <Row k="Attempts" v={`${c.max_attempts}, ${c.retry_gap_minutes} min apart`} /><Row k="Retry when" v={(c.retry_outcomes as string[]).map(o => o.replace(/_/g, " ")).join(", ") || "never"} />
           </dl>
+          {canWrite && ["draft", "scheduled", "running", "paused"].includes(status) && (
+            <form action={campaignConcurrencyAction} className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3 text-sm">
+              <input type="hidden" name="id" value={id} />
+              <label className="flex flex-col gap-1">Calls at the same time (up to {maxAtOnce})
+                <input name="concurrency" type="number" min={1} max={maxAtOnce} required defaultValue={Math.min(c.concurrency, maxAtOnce)} key={c.concurrency} className="w-32 rounded border px-2 py-1" /></label>
+              <button className={btnGhost}>Change</button>
+            </form>)}
         </section>
       </div>
     </Shell>

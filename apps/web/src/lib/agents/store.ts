@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { canActivateAgent, type Entitlement } from "@botbricks/core";
+import { AGENT_SLOTS, canActivateAgent, type Entitlement } from "@botbricks/core";
 import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
 import { needsFemaleTelugu, MockVoiceProvider, pipelineVoices, sarvamEngineVoice, voiceForLanguage, voiceLabel, sarvamVoices, type VoiceEngine, type VoiceInfo, type VoiceProvider } from "@botbricks/channels";
 import { pool } from "../db";
@@ -97,12 +97,18 @@ export async function getEntitlement(tenantId: string): Promise<(Entitlement & {
 
 const mapAgent = (r: any): AgentRow => ({ id: r.id, name: r.name, description: r.description, status: r.status, currentVersion: r.current_version, templateId: r.template_id, createdAt: new Date(r.created_at).toISOString() });
 
-export async function listAgents(tenantId: string, branchIds?: BranchIds): Promise<{ agents: AgentRow[]; activeCount: number; maxActive: number; hasEntitlement: boolean; expired: boolean }> {
+/** Agents counting towards the business's slots: every one that has not been removed, drafts included, in every branch. */
+export async function agentSlotsUsed(c: PoolClient | typeof pool, tenantId: string): Promise<number> {
+  return Number((await q<{ n: number }>(c, "select count(*)::int n from agents a join products p on p.id=a.product_id and p.slug='calling' where a.tenant_id=$1 and a.status<>'archived'", [tenantId]))[0]?.n ?? 0);
+}
+const slotsFullMessage = `All ${AGENT_SLOTS} agent slots are in use. Remove an agent to create another.`;
+
+export async function listAgents(tenantId: string, branchIds?: BranchIds): Promise<{ agents: AgentRow[]; activeCount: number; maxActive: number; hasEntitlement: boolean; expired: boolean; slotsUsed: number }> {
   const params: unknown[] = [tenantId];
   const bc = branchCond(branchIds, "a.branch_id", params);
   const rows = await q(pool, `select a.* from agents a join products p on p.id=a.product_id where a.tenant_id=$1 and p.slug='calling' and a.status<>'archived' and ${bc} order by a.created_at desc`, params);
   const agents = rows.map(mapAgent), e = await getEntitlement(tenantId);
-  return { agents, activeCount: agents.filter(a => a.status === "active").length, maxActive: e.maxActiveAgents, hasEntitlement: e.found, expired: !!e.expiresAt && e.expiresAt <= new Date() };
+  return { agents, activeCount: agents.filter(a => a.status === "active").length, maxActive: e.maxActiveAgents, hasEntitlement: e.found, expired: !!e.expiresAt && e.expiresAt <= new Date(), slotsUsed: await agentSlotsUsed(pool, tenantId) };
 }
 
 export async function getAgent(tenantId: string, agentId: string, branchIds?: BranchIds): Promise<AgentDetail | null> {
@@ -149,6 +155,8 @@ export async function createAgent(ctx: Ctx, opts: { templateId?: string; name?: 
   if ("error" in pick) throw new AppError(pick.error, "forbidden");
   return tx(async c => {
     if (pick.branchId && !(/^[0-9a-f-]{36}$/i.test(pick.branchId) && (await q(c, "select 1 from branches where id=$1 and tenant_id=$2", [pick.branchId, ctx.tenantId]))[0])) throw new AppError("That branch was not found.", "not_found");
+    await c.query("select 1 from tenants where id=$1 for update", [ctx.tenantId]); // two people creating at once must not both take the last slot
+    if (await agentSlotsUsed(c, ctx.tenantId) >= AGENT_SLOTS) throw new AppError(slotsFullMessage, "limit");
     const biz = await businessName(c, ctx.tenantId), productId = await callingProductId(c);
     let name = opts.name?.trim() || "Untitled agent", description = "", knowledgeText = "";
     let config: AgentConfig = { job: "", languages: ["en"], openingLine: ensureDisclosure("How can we help you today?", biz), instructions: "", outcomes: DEFAULT_OUTCOMES, voicemail: "hangup", maxDurationSec: 300, fields: [] };
@@ -230,6 +238,27 @@ export async function removeKnowledgeDoc(ctx: Ctx, agentId: string, docId: strin
     if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     const r = await c.query("delete from knowledge_docs where id=$1 and agent_id=$2 and tenant_id=$3 and source<>'typed'", [docId, agentId, ctx.tenantId]);
     if (r.rowCount) { const version = await repinKnowledge(c, ctx, a); await audit(c, ctx, "agent.knowledge_remove", agentId, { docId, version }); }
+  });
+}
+
+/**
+ * Remove an agent and free its slot. The row is archived, not deleted, so past calls, results and invoices keep working.
+ * Refused while it is calling; its other unfinished campaigns are stopped so they can never dial a removed agent.
+ */
+export async function removeAgent(ctx: Ctx, agentId: string): Promise<void> {
+  assertCanWrite(ctx.role);
+  if (!/^[0-9a-f-]{36}$/i.test(agentId)) throw new AppError("We could not find that agent.", "not_found");
+  await tx(async c => {
+    const a = (await q<any>(c, "select * from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
+    if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
+    if (a.status === "archived") return;
+    const busy = (await q<{ n: number }>(c, `select (select count(*) from campaigns where agent_id=$1 and tenant_id=$2 and status='running')::int
+        + (select count(*) from conversations where agent_id=$1 and tenant_id=$2 and status in ('queued','in_progress') and channel <> 'whatsapp')::int as n`, [agentId, ctx.tenantId]))[0]!.n;
+    if (busy > 0) throw new AppError("This agent is calling right now. Stop its campaigns and wait for its calls to finish, then remove it.");
+    await c.query("update campaigns set status='stopped' where agent_id=$1 and tenant_id=$2 and status in ('draft','scheduled','paused')", [agentId, ctx.tenantId]);
+    await c.query("update phone_numbers set agent_id=null where agent_id=$1 and tenant_id=$2", [agentId, ctx.tenantId]);
+    await c.query("update agents set status='archived' where id=$1 and tenant_id=$2", [agentId, ctx.tenantId]);
+    await audit(c, ctx, "agent.remove", agentId, { name: a.name });
   });
 }
 
