@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 // The AI panel writes long scripts, which can take a couple of minutes.
 export const maxDuration = 300;
 
-export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; error?: string }> }) {
+export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; error?: string; ai?: string }> }) {
   const [{ id }, sp, s] = await Promise.all([params, searchParams, getSession()]);
   const agent = await getAgent(s.tenantId, id, s.branchIds); // tenant-scoped: another tenant's id is simply "not found"
   if (!agent) notFound();
@@ -76,7 +76,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       </div>
 
       {/* Under the title on a phone, down the right side on a wide screen. */}
-      {showAi && <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-4"><AiPanel agentId={agent.id} isLive={isLive} /></div></aside>}
+      {showAi && <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-4"><AiPanel agentId={agent.id} isLive={isLive} isNew={!c.instructions.trim()} tested={tried > 0} focus={sp.ai === "1"} /></div></aside>}
 
       <div className="min-w-0 space-y-6">
 

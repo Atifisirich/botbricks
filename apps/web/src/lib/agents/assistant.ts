@@ -72,9 +72,10 @@ export const modelAsk = (env: Record<string, string | undefined> = process.env, 
  * or alongside it after a short wait, and the first answer wins. "quick" starts with the lightest model.
  */
 export const racingAsk = (order: "quick" | "careful", env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch,
-  patienceMs = order === "quick" ? 7000 : 30_000): Ask => async (system, user) => {
-  const models = modelRequests(env);
-  if (order === "quick") models.reverse();
+  patienceMs = order === "quick" ? 6000 : 30_000): Ask => async (system, user) => {
+  const [best, ...others] = modelRequests(env);
+  // Short requests skip the newest model, which is the one most often overloaded.
+  const models = order === "quick" ? [...others, best!] : [best!, ...others];
   return new Promise<string>((resolve, reject) => {
     const stop = new AbortController(), began = Date.now();
     let next = 0, running = 0, done = false, timer: ReturnType<typeof setTimeout> | undefined;

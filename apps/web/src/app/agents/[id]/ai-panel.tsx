@@ -2,14 +2,20 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { agentChatAction, applyProposalAction } from "../actions";
-import type { ChatMessage, Proposal } from "@/lib/agents/builder-chat";
+import { readDocumentAction } from "../new/describe/actions";
+import type { Attached, ChatMessage, Proposal } from "@/lib/agents/builder-chat";
 
 interface Item { role: "user" | "assistant"; text: string; questions?: string[]; proposal?: Proposal; state?: "applied" | "skipped"; error?: boolean }
 
+const NEW_STARTERS = [
+  "I want to call parents and ask for feedback about the school.",
+  "I want to remind people about a fee that is due.",
+  "Ask me questions and build the agent for me.",
+];
 const STARTERS = [
-  "Make the replies shorter and friendlier.",
-  "Add a question: is the parent happy with the school bus?",
   "What is still missing for this agent to work well?",
+  "Make the replies shorter and friendlier.",
+  "Use a female voice and speak a little slower.",
 ];
 
 /** What the model should remember of an earlier turn. */
@@ -19,8 +25,34 @@ const memory = (m: Item): ChatMessage => ({
 });
 
 /** Say what you want; answer its questions; look at the suggested change; apply it. */
-export default function AiPanel({ agentId, isLive }: { agentId: string; isLive: boolean }) {
+export default function AiPanel({ agentId, isLive, isNew, tested, focus }: { agentId: string; isLive: boolean; isNew: boolean; tested: boolean; focus: boolean }) {
   const [items, setItems] = useState<Item[]>([]);
+  const [file, setFile] = useState<Attached | null>(null);
+  const [reading, setReading] = useState(false);
+  const [fileError, setFileError] = useState("");
+  // The chat stays through a reload, and is gone when the browser tab is closed.
+  const store = `ai-chat-${agentId}`;
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    try { const saved = JSON.parse(sessionStorage.getItem(store) ?? "null"); if (saved) { setItems(saved.items ?? []); setFile(saved.file ?? null); } } catch { /* start empty */ }
+    setLoaded(true);
+  }, [store]);
+  useEffect(() => {
+    if (!loaded) return;
+    try { sessionStorage.setItem(store, JSON.stringify({ items: items.slice(-30), file })); } catch { /* storage full or blocked: the chat just will not survive a reload */ }
+  }, [loaded, store, items, file]);
+  const attach = (picked: File | undefined) => {
+    if (!picked) return;
+    setFileError("");
+    if (picked.size > 4 * 1024 * 1024) return setFileError("That file is too large. The limit is 4 MB.");
+    setReading(true);
+    const form = new FormData(); form.set("file", picked);
+    readDocumentAction(form).catch(() => ({ ok: false as const, message: "That file did not upload. Please try again." })).then(r => {
+      if (r.ok) { setFile({ name: r.name, text: r.text, fresh: true }); if (r.cut) setFileError("The file is long, so only the first part is read."); }
+      else setFileError(r.message);
+      setReading(false);
+    });
+  };
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<"" | "thinking" | "saving">("");
   const [, start] = useTransition();
@@ -37,14 +69,15 @@ export default function AiPanel({ agentId, isLive }: { agentId: string; isLive: 
   }, [busy]);
 
   const send = (said: string) => {
-    const message = said.trim();
-    if (!message || busy) return;
+    const message = said.trim() || (file?.fresh ? `Please use the file I attached (${file.name}).` : "");
+    if (!message || busy || reading) return;
     const next: Item[] = [...items, { role: "user", text: message }];
     setItems(next); setText(""); setBusy("thinking");
     start(async () => {
-      const r = await agentChatAction(agentId, next.filter(m => !m.error).map(memory)).catch(() => ({ ok: false as const, message: "That did not go through. Please send it again." }));
+      const r = await agentChatAction(agentId, next.filter(m => !m.error).map(memory), file ?? undefined).catch(() => ({ ok: false as const, message: "That did not go through. Please send it again." }));
       setItems([...next, r.ok ? { role: "assistant", text: r.reply, questions: r.questions, proposal: r.proposal ?? undefined } : { role: "assistant", text: r.message, error: true }]);
       if (!r.ok) setText(message);
+      else setFile(f => f && { ...f, fresh: false });
       setBusy("");
     });
   };
@@ -64,15 +97,18 @@ export default function AiPanel({ agentId, isLive }: { agentId: string; isLive: 
   return (
     <section aria-labelledby="ai-h" className="flex max-h-[75vh] flex-col rounded-lg border border-brand/40 bg-white shadow-sm lg:h-[calc(100vh-2rem)] lg:max-h-none">
       <div className="border-b border-slate-200 p-4">
-        <h2 id="ai-h" className="text-lg font-medium">Build with AI</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="ai-h" className="text-lg font-medium">Build with AI</h2>
+          {items.length > 0 && <button type="button" disabled={!!busy} onClick={() => { setItems([]); setFile(null); setFileError(""); }} className="text-sm text-brand hover:underline disabled:opacity-60">Start over</button>}
+        </div>
         <p className="mt-1 text-sm text-slate-600">Say what you want this agent to do. It asks what it needs and shows you the change before saving.{isLive ? " This agent is live, so an applied change is used by new campaigns." : ""}</p>
       </div>
 
       <div className="min-h-32 flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
         {items.length === 0 && (
           <div className="space-y-2">
-            <p className="text-sm text-slate-600">Type in your own words, or paste your whole script. For example:</p>
-            {STARTERS.map(s => <button key={s} type="button" onClick={() => setText(s)} className="block w-full rounded-md border border-slate-200 px-3 py-2 text-left text-sm text-slate-700 hover:border-brand">{s}</button>)}
+            <p className="text-sm text-slate-600">{isNew ? "Tell me who you want to call and why. You can also attach your script." : "Type in your own words, or attach your script. For example:"}</p>
+            {(isNew ? NEW_STARTERS : tested ? ["My test call did not go well. Check it and fix it.", ...STARTERS] : STARTERS).map(s => <button key={s} type="button" onClick={() => setText(s)} className="block w-full rounded-md border border-slate-200 px-3 py-2 text-left text-sm text-slate-700 hover:border-brand">{s}</button>)}
           </div>
         )}
         {items.map((m, i) => (
@@ -110,13 +146,25 @@ export default function AiPanel({ agentId, isLive }: { agentId: string; isLive: 
       </div>
 
       <form data-no-pending className="border-t border-slate-200 p-3" onSubmit={e => { e.preventDefault(); send(text); }}>
-        <textarea className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand" rows={3} maxLength={12000}
+        {file && (
+          <p className="mb-2 flex items-center justify-between gap-2 rounded-md bg-slate-100 px-3 py-1.5 text-sm text-slate-700">
+            <span className="truncate">File: {file.name}</span>
+            <button type="button" onClick={() => setFile(null)} className="shrink-0 text-brand hover:underline">Remove</button>
+          </p>
+        )}
+        {reading && <p role="status" className="mb-2 text-sm text-slate-500">Reading the file…</p>}
+        {fileError && <p role="alert" className="mb-2 text-sm text-red-700">{fileError}</p>}
+        <textarea autoFocus={focus} className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand" rows={3} maxLength={12000}
           value={text} onChange={e => setText(e.target.value)} aria-label="Tell the AI what you want" placeholder="Tell me how your agent should be…"
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }} />
         <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-xs text-slate-500">Save your own edits in the form first.</span>
-          <button disabled={!!busy || !text.trim()} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">Send</button>
+          <label className="cursor-pointer rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 focus-within:ring-1 focus-within:ring-brand hover:border-brand">
+            Attach a file
+            <input type="file" accept=".pdf,.docx,.txt" className="sr-only" disabled={!!busy || reading} onChange={e => { attach(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          <button disabled={!!busy || reading || (!text.trim() && !file?.fresh)} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">Send</button>
         </div>
+        <p className="mt-2 text-xs text-slate-500">PDF, Word or text. Save your own edits in the form first.</p>
       </form>
     </section>
   );

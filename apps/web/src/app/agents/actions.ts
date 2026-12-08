@@ -10,7 +10,7 @@ import { voiceSample, type PreviewInput } from "@/lib/agents/preview";
 import { guarded, requireCtx } from "@/lib/campaigns/action";
 import { createOnDemandCall } from "@/lib/campaigns/service";
 import { dialNow } from "@/lib/campaigns/dial";
-import { applyProposal, chatTurn, type ChatMessage, type Proposal } from "@/lib/agents/builder-chat";
+import { applyProposal, chatTurn, type Attached, type ChatMessage, type Proposal } from "@/lib/agents/builder-chat";
 
 /** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
 async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds }; }
@@ -31,7 +31,7 @@ export async function createAgentAction(form: FormData): Promise<void> {
   let id: string;
   try { id = await createAgent(await ctx(), { templateId: str(form, "templateId") || undefined, branchId: str(form, "branchId") || undefined }); }
   catch (e) { return redirect(`/agents/new?error=${enc(plain(e))}`); }
-  redirect(`/agents/${id}`);
+  redirect(`/agents/${id}${str(form, "ai") ? "?ai=1" : ""}`);
 }
 
 export async function setStatusAction(form: FormData): Promise<void> {
@@ -89,8 +89,8 @@ export async function simulateAction(agentId: string): Promise<{ ok: true; resul
   try { return { ok: true, result: await simulateCall(await ctx(), agentId) }; } catch (e) { return { ok: false, message: plain(e) }; }
 }
 
-export async function agentChatAction(agentId: string, messages: ChatMessage[]): Promise<{ ok: true; reply: string; questions: string[]; proposal: Proposal | null } | { ok: false; message: string }> {
-  try { return { ok: true, ...(await chatTurn(await ctx(), agentId, messages)) }; } catch (e) { return { ok: false, message: plain(e) }; }
+export async function agentChatAction(agentId: string, messages: ChatMessage[], file?: Attached): Promise<{ ok: true; reply: string; questions: string[]; proposal: Proposal | null } | { ok: false; message: string }> {
+  try { return { ok: true, ...(await chatTurn(await ctx(), agentId, messages, undefined, file)) }; } catch (e) { return { ok: false, message: plain(e) }; }
 }
 
 export async function applyProposalAction(agentId: string, patch: Proposal["patch"]): Promise<{ ok: boolean; message: string }> {

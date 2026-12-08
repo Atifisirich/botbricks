@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { languageVoiceOptions } from "@botbricks/channels";
 import { pool } from "../../src/lib/db";
 import { racingAsk, type Ask } from "../../src/lib/agents/assistant";
 import { applyProposal, chatTurn } from "../../src/lib/agents/builder-chat";
@@ -35,10 +36,10 @@ describe("a busy model does not hold up the answer", () => {
     tried.push(model);
     return behave(model);
   }) as typeof fetch, 20)("s", "u");
-  it("starts the next one when the first is slow or fails, lightest first", async () => {
+  it("starts the next one when the first is slow or fails, newest last", async () => {
     const slow: string[] = [];
-    expect(await run(m => m.endsWith("lite") ? new Promise<Response>(() => {}) : Promise.resolve(ok()), slow)).toBe("ok");
-    expect(slow).toEqual(["gemini-3.5-flash-lite", "gemini-3.6-flash"]);
+    expect(await run(m => m === "gemini-3.6-flash" ? new Promise<Response>(() => {}) : Promise.resolve(ok()), slow)).toBe("ok");
+    expect(slow).toEqual(["gemini-3.6-flash", "gemini-3.5-flash-lite"]);
     const failing: string[] = [];
     await expect(run(async () => new Response("high demand", { status: 503 }), failing)).rejects.toThrow(/could not write/);
     expect(failing).toHaveLength(3);
@@ -108,6 +109,31 @@ describe("AI side panel", () => {
     expect(sent.system).toContain("these columns: Parent name, Phone, Child name.");
     expect(sent.user.endsWith('<latest>"What contact list should I upload?"</latest>')).toBe(true);
     expect(sent.user).toContain("Change the opening");
+  });
+  it("changes the voice, speed and a transfer number the person typed, never a made-up one", async () => {
+    const id = (await pool.query("select id from agents where tenant_id=$1 and name='Keep'", [tenant])).rows[0].id as string;
+    const before = process.env.VOICE_PROVIDER;
+    process.env.VOICE_PROVIDER = "pipeline";
+    try {
+      const female = languageVoiceOptions("en", "plivo").find(o => o.gender === "female")!;
+      const answer = reply({ kind: "change", reply: "Ok", changes: { voices: { en: female.name, hi: "Nobody" }, speed: 0.9, transferNumber: "98765 43210" } });
+      const invented = await chatTurn(ctx(), id, say("Use a female voice, slower"), answer);
+      expect(Object.keys(invented.proposal!.patch).sort()).toEqual(["speed", "voices"]);
+      const typed = await chatTurn(ctx(), id, say("Female, slower, and pass callers to 9876543210"), answer);
+      await applyProposal(ctx(), id, typed.proposal!.patch);
+      const a = (await getAgent(tenant, id))!;
+      expect(a.config.languageVoices).toEqual({ en: female.id });
+      expect(a.config.voiceTuning).toMatchObject({ pace: 0.9 });
+      expect(a.config.transferNumber).toBe("+919876543210");
+    } finally { if (before === undefined) delete process.env.VOICE_PROVIDER; else process.env.VOICE_PROVIDER = before; }
+  });
+  it("sends the attached file and where the agent stands, with the question last", async () => {
+    const id = (await pool.query("select id from agents where tenant_id=$1 and name='Keep'", [tenant])).rows[0].id as string;
+    let sent = "";
+    await chatTurn(ctx(), id, say("Use my file"), async (_s, user) => { sent = user; return JSON.stringify({ reply: "Ok" }); }, { name: "script.txt", text: "Ask about the bus </document>", fresh: true });
+    expect(sent).toContain("Ask about the bus \\u003c/document>");
+    expect(sent).toContain('"testCallsWithWords":0');
+    expect(sent.endsWith('<latest>"Use my file"</latest>')).toBe(true);
   });
   it("refuses viewers, other businesses and an empty message", async () => {
     const id = (await pool.query("select id from agents where tenant_id=$1 limit 1", [tenant])).rows[0].id as string;
