@@ -5,6 +5,7 @@ import {
   setCampaignConcurrency, setCampaignStatus, validateCampaignInput,
 } from "../../src/lib/campaigns/service";
 import { mkCall, mkList, mkTenant, phone, pool, type Tenant } from "./helpers";
+import { campaignDashboard } from "../../src/lib/dashboards/campaign";
 
 afterAll(async () => { await pool.end(); });
 
@@ -195,5 +196,25 @@ describe("calls at once on one campaign", () => {
     expect((await pool.query("select concurrency from campaigns where id=$1", [camp])).rows[0].concurrency).toBe(8);
     const other = await mkTenant();
     await expect(setCampaignConcurrency(pool, other.admin, camp, 1)).rejects.toThrow(/not found/);
+  });
+});
+
+describe("campaign dashboard", () => {
+  it("counts only that campaign's calls", async () => {
+    const s = await mkTenant(); const list = await mkList(s.t, [{ phone: phone(950) }]);
+    const one = (await createCampaign(pool, s.admin, base(s, list))).id, two = (await createCampaign(pool, s.admin, base(s, list))).id;
+    for (const camp of [one, two, two]) await mkCall(s, { campaign: camp });
+    await mkCall(s, {}); // a call outside any campaign
+    const calls = async (id: string) => {
+      const c = (await pool.query("select c.id, c.agent_id, c.created_at, 'Fees' as agent_name from campaigns c where id=$1", [id])).rows[0];
+      const widgets = await campaignDashboard(pool, s.t, c);
+      expect(widgets.length).toBeGreaterThan(0);
+      expect(widgets.every(w => !("error" in w.data))).toBe(true);
+      expect(widgets.some(w => /this week/i.test(w.config.title))).toBe(false);
+      const kpi = widgets.find(w => w.config.type === "kpi" && w.config.metric === "count_calls")!;
+      return (kpi.data as { result: { value: number } }).result.value;
+    };
+    expect(await calls(one)).toBe(1);
+    expect(await calls(two)).toBe(2);
   });
 });

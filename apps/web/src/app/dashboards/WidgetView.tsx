@@ -48,7 +48,7 @@ function LineView({ rows }: { rows: Row[] }) {
   if (!rows.length) return <Empty />;
   return <ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
     <CartesianGrid vertical={false} stroke="#8a93b0" strokeOpacity={0.2} /><XAxis dataKey="label" fontSize={11} tick={{ fill: "#8a93b0" }} tickLine={false} axisLine={false} /><YAxis fontSize={11} allowDecimals={false} tick={{ fill: "#8a93b0" }} tickLine={false} axisLine={false} /><Tooltip />
-    <Line type="monotone" dataKey="value" stroke={COLORS[0]} strokeWidth={2} dot={false} isAnimationActive={false} /></LineChart></ResponsiveContainer>;
+    <Line type="monotone" dataKey="value" stroke={COLORS[0]} strokeWidth={2} dot={rows.length === 1} isAnimationActive={false} /></LineChart></ResponsiveContainer>;
 }
 function BarView({ rows }: { rows: Row[] }) {
   if (!rows.length) return <Empty />;

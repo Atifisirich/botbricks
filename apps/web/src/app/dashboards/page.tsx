@@ -10,9 +10,13 @@ export const metadata = { title: "Dashboards" };
 export default async function Dashboards() {
   const s = await getSession();
   const canEdit = s.role !== "viewer";
-  const [list, homeId, agents] = await Promise.all([
+  const [list, homeId, agents, campaigns] = await Promise.all([
     listDashboards(pool, s.tenantId, s.branchIds), resolveHomeDashboardId(pool, s.tenantId, s.role, s.branchIds),
     pool.query("select id, name from agents where tenant_id = $1 and status <> 'archived' and ($2::uuid[] is null or branch_id = any($2::uuid[])) order by name", [s.tenantId, s.branchIds.length ? s.branchIds : null]).then(r => r.rows as { id: string; name: string }[]),
+    // Single test and on-demand calls are not listed: they are not campaigns anyone follows.
+    pool.query(`select c.id, c.name, c.status from campaigns c join agents a on a.id = c.agent_id join contact_lists l on l.id = c.list_id
+      where c.tenant_id = $1 and l.name <> 'On-demand calls' and ($2::uuid[] is null or coalesce(c.branch_id, a.branch_id) = any($2::uuid[]))
+      order by c.created_at desc limit 30`, [s.tenantId, s.branchIds.length ? s.branchIds : null]).then(r => r.rows as { id: string; name: string; status: string }[]),
   ]);
   const withDash = new Set(list.filter(d => d.agent_id).map(d => d.agent_id));
   const missing = agents.filter(a => !withDash.has(a.id));
@@ -47,6 +51,14 @@ export default async function Dashboards() {
           <button className="btn-secondary">Create</button>
         </div>
       </form>
+    </section>}
+
+    {campaigns.length > 0 && <section aria-labelledby="per-campaign" className="card">
+      <h2 id="per-campaign" className="card-title">Campaign dashboards</h2>
+      <p className="mt-1 text-sm text-slate-600">Each campaign has its own, showing only that campaign&apos;s calls.</p>
+      <ul className="mt-4 divide-y divide-slate-100">{campaigns.map(c => <li key={c.id} className="flex flex-wrap items-center gap-2 py-3">
+        <span className="flex-1 font-medium">{c.name}</span><span className="badge-slate">{c.status}</span>
+        <Link href={`/campaigns/${c.id}/dashboard`} className="btn-secondary">Open dashboard</Link></li>)}</ul>
     </section>}
 
     <section aria-labelledby="yours">
