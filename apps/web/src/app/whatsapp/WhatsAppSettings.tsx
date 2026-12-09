@@ -10,7 +10,8 @@ import { disconnectAction, removeTokenAction, saveConnectionAction, testMessageA
  * kept in the admin-only whatsapp_credentials table, shown afterwards only as its last 4 characters.
  */
 export default async function WhatsAppSettings({ ctx, db }: { ctx: Ctx; db: Db }) {
-  if (!(await whatsappAvailable(db, ctx.tenantId))) return null;
+  // Connecting and testing the number is part of the setup our team does.
+  if (!ctx.team || !(await whatsappAvailable(db, ctx.tenantId))) return null;
   const [conn, agents, templates] = await Promise.all([getConnection(db, ctx.tenantId), listWhatsAppAgents(db, ctx.tenantId), listTemplates(db, ctx.tenantId)]);
   const approved = templates.filter(t => t.status === "APPROVED");
   const allowMock = process.env.NODE_ENV !== "production" || !!process.env.WHATSAPP_ALLOW_MOCK;

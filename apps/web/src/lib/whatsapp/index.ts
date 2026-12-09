@@ -279,7 +279,7 @@ export async function createWhatsAppCampaign(db: Db, ctx: Ctx, i: WaCampaignInpu
   await requireWhatsApp(db, ctx);
   const name = i.name.trim(); if (!name || name.length > 120) throw new UserError("Give the campaign a name (up to 120 characters).");
   if (!isUuid(i.agentId) || !isUuid(i.listId) || !isUuid(i.templateId)) throw new UserError("Choose an agent, a contact list and a template.");
-  const agent = (await db.query("select id, current_version, branch_id, status from agents where id=$1 and tenant_id=$2", [i.agentId, ctx.tenantId])).rows[0];
+  const agent = (await db.query("select id, coalesce(live_version, current_version) as current_version, branch_id, status from agents where id=$1 and tenant_id=$2", [i.agentId, ctx.tenantId])).rows[0];
   if (!agent || !branchAllowed(ctx.branchIds, agent.branch_id) || agent.status === "archived") throw new UserError("That agent was not found.");
   if (!(await agentReadyForWhatsApp(db, ctx.tenantId, i.agentId))) throw new UserError("Switch this agent on for WhatsApp first (on the agent's page).");
   const list = (await db.query("select id, branch_id from contact_lists where id=$1 and tenant_id=$2", [i.listId, ctx.tenantId])).rows[0];

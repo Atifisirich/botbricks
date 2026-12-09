@@ -9,7 +9,7 @@ export const metadata = { title: "Dashboards" };
 
 export default async function Dashboards() {
   const s = await getSession();
-  const canEdit = s.role !== "viewer";
+  const canEdit = s.role !== "viewer" && s.isTeam;
   const [list, homeId, agents, campaigns] = await Promise.all([
     listDashboards(pool, s.tenantId, s.branchIds), resolveHomeDashboardId(pool, s.tenantId, s.role, s.branchIds),
     pool.query("select id, name from agents where tenant_id = $1 and status <> 'archived' and ($2::uuid[] is null or branch_id = any($2::uuid[])) order by name", [s.tenantId, s.branchIds.length ? s.branchIds : null]).then(r => r.rows as { id: string; name: string }[]),
@@ -26,7 +26,7 @@ export default async function Dashboards() {
       <div>
         <p className="eyebrow">Insights</p>
         <h1 className="page-title mt-1">Dashboards</h1>
-        <p className="page-sub max-w-2xl">Charts and numbers built from your calls: who picked up, what they said, and what to do next. Make as many as you like, one per team, branch or agent.</p>
+        <p className="page-sub max-w-2xl">Charts and numbers built from your calls: who picked up, what they said, and what to do next.</p>
       </div>
       {homeId && <Link href={`/dashboards/${homeId}`} className="btn-primary btn-lg">Open my home dashboard</Link>}
     </header>
@@ -64,7 +64,7 @@ export default async function Dashboards() {
     <section aria-labelledby="yours">
       <h2 id="yours" className="card-title mb-4">Your dashboards</h2>
       {list.length === 0
-        ? <div className="empty"><p className="font-display text-lg font-semibold">Your first dashboard is one click away</p><p className="mt-1 text-sm text-slate-600">{canEdit ? "Use \"Create it for me\" above and we'll fill it with the right charts." : "Ask an admin to create one for you."}</p></div>
+        ? <div className="empty"><p className="font-display text-lg font-semibold">No dashboard yet</p><p className="mt-1 text-sm text-slate-600">{canEdit ? "Use \"Create it for me\" above and we'll fill it with the right charts." : <>Our team builds these for you. <Link href="/agents/request?kind=dashboard" className="text-brand underline">Ask for a dashboard</Link>.</>}</p></div>
         : <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{list.map(d => <li key={d.id}>
           <Link href={`/dashboards/${d.id}`} className="card card-hover group block h-full">
             <div aria-hidden="true" className="mb-4 flex h-16 items-end gap-1.5 rounded-xl bg-slate-50 p-3">

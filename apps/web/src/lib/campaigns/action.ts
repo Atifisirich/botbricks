@@ -1,12 +1,20 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { pool } from "@/lib/db";
-import { userMessage, type Ctx, type Db } from "./common";
+import { UserError, userMessage, type Ctx, type Db } from "./common";
+import { TEAM_ONLY } from "@/lib/studio";
 
 /** Tenant scope for pages and actions. Taken ONLY from the session, never from request input. */
 export async function requireCtx(): Promise<{ ctx: Ctx; db: Db }> {
   const s = await getSession();
-  return { ctx: { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds, readOnly: s.tenantStatus === "expired" || !s.hasTenant }, db: pool };
+  return { ctx: { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds, readOnly: s.tenantStatus === "expired" || !s.hasTenant, team: s.isTeam, liveOnly: !s.isTeam }, db: pool };
+}
+
+/** For anything that builds or changes an agent, workflow or dashboard: the platform team only. */
+export async function requireBuilder(): Promise<{ ctx: Ctx; db: Db }> {
+  const c = await requireCtx();
+  if (!c.ctx.team) throw new UserError(TEAM_ONLY);
+  return c;
 }
 
 const withParam = (url: string, k: string, v: string) => url + (url.includes("?") ? "&" : "?") + `${k}=${encodeURIComponent(v)}`;

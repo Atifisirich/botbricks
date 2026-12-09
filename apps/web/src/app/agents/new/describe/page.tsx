@@ -13,6 +13,7 @@ export const maxDuration = 300;
 
 export default async function DescribeAgent({ searchParams }: { searchParams: Promise<{ branch?: string; upload?: string }> }) {
   const sp = await searchParams, s = await getSession();
+  if (!s.isTeam) redirect("/agents/request");
   if (s.role === "viewer") redirect("/agents?error=" + encodeURIComponent("Your role is read-only. Ask an admin or agent manager to create agents."));
   if (await agentSlotsUsed(pool, s.tenantId) >= AGENT_SLOTS) redirect("/agents?error=" + encodeURIComponent(`All ${AGENT_SLOTS} agent slots are in use. Remove an agent to create another.`));
   const upload = sp.upload === "1";

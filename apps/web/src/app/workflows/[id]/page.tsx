@@ -6,6 +6,9 @@ import { first, type SearchParams } from "@/lib/campaigns/ui";
 import { deleteWorkflowAction, toggleWorkflowAction } from "../actions";
 import { Flash, NotEntitled, PageHead, istTime, requireWorkflowsPage } from "../ui";
 import Builder from "./Builder";
+import ApprovalPanel from "@/components/studio/ApprovalPanel";
+import BusinessDecision from "@/components/studio/BusinessDecision";
+import { latestReview } from "@/lib/studio";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Workflow" };
@@ -17,11 +20,12 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
   if (!w) notFound();
   const [options, samples] = await Promise.all([builderOptions(db, ctx.tenantId), sampleConversations(db, ctx.tenantId)]);
   const live = w.definition ? validateDefinition(w.definition) : null;
+  const review = await latestReview(db, ctx.tenantId, { workflowId: w.id });
 
   return (
     <main className="page max-w-5xl">
       <PageHead title={w.name} back={{ href: "/workflows", label: "Workflows" }}
-        sub={w.published ? <>Live version {w.current_version} · {w.enabled ? <span className="font-medium text-green-700">switched on</span> : "switched off"}{w.draft ? " · you have unpublished changes" : ""}</> : "Not published yet. Fill in the steps, test it, then publish."}
+        sub={w.published ? <>Version {w.current_version} · {w.enabled ? <span className="font-medium text-green-700">switched on</span> : "switched off"}{w.draft ? " · you have unpublished changes" : ""}</> : "Not published yet. Fill in the steps, test it, then publish."}
         actions={<>
           <Link href={`/workflows/${w.id}/runs`} className="btn-secondary">Run history</Link>
           {canEdit && w.published && (
@@ -32,6 +36,15 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
       <Flash ok={first(sp.ok)} error={first(sp.error)} />
       {!access.entitled && <NotEntitled />}
 
+      {canEdit && <div className="mt-6"><ApprovalPanel kind="workflow" id={w.id} review={review} currentVersion={w.current_version} liveVersion={null} on={w.enabled} /></div>}
+      {!ctx.team && review?.status === "waiting" && (
+        <section className="card mt-6 border-amber-300" aria-labelledby="approve-h">
+          <h2 id="approve-h" className="card-title">Read what it does below, then approve</h2>
+          {review.teamNote && <p className="mt-1 text-sm text-slate-700">From our team: {review.teamNote}</p>}
+          <BusinessDecision review={review} back={`/workflows/${w.id}`} canAnswer={ctx.role !== "viewer"} />
+        </section>
+      )}
+
       {canEdit ? (
         <Builder id={w.id} initialName={w.name} initial={w.draft ?? w.definition ?? { schemaVersion: 1, trigger: null, steps: [] }} options={options} samples={samples} hasDraft={!!w.draft} />
       ) : (
@@ -39,7 +52,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
           <h2 id="ro" className="card-title">What this workflow does</h2>
           {live?.ok ? <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-slate-800">{describeDefinition(live.definition, namesFrom(options)).map((l, i) => <li key={i} className={l.startsWith("  ") ? "ml-4 list-none" : ""}>{l.trim()}</li>)}</ol>
             : <p className="mt-2 text-sm text-slate-600">Nothing published yet.</p>}
-          <p className="mt-4 text-xs text-slate-500">Read only: changing workflows needs a tenant admin or agent manager with access to every branch.</p>
+          <p className="mt-4 text-xs text-slate-500">Our team makes changes to workflows. <Link href="/agents/request?kind=workflow" className="text-brand underline">Ask for a change</Link>.</p>
         </section>
       )}
 

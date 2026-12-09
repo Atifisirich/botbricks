@@ -1,5 +1,5 @@
 import { Shell, Empty, btn, first, input, type SearchParams } from "@/lib/campaigns/ui";
-import { requireCtx, guarded } from "@/lib/campaigns/action";
+import { requireBuilder, requireCtx, guarded } from "@/lib/campaigns/action";
 import { attachInboundNumber, listCampaignAgents, listPhoneNumbers } from "@/lib/campaigns/service";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 async function attach(f: FormData) {
   "use server";
   return guarded("/campaigns/inbound", async () => {
-    const { ctx, db } = await requireCtx();
+    const { ctx, db } = await requireBuilder();
     const agentId = String(f.get("agentId") ?? "");
     await attachInboundNumber(db, ctx, String(f.get("id") ?? ""), agentId || null);
     return { ok: agentId ? "Number attached. Callers will now reach this agent." : "Number detached." };
@@ -18,7 +18,7 @@ export default async function InboundPage({ searchParams }: { searchParams: Sear
   const sp = await searchParams;
   const { ctx, db } = await requireCtx();
   const [numbers, agents] = await Promise.all([listPhoneNumbers(db, ctx.tenantId, ctx.branchIds), listCampaignAgents(db, ctx.tenantId, ctx.branchIds)]);
-  const canWrite = ctx.role !== "viewer";
+  const canWrite = ctx.role !== "viewer" && !!ctx.team;
   return (
     <Shell title="Inbound numbers" back={{ href: "/campaigns", label: "Campaigns" }} flash={{ error: first(sp.error), ok: first(sp.ok) }}
       subtitle="Attach a phone number to an agent so people can call in, for example an admissions helpline.">

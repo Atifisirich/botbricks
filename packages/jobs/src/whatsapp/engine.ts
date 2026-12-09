@@ -114,7 +114,7 @@ async function openSession(db: Q, tenantId: string, conversationId: string | nul
 
 async function createConversation(db: Q, ch: WhatsAppChannelRow, threadId: string, o: { agentId: string; contactId: string | null; direction: "inbound" | "outbound"; ref: string; now: Date; campaignId?: string | null; campaignContactId?: string | null }) {
   const productId = await whatsappProductId(db);
-  const a = (await db.query("select current_version, branch_id from agents where id=$1 and tenant_id=$2", [o.agentId, ch.tenantId])).rows[0];
+  const a = (await db.query("select coalesce(live_version, current_version) as current_version, branch_id from agents where id=$1 and tenant_id=$2", [o.agentId, ch.tenantId])).rows[0];
   if (!a) throw new Error("agent not found for WhatsApp conversation");
   const camp = o.campaignId ? (await db.query("select agent_version, branch_id from campaigns where id=$1 and tenant_id=$2", [o.campaignId, ch.tenantId])).rows[0] : null;
   const id = (await db.query(`insert into conversations(tenant_id,product_id,channel,agent_id,agent_version,campaign_id,campaign_contact_id,contact_id,branch_id,direction,provider,provider_ref,status,started_at,created_at)

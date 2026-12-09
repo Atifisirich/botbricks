@@ -12,12 +12,12 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Se
   const { ctx, db } = await requireCtx();
   if (!(await whatsappAvailable(db, ctx.tenantId))) return <NotAvailable />;
   const [conn, rows] = await Promise.all([getConnection(db, ctx.tenantId), listTemplates(db, ctx.tenantId)]);
-  const canWrite = ctx.role !== "viewer" && !ctx.readOnly;
+  const canWrite = ctx.role !== "viewer" && !ctx.readOnly && !!ctx.team;
   return (
     <WaShell title="Message templates" active="/whatsapp/templates" flash={{ error: first(sp.error), ok: first(sp.ok) }}
       subtitle="WhatsApp only lets a business start a chat (or write after 24 hours of silence) with a template that WhatsApp has approved. Create templates in Meta's WhatsApp Manager, then sync them here."
       actions={conn && canWrite ? <form action={syncTemplatesAction}><button className={btn}>Sync from WhatsApp</button></form> : undefined}>
-      {!conn ? <Empty title="No WhatsApp number connected"><Link href="/settings/integrations" className="text-brand underline">Connect a number</Link> first.</Empty> : (
+      {!conn ? <Empty title="No WhatsApp number connected">{ctx.team ? <><Link href="/settings/integrations" className="text-brand underline">Connect a number</Link> first.</> : <>Our team sets this up. <Link href="/agents/request?kind=whatsapp" className="text-brand underline">Ask for it</Link>.</>}</Empty> : (
         <>
           {rows.length === 0 ? <Empty title="No templates yet">Press “Sync from WhatsApp”, or add one by hand below.</Empty> : (
             <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white"><table className="w-full text-left text-sm">

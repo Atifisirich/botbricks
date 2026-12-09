@@ -18,13 +18,13 @@ export interface AgentOption { id: string; name: string; status: string; current
   sees: { toDo: string[]; charts: string[] } }
 
 /** Calling agents the tenant can run a campaign with (not archived/paused). */
-export async function listCampaignAgents(db: Q, tenantId: string, branchIds?: BranchIds): Promise<AgentOption[]> {
+export async function listCampaignAgents(db: Q, tenantId: string, branchIds?: BranchIds, liveOnly = false): Promise<AgentOption[]> {
   const params: unknown[] = [tenantId];
   const bc = branchCond(branchIds, "a.branch_id", params);
-  const rows = (await db.query(`select a.id, a.name, a.status, a.current_version, v.config
+  const rows = (await db.query(`select a.id, a.name, a.status, coalesce(a.live_version, a.current_version) as current_version, v.config
     from agents a join products p on p.id=a.product_id and p.slug='calling'
-    left join agent_versions v on v.agent_id=a.id and v.version=a.current_version
-    where a.tenant_id=$1 and a.status in ('active','draft') and ${bc} order by a.name`, params)).rows;
+    left join agent_versions v on v.agent_id=a.id and v.version=coalesce(a.live_version, a.current_version)
+    where a.tenant_id=$1 and a.status in (${liveOnly ? "'active'" : "'active','draft'"}) and ${bc} order by a.name`, params)).rows;
   return rows.map(r => {
     const maxSec = Number((r.config as Record<string, unknown> | null)?.maxDurationSec ?? (r.config as Record<string, unknown> | null)?.max_duration_sec ?? 120);
     const config = (r.config ?? {}) as Partial<AgentConfig>, results = config.outcomes ?? [];
@@ -138,9 +138,10 @@ export async function createCampaign(db: Db, ctx: Ctx, raw: unknown, now = new D
   if (errors.length || !input) throw new UserError(errors[0] ?? "Please check the campaign details.");
 
   return tx(db, async c => {
-    const agent = (await c.query("select id, status, current_version, branch_id from agents where id=$1 and tenant_id=$2 and product_id=(select id from products where slug='calling')", [input.agentId, ctx.tenantId])).rows[0];
+    const agent = (await c.query("select id, status, coalesce(live_version, current_version) as current_version, branch_id from agents where id=$1 and tenant_id=$2 and product_id=(select id from products where slug='calling')", [input.agentId, ctx.tenantId])).rows[0];
     if (!agent || !branchAllowed(ctx.branchIds, agent.branch_id)) throw new UserError("That agent was not found.");
     if (!["active", "draft"].includes(agent.status)) throw new UserError("This agent is paused or archived. Activate it before launching a campaign.");
+    if (ctx.liveOnly && agent.status !== "active") throw new UserError("This agent is not switched on yet. It can be used once it is approved and live.");
     const ver = (await c.query("select 1 from agent_versions where agent_id=$1 and version=$2", [agent.id, agent.current_version])).rowCount;
     if (!ver) throw new UserError("This agent has no saved version yet. Save the agent in the builder first.");
     const list = (await c.query("select branch_id from contact_lists where id=$1 and tenant_id=$2", [input.listId, ctx.tenantId])).rows[0];
@@ -271,7 +272,8 @@ export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string;
   if (!canPlaceCall(wallet)) throw new UserError("Your wallet balance is too low to place a call (minimum ₹5). Top up your wallet and try again.");
 
   const out = await tx(db, async c => {
-    const agent = (await c.query("select id, status, current_version, branch_id from agents where id=$1 and tenant_id=$2 and product_id=(select id from products where slug='calling')", [o.agentId, ctx.tenantId])).rows[0];
+    // A test call tries the latest saved version; every other call uses the one that was approved.
+    const agent = (await c.query("select id, status, case when $3::boolean then current_version else coalesce(live_version, current_version) end as current_version, branch_id from agents where id=$1 and tenant_id=$2 and product_id=(select id from products where slug='calling')", [o.agentId, ctx.tenantId, !!o.test])).rows[0];
     if (!agent || !branchAllowed(ctx.branchIds, agent.branch_id)) throw new UserError("That agent was not found.");
     // Restricted members: the call's list and campaign live in one of their branches (the agent's, unless they chose another of theirs).
     let branchId: string | null = null;
@@ -287,7 +289,9 @@ export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string;
     if (!list) list = (await c.query("insert into contact_lists(tenant_id,name,tags,branch_id) values ($1,'On-demand calls','{}',$2) returning id", [ctx.tenantId, branchId])).rows[0];
     const contact = (await c.query(`insert into contacts(tenant_id,list_id,name,phone,custom) values ($1,$2,$3,$4,$5)
       on conflict (list_id, phone) do update set name=excluded.name, custom=excluded.custom returning id`, [ctx.tenantId, list.id, name.slice(0, 200), phone, JSON.stringify(custom)])).rows[0];
-    if (!["active", "draft"].includes(agent.status)) throw new UserError("This agent is paused or archived.");
+    if (o.test) { if (agent.status === "archived") throw new UserError("This agent was removed."); }
+    else if (!["active", "draft"].includes(agent.status)) throw new UserError("This agent is paused or archived.");
+    else if (ctx.liveOnly && agent.status !== "active") throw new UserError("This agent is not switched on yet. It can be used once it is approved and live.");
     if (!(await c.query("select 1 from agent_versions where agent_id=$1 and version=$2", [agent.id, agent.current_version])).rowCount) throw new UserError("This agent has no saved version yet.");
     const camp = (await c.query(`insert into campaigns(tenant_id,agent_id,agent_version,list_id,branch_id,name,status,days,max_attempts,concurrency)
       values ($1,$2,$3,$4,$5,$6,'running','{0,1,2,3,4,5,6}',1,1) returning id`, [ctx.tenantId, agent.id, agent.current_version, list.id, branchId, `${o.test ? "Test call" : "On-demand call"} to ${name}`.slice(0, 120)])).rows[0].id as string;

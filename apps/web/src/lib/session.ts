@@ -27,7 +27,7 @@ function demoSession(): Session | null {
   const tenantId = process.env.DEMO_TENANT_ID;
   if (!tenantId || supabaseConfigured() || process.env.NODE_ENV === "production") return null;
   return { userId: process.env.DEMO_USER_ID ?? "00000000-0000-0000-0000-000000000001", email: "demo@localhost", tenantId, role: (process.env.DEMO_ROLE as Role) ?? "tenant_admin",
-    isPlatformAdmin: false, branchIds: [], tenantName: "Demo", tenantStatus: "active", hasTenant: true, tenants: [] };
+    isPlatformAdmin: false, isTeam: process.env.DEMO_TEAM !== "0", branchIds: [], tenantName: "Demo", tenantStatus: "active", hasTenant: true, tenants: [] };
 }
 
 interface Resolved { user: AuthUser | null; session: Session | null }
@@ -59,8 +59,21 @@ export async function getSession(): Promise<Session> {
   const { user, session } = await resolve();
   if (!user) redirect("/login");
   if (!session) redirect("/onboarding");
-  if (session.hasTenant && session.tenantStatus === "suspended" && !session.impersonation && !session.isPlatformAdmin) redirect("/account-suspended");
+  if (session.hasTenant && session.tenantStatus === "suspended" && !session.impersonation && !session.isTeam) redirect("/account-suspended");
+  // A teammate working inside a business never sees its money, its people or its keys.
+  if (session.impersonation && !session.isPlatformAdmin) {
+    const path = (await headers()).get("x-bb-path") ?? "";
+    if (OWNER_ONLY_PATHS.some(p => path === p || path.startsWith(p + "/"))) redirect("/studio");
+  }
   return session;
+}
+const OWNER_ONLY_PATHS = ["/billing", "/team", "/data-privacy", "/settings"];
+
+/** Studio pages: the platform owner and their teammates. */
+export async function requireTeamSession(): Promise<Session> {
+  const s = await getSession();
+  if (!s.isTeam) redirect("/");
+  return s;
 }
 
 /** Super-admin pages. Non-admins are sent home; tenantId may be the nil UUID (admin with no business). */

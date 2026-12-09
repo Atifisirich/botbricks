@@ -81,7 +81,7 @@ export default function Nav({ brandName, tenantName, roleLabel, walletLabel, mai
           <ThemeToggle className="hidden lg:grid" />
         </div>
 
-        <details className="mb-5 rounded-xl border border-slate-200 bg-slate-50 text-sm">
+        {products.length > 0 && <details className="mb-5 rounded-xl border border-slate-200 bg-slate-50 text-sm">
           <summary className="cursor-pointer list-none rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
             <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Product</span>{current?.name}
           </summary>
@@ -95,11 +95,11 @@ export default function Nav({ brandName, tenantName, roleLabel, walletLabel, mai
               </li>
             ))}
           </ul>
-        </details>
+        </details>}
 
         <nav aria-label="Primary" className="flex-1">
           <ul className="space-y-1">{main.map(link)}</ul>
-          <p className="mb-1.5 mt-6 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Settings</p>
+          {settings.length > 0 && <p className="mb-1.5 mt-6 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Settings</p>}
           <ul className="space-y-0.5">{settings.map(link)}</ul>
           {admin.length > 0 && (
             <div className="mt-6 rounded-2xl bg-ink p-3 text-snow shadow-lift">

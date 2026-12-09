@@ -27,7 +27,7 @@ export default async function DashboardPage({ params, searchParams }: { params: 
     <div className="mt-2"><DashboardClient
       dashboard={{ id: dashboard.id, name: dashboard.name, agentId: dashboard.agent_id, branchId: dashboard.branch_id, shared: dashboard.shared, shareToken: s.role === "viewer" ? null : dashboard.share_token, isHome: dashboard.is_home }}
       widgets={widgets.map(w => ({ id: w.id, config: w.config, layout: { x: w.layout.x, y: w.layout.y, w: w.layout.w, h: w.layout.h }, data: data[w.id] ?? { error: "No data" } }))}
-      canEdit={s.role !== "viewer"} meta={meta} branches={branches} branchId={branchId}
+      canEdit={s.role !== "viewer" && s.isTeam} meta={meta} branches={branches} branchId={branchId}
       views={views.map(v => ({ id: v.id, name: v.name, branchId: v.state.branchId ?? null }))} showAi={dashboard.agent_id === null} /></div>
     <ScheduledReports tenantId={s.tenantId} dashboardId={dashboard.id} canEdit={s.role !== "viewer"} flash={{ ok: typeof sp.ok === "string" ? sp.ok : undefined, error: typeof sp.error === "string" ? sp.error : undefined }} />
   </main>;

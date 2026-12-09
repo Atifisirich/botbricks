@@ -95,7 +95,7 @@ export async function stopImpersonationAction() {
   let to = "/admin";
   if (s?.impersonation) {
     await writeAudit(pool, { userId: s.userId, tenantId: s.impersonation.tenantId, impersonatingAdminId: s.userId }, "impersonation.stop", "tenant", s.impersonation.tenantId, {});
-    to = `/admin/tenants/${s.impersonation.tenantId}`;
+    to = s.isPlatformAdmin ? `/admin/tenants/${s.impersonation.tenantId}` : "/studio";
   }
   await clearCookie(IMPERSONATE_COOKIE);
   redirect(to);

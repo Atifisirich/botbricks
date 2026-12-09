@@ -397,7 +397,7 @@ async function runStep(c: PoolClient, step: Step, ctx: RunContext, run: LeasedRu
  */
 async function startCallStep(c: PoolClient, agentId: string, run: LeasedRun, contact: NonNullable<RunContext["contact"]>, now: Date): Promise<StepOutcome> {
   if (await isDnc(c, run.tenant_id, contact.phone!)) return { kind: "skip", message: "The number is on a do-not-contact list, so it was not called." };
-  const agent = (await c.query(`select a.id, a.status, a.current_version, a.product_id, exists (select 1 from agent_versions v where v.agent_id=a.id and v.version=a.current_version) as has_version
+  const agent = (await c.query(`select a.id, a.status, coalesce(a.live_version, a.current_version) as current_version, a.product_id, exists (select 1 from agent_versions v where v.agent_id=a.id and v.version=coalesce(a.live_version, a.current_version)) as has_version
     from agents a join products p on p.id=a.product_id and p.slug='calling' where a.id=$1 and a.tenant_id=$2`, [agentId, run.tenant_id])).rows[0];
   if (!agent) throw new StepError("fail", "The calling agent for this step was deleted. Pick another agent and publish again.");
   if (!["active", "draft"].includes(agent.status)) throw new StepError("fail", "The calling agent is paused or archived.");

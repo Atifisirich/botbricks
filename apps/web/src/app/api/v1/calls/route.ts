@@ -20,7 +20,7 @@ export const POST = (req: Request) => withApi(req, async (auth, r) => {
   let body: unknown; try { body = await r.json(); } catch { throw new ApiError(400, "invalid_json", "Send a JSON body."); }
   const p = Body.safeParse(body);
   if (!p.success) throw new ApiError(400, "invalid_request", p.error.issues[0]?.message ?? "Invalid request.");
-  const out = await createOnDemandCall(pool, { tenantId: auth.tenantId, userId: auth.keyId, role: "agent_manager", branchIds: auth.branchIds },
+  const out = await createOnDemandCall(pool, { tenantId: auth.tenantId, userId: auth.keyId, role: "agent_manager", branchIds: auth.branchIds, liveOnly: true },
     { agentId: p.data.agent_id, name: p.data.name ?? "", phone: p.data.phone, branchId: p.data.branch_id ?? null });
   if (out.startsNow) {
     try { await dispatchTick(pool, voiceProviderFromEnv(), { globalLimit: Number(process.env.GLOBAL_CALL_LIMIT || "20"), campaignId: out.campaignId }); }

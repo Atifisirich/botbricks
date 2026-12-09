@@ -7,13 +7,20 @@ import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeAgent, r
 import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
 import { extractDocumentText } from "@/lib/agents/extract";
 import { voiceSample, type PreviewInput } from "@/lib/agents/preview";
-import { guarded, requireCtx } from "@/lib/campaigns/action";
+import { guarded, requireBuilder } from "@/lib/campaigns/action";
+import { TEAM_ONLY } from "@/lib/studio";
+import { query } from "@/lib/db";
 import { createOnDemandCall } from "@/lib/campaigns/service";
 import { dialNow } from "@/lib/campaigns/dial";
 import { applyProposal, chatTurn, type Attached, type ChatMessage, type Proposal } from "@/lib/agents/builder-chat";
 
 /** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
-async function ctx(): Promise<Ctx> { const s = await getSession(); return { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds }; }
+/** Building and changing agents is the platform team's job; a business asks for what it wants. */
+async function ctx(): Promise<Ctx> {
+  const s = await getSession();
+  if (!s.isTeam) throw new AppError(TEAM_ONLY, "forbidden");
+  return { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds };
+}
 function plain(e: unknown): string {
   if (e instanceof AppError) return e.message;
   console.error(e);
@@ -39,7 +46,12 @@ export async function setStatusAction(form: FormData): Promise<void> {
   let msg = "";
   try {
     const c = await ctx();
-    if (to === "active") { await activateAgent(c, id); msg = "msg=Agent activated."; }
+    if (to === "active") {
+      // Only an agent that already went live can be resumed here; a new one goes live after the business approves it.
+      const a = /^[0-9a-f-]{36}$/i.test(id) ? (await query<{ live_version: number | null }>("select live_version from agents where id=$1 and tenant_id=$2", [id, c.tenantId]))[0] : null;
+      if (!a?.live_version) throw new AppError("Send this agent to the business for approval first, then press Go live.");
+      await activateAgent(c, id); msg = "msg=Agent switched on again.";
+    }
     else if (to === "paused") { await pauseAgent(c, id); msg = "msg=Agent paused."; }
     else throw new AppError("Unknown action.");
   } catch (e) { msg = `error=${enc(plain(e))}`; }
@@ -109,10 +121,10 @@ export async function testCallAction(form: FormData): Promise<void> {
   const nameVar = str(form, "nameVar");
   if ((CALLED_PERSON_KEYS as readonly string[]).includes(nameVar)) vars[nameVar] = str(form, "name");
   await guarded(`/agents/${encodeURIComponent(id)}`, async () => {
-    const { ctx, db } = await requireCtx();
+    const { ctx, db } = await requireBuilder();
     const r = await createOnDemandCall(db, ctx, { agentId: id, name: str(form, "name"), phone: str(form, "phone"), vars, test: true });
-    // Only a super admin may test outside calling hours; campaigns and everyone else keep to them.
-    const anyHour = (await getSession()).isPlatformAdmin;
+    // Only the platform team may test outside calling hours; campaigns and everyone else keep to them.
+    const anyHour = (await getSession()).isTeam;
     const startsNow = r.startsNow || anyHour;
     const placed = startsNow && (await dialNow(r.campaignId, { anyHour })) > 0;
     return { to: `/campaigns/${r.campaignId}`, ok: placed ? "Calling now. Your phone should ring in a few seconds. The transcript appears here after the call." : startsNow ? "The call has not started. Other calls may still be running. Pause and then resume this call to try again." : "The call is queued. Calls are only placed between 9:00 AM and 9:00 PM IST, so it will start at the next opening." };

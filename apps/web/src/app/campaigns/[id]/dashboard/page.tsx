@@ -44,7 +44,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
       actions={<Link className={btnGhost} href={`/results/campaign/${id}`}>All calls</Link>}>
       {live && <AutoRefresh seconds={20} />}
       {goal && <p className="mb-3 text-sm text-slate-700"><span className="font-semibold">Goal:</span> {goal}</p>}
-      {ctx.role !== "viewer" && !ctx.readOnly && (
+      {ctx.team && ctx.role !== "viewer" && !ctx.readOnly && (
         <details className="mb-4">
           <summary className="cursor-pointer text-sm font-semibold text-brand">Change this dashboard with AI</summary>
           <div className="mt-2 max-w-2xl"><AiPanel agentId={c.agent_id} isLive isNew={false} tested={false} focus={false} place="dashboard" /></div>
@@ -53,7 +53,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
       <AnswerCharts base={base} filter={filter} charts={charts} people={matching} />
       <PeopleList base={base} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}
         canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} />
-      <p className="mb-3 text-sm text-slate-600">{progress.callsPlaced} calls made by {c.agent_name}. <Link className="text-brand" href={`/agents/${c.agent_id}#results`}>Change the rules for results</Link></p>
+      <p className="mb-3 text-sm text-slate-600">{progress.callsPlaced} calls made by {c.agent_name}. <Link className="text-brand" href={ctx.team ? `/agents/${c.agent_id}#results` : "/agents/request?kind=change"}>{ctx.team ? "Change the rules for results" : "Ask to change how results are sorted"}</Link></p>
       {branch && <Breakdown base={base} filter={filter} facet={branch} buckets={buckets} people={people} />}
       <details className="mb-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-700">Charts for the whole campaign</summary>

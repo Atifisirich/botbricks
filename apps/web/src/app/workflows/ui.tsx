@@ -9,7 +9,7 @@ export async function requireWorkflowsPage() {
   const { ctx, db } = await requireCtx();
   const access = await workflowsAccess(db, ctx.tenantId);
   if (!access.featureOn) redirect("/products/workflows");
-  return { ctx, db, access, canEdit: canEditWorkflows(ctx) && access.entitled };
+  return { ctx, db, access, canEdit: !!ctx.team && canEditWorkflows(ctx) && access.entitled };
 }
 
 export function NotEntitled() {

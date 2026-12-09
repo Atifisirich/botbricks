@@ -4,12 +4,14 @@ import { listAgents, type AgentStatus } from "@/lib/agents/store";
 import { AGENT_SLOTS } from "@botbricks/core";
 import { removeAgentAction, setStatusAction } from "./actions";
 import { Banner } from "./ui";
+import BusinessList from "./business-list";
 
 export const dynamic = "force-dynamic";
 const BADGE: Record<AgentStatus, string> = { draft: "bg-slate-200 text-slate-700", active: "bg-green-100 text-green-800", paused: "bg-amber-100 text-amber-800", archived: "bg-slate-100 text-slate-500" };
 
-export default async function Agents({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
+export default async function Agents({ searchParams }: { searchParams: Promise<{ msg?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams, s = await getSession(), canWrite = s.role !== "viewer";
+  if (!s.isTeam) return <BusinessList s={s} msg={sp.msg ?? sp.ok} error={sp.error} />;
   const { agents, activeCount, maxActive, hasEntitlement, expired, slotsUsed } = await listAgents(s.tenantId, s.branchIds);
   const full = activeCount >= maxActive, noSlot = slotsUsed >= AGENT_SLOTS;
   return (
@@ -17,9 +19,9 @@ export default async function Agents({ searchParams }: { searchParams: Promise<{
       <Link href="/" className="text-sm text-brand">← Home</Link>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Calling Agents</h1>
+          <h1 className="text-2xl font-semibold">Agents of {s.tenantName}</h1>
           <p className="mt-1 text-sm text-slate-600" data-testid="active-count">
-            {hasEntitlement ? <><strong>{activeCount}</strong> of <strong>{maxActive}</strong> active agents used{full ? " – pause one or upgrade to activate another." : "."} Drafts and paused agents do not count.</> : "No Calling Agents plan yet. You can build drafts now and activate once a plan is added."}
+            {hasEntitlement ? <><strong>{activeCount}</strong> of <strong>{maxActive}</strong> active agents used{full ? " – pause one or upgrade to activate another." : "."} Drafts and paused agents do not count.</> : "No Calling Agents plan yet. Build drafts now; test calls and going live need a plan."}
             {expired && <span className="ml-1 text-red-700">Your plan has expired.</span>}
           </p>
           <p className="mt-1 text-sm text-slate-600">{slotsUsed > AGENT_SLOTS ? <>You have <strong>{slotsUsed}</strong> agents and the limit is <strong>{AGENT_SLOTS}</strong>. To create a new one, remove agents until fewer than {AGENT_SLOTS} are left.</> : <><strong>{slotsUsed}</strong> of <strong>{AGENT_SLOTS}</strong> agent slots used, drafts included.{noSlot ? " Remove an agent to create another." : ""}</>}</p>
@@ -49,9 +51,9 @@ export default async function Agents({ searchParams }: { searchParams: Promise<{
                   <form action={setStatusAction}><input type="hidden" name="agentId" value={a.id} /><input type="hidden" name="to" value="paused" />
                     <button className="rounded-md border border-amber-400 px-3 py-1.5 text-sm text-amber-800 hover:bg-amber-50">Pause</button></form>
                 )}
-                {canWrite && (a.status === "draft" || a.status === "paused") && (
+                {canWrite && a.status === "paused" && (
                   <form action={setStatusAction}><input type="hidden" name="agentId" value={a.id} /><input type="hidden" name="to" value="active" />
-                    <button className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700">Activate</button></form>
+                    <button className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700">Switch on again</button></form>
                 )}
                 {canWrite && (
                   <details className="relative">

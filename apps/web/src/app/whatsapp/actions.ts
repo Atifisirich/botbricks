@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { guarded, requireCtx } from "@/lib/campaigns/action";
+import { guarded, requireBuilder, requireCtx } from "@/lib/campaigns/action";
 import * as wa from "@/lib/whatsapp";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -10,21 +10,21 @@ const back = (f: FormData, dflt: string) => { const b = s(f, "back"); return b.s
 /* ---------- Settings -> Integrations ---------- */
 export async function saveConnectionAction(f: FormData) {
   return guarded("/settings/integrations", async () => {
-    const { ctx, db } = await requireCtx();
+    const { ctx, db } = await requireBuilder();
     await wa.saveConnection(db, ctx, { provider: s(f, "provider"), phoneNumberId: s(f, "phoneNumberId"), wabaId: s(f, "wabaId"), displayNumber: s(f, "displayNumber"), agentId: s(f, "agentId"), accessToken: s(f, "accessToken") });
     revalidatePath("/settings/integrations");
     return { ok: "WhatsApp number saved." };
   });
 }
 export async function removeTokenAction() {
-  return guarded("/settings/integrations", async () => { const { ctx, db } = await requireCtx(); await wa.removeSavedToken(db, ctx); return { ok: "Saved token removed. The platform token is used now." }; });
+  return guarded("/settings/integrations", async () => { const { ctx, db } = await requireBuilder(); await wa.removeSavedToken(db, ctx); return { ok: "Saved token removed. The platform token is used now." }; });
 }
 export async function disconnectAction() {
-  return guarded("/settings/integrations", async () => { const { ctx, db } = await requireCtx(); await wa.disconnect(db, ctx); return { ok: "WhatsApp number disconnected. Conversation history is kept." }; });
+  return guarded("/settings/integrations", async () => { const { ctx, db } = await requireBuilder(); await wa.disconnect(db, ctx); return { ok: "WhatsApp number disconnected. Conversation history is kept." }; });
 }
 export async function testMessageAction(f: FormData) {
   return guarded("/settings/integrations", async () => {
-    const { ctx, db } = await requireCtx();
+    const { ctx, db } = await requireBuilder();
     const id = await wa.sendTestMessage(db, ctx, s(f, "to"), s(f, "template"));
     return { to: `/whatsapp?c=${id}`, ok: "Test message sent." };
   });
@@ -32,17 +32,17 @@ export async function testMessageAction(f: FormData) {
 
 /* ---------- templates ---------- */
 export async function syncTemplatesAction() {
-  return guarded("/whatsapp/templates", async () => { const { ctx, db } = await requireCtx(); const n = await wa.syncTemplates(db, ctx); return { ok: `${n} template${n === 1 ? "" : "s"} synced from WhatsApp.` }; });
+  return guarded("/whatsapp/templates", async () => { const { ctx, db } = await requireBuilder(); const n = await wa.syncTemplates(db, ctx); return { ok: `${n} template${n === 1 ? "" : "s"} synced from WhatsApp.` }; });
 }
 export async function addTemplateAction(f: FormData) {
   return guarded("/whatsapp/templates", async () => {
-    const { ctx, db } = await requireCtx();
+    const { ctx, db } = await requireBuilder();
     await wa.addTemplate(db, ctx, { name: s(f, "name"), language: s(f, "language"), category: s(f, "category"), status: s(f, "status"), body: s(f, "body") });
     return { ok: "Template saved." };
   });
 }
 export async function deleteTemplateAction(f: FormData) {
-  return guarded("/whatsapp/templates", async () => { const { ctx, db } = await requireCtx(); await wa.deleteTemplate(db, ctx, s(f, "id")); return { ok: "Template removed." }; });
+  return guarded("/whatsapp/templates", async () => { const { ctx, db } = await requireBuilder(); await wa.deleteTemplate(db, ctx, s(f, "id")); return { ok: "Template removed." }; });
 }
 
 /* ---------- inbox ---------- */
@@ -63,14 +63,14 @@ export async function staffReplyAction(f: FormData) {
   return guarded(`/whatsapp?c=${encodeURIComponent(id)}`, async () => { const { ctx, db } = await requireCtx(); await wa.staffReply(db, ctx, id, s(f, "text")); return { ok: "Message sent." }; });
 }
 export async function simulateInboundAction(f: FormData) {
-  return guarded(back(f, "/whatsapp"), async () => { const { ctx, db } = await requireCtx(); await wa.simulateInbound(db, ctx, s(f, "from"), s(f, "text")); return { ok: "Simulated message received." }; });
+  return guarded(back(f, "/whatsapp"), async () => { const { ctx, db } = await requireBuilder(); await wa.simulateInbound(db, ctx, s(f, "from"), s(f, "text")); return { ok: "Simulated message received." }; });
 }
 
 /* ---------- agents ---------- */
 export async function setAgentWhatsAppAction(f: FormData) {
   const agentId = s(f, "agentId");
   return guarded(back(f, `/agents/${agentId}`), async () => {
-    const { ctx, db } = await requireCtx();
+    const { ctx, db } = await requireBuilder();
     const on = s(f, "enabled") === "true";
     await wa.setAgentEnabled(db, ctx, agentId, on);
     // The agent page shows `?msg=` (not `?ok=`).

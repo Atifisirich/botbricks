@@ -16,7 +16,7 @@ export interface MissingDetail { key: string; missing: number }
 export async function missingDetails(tenantId: string, agentId: string, listId: string, tag?: string | null, db: Pick<typeof pool, "query"> = pool): Promise<MissingDetail[]> {
   const uuid = /^[0-9a-f-]{36}$/i;
   if (!uuid.test(agentId) || !uuid.test(listId)) return [];
-  const c = (await db.query(`select v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version where a.id=$1 and a.tenant_id=$2`, [agentId, tenantId])).rows[0]?.config;
+  const c = (await db.query(`select v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=coalesce(a.live_version, a.current_version) where a.id=$1 and a.tenant_id=$2`, [agentId, tenantId])).rows[0]?.config;
   if (!c) return [];
   const keys = columnVarsIn(...[c.openingLine, c.instructions, c.overview, c.style, c.rules].map(t => String(t ?? "")));
   if (!keys.length) return [];

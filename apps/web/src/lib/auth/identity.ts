@@ -7,6 +7,8 @@ export interface TenantRef { id: string; name: string; role: Role; status: strin
 export interface Impersonation { adminId: string; tenantId: string; tenantName: string }
 export interface Session {
   userId: string; email: string; tenantId: string; role: Role; isPlatformAdmin: boolean;
+  /** May build agents, workflows and dashboards: the platform owner and their teammates. */
+  isTeam: boolean;
   /** Empty = all branches. Otherwise the user only sees these branches. */
   branchIds: string[];
   tenantName: string; tenantStatus: string;
@@ -33,13 +35,14 @@ export async function loadSession(db: Q, user: AuthUser, opts: LoadOpts = {}): P
     await db.query("insert into platform_admins(user_id) values ($1) on conflict do nothing", [user.id]);
     isAdmin = true;
   }
+  const isTeam = isAdmin || (user.emailConfirmed && !!user.email && (await db.query("select 1 from team_members where email=$1", [user.email.toLowerCase()])).rowCount! > 0);
   const rows = (await db.query(
     `select t.id, t.name, t.status, m.role, m.branch_ids from memberships m join tenants t on t.id=m.tenant_id
       where m.user_id=$1 order by t.created_at, t.id`, [user.id])).rows as { id: string; name: string; status: string; role: Role; branch_ids: string[] }[];
   const tenants: TenantRef[] = rows.map(r => ({ id: r.id, name: r.name, role: r.role, status: r.status }));
-  const base = { userId: user.id, email: user.email, isPlatformAdmin: isAdmin, tenants };
+  const base = { userId: user.id, email: user.email, isPlatformAdmin: isAdmin, isTeam, tenants };
 
-  if (isAdmin && isUuid(opts.impersonateTenant)) {
+  if (isTeam && isUuid(opts.impersonateTenant)) {
     const t = (await db.query("select id,name,status from tenants where id=$1", [opts.impersonateTenant])).rows[0] as { id: string; name: string; status: string } | undefined;
     if (t) return { ...base, tenantId: t.id, tenantName: t.name, tenantStatus: t.status, role: "tenant_admin", branchIds: [], hasTenant: true,
       impersonation: { adminId: user.id, tenantId: t.id, tenantName: t.name } };
@@ -48,7 +51,7 @@ export async function loadSession(db: Q, user: AuthUser, opts: LoadOpts = {}): P
     const pick = rows.find(r => r.id === opts.cookieTenant) ?? rows[0]!;
     return { ...base, tenantId: pick.id, tenantName: pick.name, tenantStatus: pick.status, role: pick.role, branchIds: pick.branch_ids ?? [], hasTenant: true };
   }
-  if (isAdmin) return { ...base, tenantId: NIL_TENANT, tenantName: "", tenantStatus: "active", role: "viewer", branchIds: [], hasTenant: false };
+  if (isTeam) return { ...base, tenantId: NIL_TENANT, tenantName: "", tenantStatus: "active", role: "viewer", branchIds: [], hasTenant: false };
   return null;
 }
 

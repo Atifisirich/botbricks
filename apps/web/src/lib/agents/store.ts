@@ -68,17 +68,27 @@ async function knowledgeBudget(c: PoolClient | typeof pool, tenantId: string, ag
     "select title, content, source from knowledge_docs where tenant_id=$1 and (agent_id=$2 or agent_id is null) order by created_at, id", [tenantId, agentId]);
   return assembleKnowledge(docs);
 }
+type AgentLock = { id: string; status: string; current_version: number };
+/** True when the saved version must stay as it is: it is switched on, or the business has been asked about it. A change then makes a new version. */
+async function keepsVersion(c: PoolClient, a: AgentLock): Promise<boolean> {
+  if (a.status === "active" || a.status === "paused") return true;
+  return !!(await c.query("select 1 from reviews where agent_id=$1 and version=$2 and status in ('waiting','approved','live') limit 1", [a.id, a.current_version])).rowCount;
+}
+/** A newer version exists, so the business must not approve the older one by mistake. */
+const dropWaitingReviews = (c: PoolClient, tenantId: string, agentId: string) => c.query("update reviews set status='replaced' where tenant_id=$1 and agent_id=$2 and status='waiting'", [tenantId, agentId]);
+
 /**
  * Re-pin the knowledge snapshot after a document change. Draft agents are updated in place; active/paused agents get a NEW version
  * (copy of the current config + new knowledge) so campaigns pinned to the earlier version keep their knowledge unchanged.
  * Caller must hold the agents row lock. Returns the version that now carries the knowledge.
  */
-async function repinKnowledge(c: PoolClient, ctx: Ctx, a: { id: string; status: string; current_version: number }): Promise<number> {
+async function repinKnowledge(c: PoolClient, ctx: Ctx, a: AgentLock): Promise<number> {
   const cur = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [a.id, ctx.tenantId, a.current_version]))[0];
   const knowledge = (await knowledgeBudget(c, ctx.tenantId, a.id)).parts;
   const config = { ...(cur?.config ?? {}), knowledge };
-  if (a.status === "active" || a.status === "paused") {
+  if (await keepsVersion(c, a)) {
     const version = a.current_version + 1;
+    await dropWaitingReviews(c, ctx.tenantId, a.id);
     await c.query("insert into agent_versions(tenant_id,agent_id,version,config,created_by) values ($1,$2,$3,$4,$5)", [ctx.tenantId, a.id, version, JSON.stringify(config), ctx.userId]);
     await c.query("update agents set current_version=$3 where id=$1 and tenant_id=$2", [a.id, ctx.tenantId, version]);
     return version;
@@ -209,7 +219,8 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
       const kept = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, a.current_version]))[0]?.config.dashboard;
       if (kept) n.config.dashboard = kept;
     }
-    const bump = a.status === "active" || a.status === "paused";
+    const bump = await keepsVersion(c, a);
+    if (bump) await dropWaitingReviews(c, ctx.tenantId, agentId);
     const version = bump ? a.current_version + 1 : a.current_version;
     await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);
     if (n.knowledgeText) await c.query("insert into knowledge_docs(tenant_id,agent_id,title,content,source) values ($1,$2,'Knowledge base',$3,'typed')", [ctx.tenantId, agentId, n.knowledgeText]);
@@ -277,27 +288,30 @@ export function activationProblems(cfg: Pick<AgentConfig, "instructions" | "voic
 }
 
 /** Activate an agent if the pack allows it. Draft/paused agents do not count; only active ones do. Serialised per tenant via the entitlement row lock. */
-export async function activateAgent(ctx: Ctx, agentId: string): Promise<void> {
+/** Switch an agent on. goLiveVersion pins the approved version that real calls use from now on. */
+export async function activateAgent(ctx: Ctx, agentId: string, goLiveVersion?: number): Promise<void> {
   assertCanWrite(ctx.role);
   await tx(async c => {
     const a = (await q<any>(c, "select * from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
     if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
-    if (a.status === "active") return;
+    if (a.status === "active" && goLiveVersion === undefined) return;
     if (a.status === "archived") throw new AppError("Archived agents cannot be activated.");
-    const v = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and version=$2", [agentId, a.current_version]))[0];
+    const version: number = goLiveVersion ?? a.live_version ?? a.current_version;
+    const v = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and version=$2", [agentId, version]))[0];
+    if (!v) throw new AppError("That version was not found.", "not_found");
     const problems = activationProblems({ instructions: v?.config.instructions ?? "", voiceId: v?.config.voiceId, languages: v?.config.languages ?? [] });
     if (problems.length) throw new AppError(`Before activating: ${problems.join(", ").toLowerCase()}.`, "validation", problems);
     const ent = (await q<any>(c, "select e.* from entitlements e join products p on p.id=e.product_id and p.slug='calling' where e.tenant_id=$1 for update of e", [ctx.tenantId]))[0];
     if (!ent) throw new AppError("Your business has no active Calling Agents plan yet. Choose a plan to activate agents.", "limit");
     const active = Number((await q<any>(c, "select count(*)::int n from agents where tenant_id=$1 and status='active' and product_id=$2", [ctx.tenantId, a.product_id]))[0]!.n);
     const verdict = canActivateAgent({ maxActiveAgents: ent.max_active_agents, maxUsers: ent.max_users, maxConcurrentCalls: ent.max_concurrent, expiresAt: ent.expires_at }, active);
-    if (!verdict.ok) throw new AppError(verdict.reason ?? "Your plan does not allow another active agent.", "limit");
+    if (!verdict.ok && a.status !== "active") throw new AppError(verdict.reason ?? "Your plan does not allow another active agent.", "limit");
     // Publish = pin knowledge into the version being activated (in place; it has no running campaigns yet) unless it was already pinned.
     if (!Array.isArray((v?.config as AgentConfig | undefined)?.knowledge)) {
       const knowledge = (await knowledgeBudget(c, ctx.tenantId, agentId)).parts;
-      await c.query("update agent_versions set config = config || $4::jsonb where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, a.current_version, JSON.stringify({ knowledge })]);
+      await c.query("update agent_versions set config = config || $4::jsonb where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, version, JSON.stringify({ knowledge })]);
     }
-    await c.query("update agents set status='active' where id=$1 and tenant_id=$2", [agentId, ctx.tenantId]);
+    await c.query("update agents set status='active', live_version=coalesce($3::int, live_version) where id=$1 and tenant_id=$2", [agentId, ctx.tenantId, goLiveVersion ?? null]);
     await audit(c, ctx, "agent.activate", agentId);
   });
 }

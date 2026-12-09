@@ -36,7 +36,7 @@ const e164 = (n: string) => toE164IN(n) ?? (/^\+\d{7,15}$/.test(n.replace(/[\s-]
 export async function handleInboundCall(pool: Pool, call: InboundCall, now = new Date()): Promise<{ status: "no_agent" | "created" | VoiceEventOutcome["status"]; conversationId?: string }> {
   const called = e164(call.called);
   if (!called) return { status: "no_agent" };
-  const num = (await pool.query(`select p.tenant_id, p.agent_id, a.product_id, a.current_version, a.status as agent_status, t.status as tenant_status
+  const num = (await pool.query(`select p.tenant_id, p.agent_id, a.product_id, coalesce(a.live_version, a.current_version) as current_version, a.status as agent_status, t.status as tenant_status
     from phone_numbers p join agents a on a.id=p.agent_id and a.tenant_id=p.tenant_id join tenants t on t.id=p.tenant_id
     where p.e164=$1 and p.direction in ('inbound','both')`, [called])).rows[0];
   if (!num || num.tenant_status !== "active" || num.agent_status === "archived") return { status: "no_agent" };

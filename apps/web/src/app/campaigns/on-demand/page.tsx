@@ -23,12 +23,12 @@ export default async function OnDemandPage({ searchParams }: { searchParams: Sea
   const sp = await searchParams;
   const { ctx, db } = await requireCtx();
   if (ctx.role === "viewer") redirect("/campaigns?error=" + encodeURIComponent("Your role is read-only, so you cannot place calls."));
-  const [agents, rate, wallet, branches] = await Promise.all([listCampaignAgents(db, ctx.tenantId, ctx.branchIds), getTenantRate(db, ctx.tenantId), getWallet(db, ctx.tenantId), allowedBranches(db, ctx.tenantId, ctx.branchIds)]);
+  const [agents, rate, wallet, branches] = await Promise.all([listCampaignAgents(db, ctx.tenantId, ctx.branchIds, ctx.liveOnly), getTenantRate(db, ctx.tenantId), getWallet(db, ctx.tenantId), allowedBranches(db, ctx.tenantId, ctx.branchIds)]);
   const restricted = isRestricted(ctx.branchIds);
   return (
     <Shell title="Call one number" back={{ href: "/campaigns", label: "Campaigns" }} flash={{ error: first(sp.error) }}
-      subtitle={`One call to one person, using the agent's current version. Billed per started minute at ${formatInr(rate.ratePaise)} (excl. GST). Wallet: ${formatInr(wallet.balancePaise)}.`}>
-      {agents.length === 0 ? <p className="text-sm text-slate-600">You need an active calling agent first.</p> : (
+      subtitle={`One call to one person, using the agent's approved version. Billed per started minute at ${formatInr(rate.ratePaise)} (excl. GST). Wallet: ${formatInr(wallet.balancePaise)}.`}>
+      {agents.length === 0 ? <p className="text-sm text-slate-600">No calling agent is switched on yet.</p> : (
         <form action={callNow} className={`${card} max-w-lg`}>
           <label className={label} htmlFor="agentId">Agent</label>
           <select id="agentId" name="agentId" className={input}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>

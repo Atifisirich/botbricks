@@ -24,7 +24,7 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Se
         {rows.length === 0 ? (
           <div className="mt-3 rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center">
             <p className="font-medium">No workflows yet</p>
-            <p className="mt-1 text-sm text-slate-600">{canEdit ? "Start from a template below, or from a blank page." : "A tenant admin or agent manager can create one."}</p>
+            <p className="mt-1 text-sm text-slate-600">{canEdit ? "Start from a template below, or from a blank page." : "Our team builds these for you."}</p>
           </div>
         ) : (
           <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
@@ -77,7 +77,7 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Se
           </form>
         </section>
       )}
-      {!canEdit && access.entitled && <p className="mt-6 text-sm text-slate-600">You can view workflows and their runs. Changing them needs a tenant admin or agent manager with access to every branch.</p>}
+      {!canEdit && access.entitled && <p className="mt-6 text-sm text-slate-600">Our team builds and changes workflows. <Link href="/agents/request?kind=workflow" className="text-brand underline">Ask for one</Link>.</p>}
     </main>
   );
 }

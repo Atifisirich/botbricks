@@ -25,7 +25,7 @@ const NAV = [["#how", "How it works"], ["#answers", "Answers"], ["#channels", "C
 const TOOLS = ["Calling hours and retries", "Do-not-call checks", "Excel and CSV import", "Results to Excel", "PDF reports by email", "API and webhooks", "Branches and roles", "Audit log"];
 
 const FAQ = [
-  ["Do I need any technical skills?", "No. Pick a ready-made agent, upload a sheet and test-call your own phone before anyone else is called."],
+  ["Do I need any technical skills?", "No. Our team builds your agent, you hear a test call and approve it, then you upload a sheet and start."],
   ["Will customers know they are talking to AI?", "If they ask, always. The agent never claims to be human, and says honestly that it is an AI assistant whenever someone asks. Each business decides whether the opening line says so too."],
   ["How is calling billed?", "Your plan covers the platform for a year. Call time is billed per minute from a prepaid wallet you top up when you like."],
   ["Can it connect to my software?", "Yes. Send contacts in and get results out through the API, a webhook when each call ends, or scheduled reports by email."],
@@ -96,8 +96,8 @@ export default function Landing({ packs, products = [] }: { packs: PublicPack[];
               <h2 id="how-title" className="h2 text-slate-900">Watch a calling campaign run</h2>
               <ol className="mo-pc__steps">
                 <li className="mo-pc__step">
-                  <h3>Pick an agent</h3>
-                  <p>Start from a ready-made agent for admissions, reminders, collections or feedback, and change its questions in plain words.</p>
+                  <h3>We build your agent</h3>
+                  <p>Tell us what the calls should achieve, for admissions, reminders, collections or feedback. Nothing is called until you approve it.</p>
                   <figure className="mo-pc__visual mo-pc__visual--lit"><StepAgent /></figure>
                 </li>
                 <li className="mo-pc__step">
@@ -135,7 +135,7 @@ export default function Landing({ packs, products = [] }: { packs: PublicPack[];
           <div className="wrap">
             <div className="grid items-start gap-5 lg:grid-cols-12 lg:gap-6">
               <h2 id="channels-title" className="h2 text-slate-900 lg:col-span-6 lg:!max-w-none">One agent, more ways to reach your customers</h2>
-              <p className="lead lg:col-span-6 lg:col-start-7 lg:!max-w-none">Build the agent once: what it asks, what it knows and what it saves. It works on every channel you switch on.</p>
+              <p className="lead lg:col-span-6 lg:col-start-7 lg:!max-w-none">We build your agent once: what it asks, what it knows and what it saves. It works on every channel you switch on.</p>
             </div>
             <div className="bricks-wall mt-10 grid gap-3 sm:grid-cols-2 sm:gap-6">
               <Brick n={0} span="brick-main" name="Calling Agents" live={live("calling")} line="Outbound campaigns, inbound calls and one-off calls." icon={<span className="grid h-10 w-10 place-items-center rounded-xl bg-snow/10"><Phone /></span>}>
@@ -224,8 +224,8 @@ export default function Landing({ packs, products = [] }: { packs: PublicPack[];
           <div className="flex flex-1 flex-col">
             <div className="grid items-start gap-8 lg:grid-cols-12 lg:gap-6">
               <div className="lg:col-span-6">
-                <h2 className="h2 text-snow">Put your first agent on the phone today</h2>
-                <p className="mt-5 max-w-[52ch] text-lg text-[#C9CEDF]">Pick an agent, add a few numbers and test-call yourself in the next ten minutes.</p>
+                <h2 className="h2 text-snow">Put your first agent on the phone</h2>
+                <p className="mt-5 max-w-[52ch] text-lg text-[#C9CEDF]">Tell us what you need. We build it, you hear a test call, and it starts once you approve.</p>
               </div>
               <div className="lg:col-span-6 lg:col-start-7"><Link href="/signup" className="mk-btn h-14 shrink-0 bg-snow pl-7 pr-3 text-lg text-ink sm:h-16 sm:text-xl">
                 {MAIN}<span aria-hidden="true" className="arr h-11 w-11 bg-[#F97361] text-ink"><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>

@@ -5,6 +5,8 @@ import { gbpAccess } from "@/lib/gbp";
 
 /** What the global shell (sidebar + top bar) needs. null => no usable session (login pages, misconfigured env): render without the shell. */
 export interface ShellContext { tenantName: string; role: Role; isPlatformAdmin: boolean; walletPaise: number | null;
+  /** Platform owner or teammate: sees the Studio and the building screens. */ isTeam?: boolean;
+  /** A teammate (not the owner) working inside a business: no money, people or keys. */ teamInside?: boolean;
   /** WhatsApp Agents on for this tenant (product launched or WHATSAPP_ENABLED=on, plus entitlement). */ whatsapp?: boolean;
   /** Google Business Profile usable (launched or GBP_ENABLED=on, and entitled). */ gbpEnabled?: boolean;
   /** AI Workflows switched on (products.launched or WORKFLOWS_ENABLED=on). */ workflowsOn?: boolean }
@@ -23,7 +25,14 @@ export async function getShellContext(): Promise<ShellContext | null> {
       gbpAccess(s.tenantId).catch(() => ({ ok: false })),
       workflowsFeatureOn(pool).catch(() => false),
     ]);
-    return { tenantName: row?.name ?? "Your business", role: s.role, isPlatformAdmin: s.isPlatformAdmin, walletPaise: row?.balance_paise == null ? null : Number(row.balance_paise), whatsapp, gbpEnabled: gbp.ok, workflowsOn };
+    const teamInside = s.isTeam && !s.isPlatformAdmin && !!s.impersonation;
+    // A business sees WhatsApp and Workflows only once our team has set one up for it.
+    const mine = s.isTeam ? null : (await pool.query(`select
+        exists (select 1 from whatsapp_agents where tenant_id=$1 and enabled) as whatsapp,
+        exists (select 1 from reviews where tenant_id=$1 and workflow_id is not null) as workflows`, [s.tenantId])).rows[0];
+    return { tenantName: row?.name ?? "Your business", role: s.role, isPlatformAdmin: s.isPlatformAdmin, isTeam: s.isTeam, teamInside,
+      walletPaise: teamInside || row?.balance_paise == null ? null : Number(row.balance_paise),
+      whatsapp: whatsapp && (!mine || mine.whatsapp), gbpEnabled: gbp.ok, workflowsOn: workflowsOn && (!mine || mine.workflows) };
   } catch { return null; }
 }
 
@@ -37,6 +46,8 @@ export const MAIN_NAV: NavItem[] = [
   { href: "/dashboards", label: "Dashboards", icon: "dashboard" },
   { href: "/billing", label: "Billing", icon: "billing" },
 ];
+/** The building desk, first in the team's menu. */
+export const STUDIO_NAV: NavItem = { href: "/studio", label: "Studio", icon: "flow" };
 /** Shown after "Campaigns" only when WhatsApp Agents is available to the tenant. */
 export const WHATSAPP_NAV: NavItem = { href: "/whatsapp", label: "WhatsApp", icon: "chat" };
 /** Shown after Campaigns only while AI Workflows is switched on. */
