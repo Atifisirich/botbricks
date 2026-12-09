@@ -219,6 +219,12 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
                     {again && canRecall(p) && <input type="checkbox" name="cc" value={p.ccId} form="again" aria-label={`Tick ${p.name} to call again`} className="h-4 w-4" />}
                     <Link className="break-words font-medium text-brand hover:underline" href={`${base}/person/${p.ccId}`}>{p.name}</Link>
                     {b && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${TONE[b.group].pill}`}>{b.label}</span>}
+                    {p.calls > 0 && (
+                      <span title={`${p.calls} ${p.calls === 1 ? "call" : "calls"} to this number${p.lastCallAt ? `, last ${when(p.lastCallAt)}` : ""}`} aria-label={`${p.calls} ${p.calls === 1 ? "call" : "calls"} made`}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${p.calls >= MAX_CALLS ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-slate-50 text-slate-600 ring-slate-200"}`}>
+                        <svg viewBox="0 0 20 20" className="h-3 w-3" fill="currentColor" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h2.1a1 1 0 0 1 .97.76l.7 2.8a1 1 0 0 1-.27.95L5.9 7.7a11 11 0 0 0 6.4 6.4l1.2-1.1a1 1 0 0 1 .95-.27l2.8.7a1 1 0 0 1 .75.97v2.1A1.5 1.5 0 0 1 16.5 18C8.5 18 2 11.5 2 3.5Z" /></svg>
+                        {p.calls}
+                      </span>)}
                     {callback && <span className="text-sm font-semibold">{p.callbackTime ? `Time asked: ${p.callbackTime}` : "No time given"}</span>}
                     {p.onDncList && p.bucket !== "dnc" && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">On do-not-call list</span>}
                   </p>
