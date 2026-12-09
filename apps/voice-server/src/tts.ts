@@ -37,12 +37,16 @@ export function routedTts(sarvam: TtsProvider, plivo: TtsProvider | undefined, l
 }
 
 /**
- * The live voice for a reply: ElevenLabs voices over ElevenLabs' connection, everything else over Sarvam's. Without an
- * ElevenLabs key an ElevenLabs voice is spoken live by a Sarvam voice of the same gender.
+ * The live voice for a reply, over the connection of the company the voice belongs to: ElevenLabs, Plivo (Koyal) or
+ * Sarvam. A company that is not set up here is replaced by a Sarvam voice of the same gender.
  */
-export function routedTtsStream(sarvam: TtsStreamProvider, eleven?: TtsStreamProvider): TtsStreamProvider {
+export function routedTtsStream(sarvam: TtsStreamProvider, eleven?: TtsStreamProvider, plivo?: TtsStreamProvider): TtsStreamProvider {
   return {
     open(opts, handlers, signal) {
+      if (opts.speaker.startsWith(KOYAL_PREFIX)) {
+        if (plivo) return plivo.open({ ...opts, speaker: opts.speaker.slice(KOYAL_PREFIX.length) }, handlers, signal);
+        return sarvam.open({ ...opts, speaker: flashVoiceFor(backupVoiceFor(opts.speaker), opts.language.slice(0, 2).toLowerCase()) }, handlers, signal);
+      }
       if (!opts.speaker.startsWith(ELEVEN_PREFIX)) return sarvam.open(opts, handlers, signal);
       if (eleven) return eleven.open({ ...opts, speaker: opts.speaker.slice(ELEVEN_PREFIX.length) }, handlers, signal);
       return sarvam.open({ ...opts, speaker: flashVoiceFor(backupVoiceFor(opts.speaker), opts.language.slice(0, 2).toLowerCase()) }, handlers, signal);

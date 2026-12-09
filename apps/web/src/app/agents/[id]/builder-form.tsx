@@ -79,16 +79,31 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(""), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
   const mixed = new Set(v.languages.map(l => voiceOptions?.[l]?.find(o => o.id === v.languageVoices[l])?.gender).filter(Boolean)).size > 1;
-  // ElevenLabs is its own choice of provider: one premium voice speaks every language, never mixed with the standard voices.
+  // The agent chooses who speaks: Sarvam, Plivo or ElevenLabs. Voices are never mixed across them, except that Plivo
+  // has no female Telugu voice, so Sarvam's fills that one gap.
+  type Provider = "sarvam" | "plivo" | "eleven";
   const isEleven = (id?: string) => !!id?.startsWith("eleven:");
-  const [provider, setProvider] = useState<"standard" | "eleven">(Object.values(initial.languageVoices).some(isEleven) ? "eleven" : "standard");
+  const isKoyal = (id?: string) => !!id?.startsWith("koyal:");
+  const picks0 = Object.values(initial.languageVoices);
+  const [provider, setProvider] = useState<Provider>(picks0.some(isEleven) ? "eleven" : picks0.some(isKoyal) || (!picks0.length && voiceEngine === "plivo") ? "plivo" : "sarvam");
+  const fits = (p: Provider, l: string, o: LanguageVoiceOption) =>
+    p === "eleven" ? isEleven(o.id) : p === "plivo" ? isKoyal(o.id) || (l === "te" && !isEleven(o.id) && o.gender === "female") : !isEleven(o.id) && !isKoyal(o.id);
   const elevenChoices = (voiceOptions?.[v.languages[0] ?? "en"] ?? []).filter(o => isEleven(o.id) && v.languages.every(l => voiceOptions?.[l]?.some(x => x.id === o.id)));
   const elevenPicked = v.languages.map(l => v.languageVoices[l]).find(isEleven);
   const elevenMissing = provider === "eleven" && elevenPicked ? v.languages.filter(l => v.languageVoices[l] !== elevenPicked) : [];
-  const chooseProvider = (p: "standard" | "eleven") => {
+  const chooseProvider = (p: Provider) => {
     setProvider(p);
-    // Leaving ElevenLabs drops its voices, so the standard ones (or Automatic) speak again.
-    if (p === "standard") set("languageVoices", Object.fromEntries(Object.entries(v.languageVoices).filter(([, id]) => !isEleven(id))));
+    if (p === "eleven") return;
+    if (p === "sarvam") { set("languageVoices", Object.fromEntries(Object.entries(v.languageVoices).filter(([l, id]) => voiceOptions?.[l]?.some(o => o.id === id && fits("sarvam", l, o))))); return; }
+    // Plivo: a voice of the same gender in every language, so nothing is left to the business-wide default.
+    const first = v.languages[0] ?? "en";
+    const gender = voiceOptions?.[first]?.find(o => o.id === v.languageVoices[first])?.gender ?? "female";
+    set("languageVoices", Object.fromEntries(v.languages.flatMap(l => {
+      const opts = (voiceOptions?.[l] ?? []).filter(o => fits("plivo", l, o));
+      const keep = opts.find(o => o.id === v.languageVoices[l]);
+      const pickd = keep ?? opts.find(o => o.gender === gender) ?? opts[0];
+      return pickd ? [[l, pickd.id]] : [];
+    })));
   };
   const pickEleven = (id: string) => set("languageVoices", id ? Object.fromEntries(v.languages.map(l => [l, id])) : Object.fromEntries(Object.entries(v.languageVoices).filter(([, x]) => !isEleven(x))));
   const hear = async (heard: string) => {
@@ -153,7 +168,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 <fieldset>
                   <legend className={label}>Voice provider</legend>
                   <div className="mt-1 inline-flex rounded-md border border-slate-300 p-0.5" role="radiogroup">
-                    {([["standard", "Standard voices"], ["eleven", "ElevenLabs (premium)"]] as const).map(([k, t]) => (
+                    {([["sarvam", "Sarvam"], ["plivo", "Plivo"], ["eleven", "ElevenLabs (premium)"]] as const).map(([k, t]) => (
                       <button key={k} type="button" role="radio" aria-checked={provider === k} onClick={() => chooseProvider(k)}
                         className={`rounded px-3 py-1.5 text-sm ${provider === k ? "bg-brand text-white" : "text-slate-700 hover:bg-slate-50"}`}>{t}</button>
                     ))}
@@ -170,8 +185,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                         </optgroup>
                       ))}
                     </select>
-                    <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than the standard voices. If ElevenLabs cannot be reached on a call, a standard voice of the same gender takes over.</p>
-                    {!elevenPicked && <p className="mt-1 text-xs text-amber-700">Choose a voice. Until you do, saving keeps the standard voices.</p>}
+                    <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than Sarvam and Plivo. If ElevenLabs cannot be reached on a call, a Sarvam voice of the same gender takes over.</p>
+                    {!elevenPicked && <p className="mt-1 text-xs text-amber-700">Choose a voice. Until you do, saving keeps the voices chosen before.</p>}
                     {elevenMissing.length > 0 && <p className="mt-1 text-xs text-amber-700">Not set for {elevenMissing.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}: choose the voice again.</p>}
                     {elevenPicked && (
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -180,7 +195,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                     )}
                   </div>
                 ) : v.languages.map(l => {
-                  const opts = (voiceOptions[l] ?? []).filter(o => !isEleven(o.id)), name = LANGUAGES.find(x => x.code === l)?.label;
+                  const opts = (voiceOptions[l] ?? []).filter(o => fits(provider, l, o)), name = LANGUAGES.find(x => x.code === l)?.label;
                   const picked = opts.find(o => o.id === v.languageVoices[l]);
                   // One voice can have several speaking styles: choose the person first, then the style.
                   const styles = picked ? opts.filter(o => o.name === picked.name) : [];
@@ -199,6 +214,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                         </select>
                         <button type="button" disabled={hearing !== ""} className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : "Hear it"}</button>
                       </div>
+                      {provider === "plivo" && l === "te" && opts.some(o => !isKoyal(o.id)) && <p className="mt-1 text-xs text-slate-500">Plivo has no female Telugu voice, so the female ones here (Kavitha, Pooja) come from Sarvam.</p>}
                       {picked?.style && (
                         <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">Style
                           <select aria-label={`${name} speaking style`} className={input} value={picked.id} disabled={styles.length < 2} onChange={e => pick(e.target.value)}>

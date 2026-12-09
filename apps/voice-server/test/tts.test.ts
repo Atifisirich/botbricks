@@ -48,7 +48,7 @@ describe("which voice speaks", () => {
     expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
     expect(plan("set:edcruiter", ["en", "hi", "te"])).toEqual(["Aparna/Sarvam", "Sanchita/Sarvam", "Kavitha/Sarvam"]);
     expect(needsFemaleTelugu("set:edcruiter", ["te"])).toBe(true);
-    expect(languageVoiceOptions("hi", "sarvam").filter((v) => !v.id.startsWith("eleven:")).every((v) => /_(en)?hi_/.test(v.id) && v.style)).toBe(true);
+    expect(languageVoiceOptions("hi", "sarvam").filter((v) => !v.id.startsWith("eleven:") && !v.id.startsWith("koyal:")).every((v) => /_(en)?hi_/.test(v.id) && v.style)).toBe(true);
     // Premium (ElevenLabs) voices speak every language; a female one in Telugu only with the admin's permission.
     expect(languageVoiceOptions("hi", "sarvam").some((v) => v.id.startsWith("eleven:") && v.gender === "female")).toBe(true);
     expect(languageVoiceOptions("te", "plivo").filter((v) => v.id.startsWith("eleven:")).every((v) => v.gender === "male")).toBe(true);
@@ -64,9 +64,16 @@ describe("which voice speaks", () => {
     expect(["en", "hi", "te", "ml"].flatMap((l) => languageVoiceOptions(l, "sarvam")).some((v) => v.id.startsWith("multi:"))).toBe(false);
     // A business switched to Plivo speaks with Plivo, even if its agent had picked Sarvam's voices.
     for (const old of ["set:edcruiter", "set:male", "multi:ishita"]) expect(voiceForLanguage(plivoEngineVoice(old, ["en", "hi"]), "hi", ["en", "hi"])).toMatch(/^koyal:/);
-    const all = ["en", "hi", "bn", "gu", "kn", "mr", "pa", "ta", "te"].flatMap((l) => languageVoiceOptions(l, "sarvam")).filter((v) => !v.id.startsWith("multi:") && !v.id.startsWith("eleven:"));
+    const all = ["en", "hi", "bn", "gu", "kn", "mr", "pa", "ta", "te"].flatMap((l) => languageVoiceOptions(l, "sarvam")).filter((v) => !v.id.startsWith("multi:") && !v.id.startsWith("eleven:") && !v.id.startsWith("koyal:"));
     expect([all.length, new Set(all.map((v) => v.id)).size, all.every((v) => v.style)]).toEqual([222, 222, true]);
-    expect(languageVoiceOptions("hi", "plivo").every((v) => v.id.startsWith("koyal:") || v.id.startsWith("eleven:"))).toBe(true);
+    // Every business can pick any company's voice for its agent; Plivo's come first on the Plivo engine.
+    expect(languageVoiceOptions("hi", "plivo")[0]!.id).toMatch(/^koyal:/);
+    expect(languageVoiceOptions("hi", "sarvam").some((v) => v.id.startsWith("koyal:"))).toBe(true);
+    expect(languageVoiceOptions("hi", "plivo").some((v) => /_hi_/.test(v.id))).toBe(true);
+    // A female Telugu voice from Sarvam fills Plivo's gap, with the admin's permission on the Plivo engine.
+    expect(languageVoiceOptions("te", "plivo").some((v) => v.gender === "female")).toBe(false);
+    expect(languageVoiceOptions("te", "plivo", true).some((v) => v.id === "kavitha_te_conversation")).toBe(true);
+    expect(languageVoiceOptions("te", "sarvam").some((v) => v.id === "kavitha_te_conversation")).toBe(true);
     expect(mainVoiceFor("rahul_hi_conversational", ["hi"])).toBe("set:male");
     expect(allowedLanguageVoices({ hi: "rahul_hi_conversational", te: "x" }, ["hi", "te"], "sarvam")).toEqual({ hi: "rahul_hi_conversational" });
     expect(voiceSpeaks(ritika, "en")).toBe(false);

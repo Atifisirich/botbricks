@@ -5,6 +5,7 @@ import { createVoiceServer } from "./server";
 import { SarvamSttStream } from "./sarvam-stt-stream";
 import { SarvamTtsStream } from "./sarvam-stream";
 import { ElevenLabsTts, ElevenLabsTtsStream } from "./elevenlabs";
+import { PlivoTtsStream } from "./plivo-stream";
 import { routedTts, routedTtsStream } from "./tts";
 
 // One call's stray failure must never take down the server and every other call on it.
@@ -39,7 +40,8 @@ if (missing.length) {
       tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? ""), eleven ? new ElevenLabsTts({ ...eleven, timeoutMs: 8000 }) : undefined),
       // Live voice: only used by agents that have it switched on; the rest never open this connection.
       sttStream: new SarvamSttStream({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE }),
-      ttsStream: routedTtsStream(new SarvamTtsStream({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, connectTimeoutMs: 2500 }), eleven ? new ElevenLabsTtsStream(eleven) : undefined),
+      ttsStream: routedTtsStream(new SarvamTtsStream({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, connectTimeoutMs: 2500 }), eleven ? new ElevenLabsTtsStream(eleven) : undefined,
+        koyal && plivo ? new PlivoTtsStream({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace, log: (m, x) => console.log(m, x ?? "") }) : undefined),
       chat: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
       // The answers to a long questionnaire were cut off at the spoken-reply limit, and the whole call was lost.
       notes: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 }),

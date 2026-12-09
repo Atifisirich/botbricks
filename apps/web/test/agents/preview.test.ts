@@ -39,7 +39,9 @@ describe("hear a voice", () => {
     expect(sent.at(-1)!.speaker).toBe("ishita_hi_edtech");
     await pick({ hi: "ishita_hi_edtech" }, "en");
     expect(sent.at(-1)!.speaker).toBe("aparna_en_edtech");
-    await pick({ hi: RITIKA }, "hi"); // a Plivo voice on Sarvam calls
+    await pick({ hi: RITIKA }, "hi"); // the agent may choose Plivo's voices on a Sarvam business
+    expect(sent.at(-1)!.speaker).toBe(RITIKA);
+    await pick({ hi: "nobody_hi_made_up" }, "hi"); // a voice that does not exist is ignored
     expect(sent.at(-1)!.speaker).toBe("sanchita_hi_interview");
   });
   it("refuses viewers and stops at the daily limit", async () => {

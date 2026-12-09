@@ -88,10 +88,10 @@ export function chooseSpeaker(ctx: CallContext, lang: string, override?: string)
   // VOICE_TTS_SPEAKER_<LANG> overrides the automatic voice for a language, e.g. _HI.
   return ctx.agent.languageVoices?.[lang] || (!own && process.env[`VOICE_TTS_SPEAKER_${lang.toUpperCase()}`]) || voiceForLanguage(own, lang, ctx.agent.languages);
 }
-/** The voice for live speech: Sarvam's own voices only (Plivo's cannot stream), always on the real-time model. */
+/** The voice for live speech, from whichever company it belongs to. Sarvam's older all-language voices use the real-time model. */
 export function streamSpeaker(ctx: CallContext, lang: string, override?: string): string {
   const s = chooseSpeaker(ctx, lang, override);
-  if (!s || s.startsWith(KOYAL_PREFIX)) return "";
+  if (!s) return "";
   return s.startsWith(MULTI_PREFIX) ? flashVoiceFor(s, lang) : s;
 }
 /** One sentence in the agent's voice, as the bytes a call sends. */

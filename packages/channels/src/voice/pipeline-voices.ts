@@ -257,16 +257,19 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
   ];
 }
 
-/** The voices that can speak one language on this business's calls. */
+/**
+ * The voices that can speak one language on this business's calls, from all three companies: the agent chooses which
+ * company speaks (Sarvam, Plivo or ElevenLabs). On the Plivo engine a female Telugu voice still needs the platform
+ * admin's permission; on Sarvam it does not.
+ */
 export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
-  // Premium voices speak every language. On Plivo a female one in Telugu still needs the platform admin's permission;
-  // on Sarvam it does not, as for Sarvam's own female Telugu voices.
-  const premium = ELEVEN.filter(([, , g]) => engine === "sarvam" || lang !== "te" || g === "male" || femaleTelugu)
-    .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
-  if (engine === "sarvam") return [...SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style })), ...premium];
+  const femaleTeOk = engine === "sarvam" || femaleTelugu;
+  const ok = (gender: "female" | "male") => lang !== "te" || gender === "male" || femaleTeOk;
+  const sarvam = SARVAM_VOICES.filter((v) => v.lang === lang && ok(v.gender)).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
   const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
-  const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const })) : [];
-  return [...koyal, ...te, ...premium];
+  const premium = ELEVEN.filter(([, , g]) => ok(g))
+    .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
+  return engine === "sarvam" ? [...sarvam, ...koyal, ...premium] : [...koyal, ...sarvam, ...premium];
 }
 /** Keeps only the voices picked per language that can really speak it on this business's calls. */
 export function allowedLanguageVoices(picks: Record<string, string> | undefined, languages: string[], engine: VoiceEngine, femaleTelugu = false): Record<string, string> {
