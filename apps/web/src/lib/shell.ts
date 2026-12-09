@@ -50,7 +50,6 @@ export const MAIN_NAV: NavItem[] = [
   { href: "/agents", label: "Agents", icon: "agent" },
   { href: "/contacts", label: "Contacts", icon: "contacts" },
   { href: "/campaigns", label: "Campaigns", icon: "campaign" },
-  { href: "/results", label: "Results", icon: "results" },
   { href: "/dashboards", label: "Dashboards", icon: "dashboard" },
   { href: "/billing", label: "Billing", icon: "billing" },
 ];

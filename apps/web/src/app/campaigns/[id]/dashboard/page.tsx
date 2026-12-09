@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Shell, StatusBadge, btnGhost } from "@/lib/campaigns/ui";
+import { Shell, StatusBadge } from "@/lib/campaigns/ui";
 import { requireCtx } from "@/lib/campaigns/action";
 import { getCampaign, getProgress } from "@/lib/campaigns/service";
 import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buckets";
@@ -42,8 +42,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   const pickedUp = matching.filter(p => p.calls > 0 && !NOT_PICKED_UP.has(p.bucket)).length;
   return (
     <Shell bare title={c.name} back={{ href: `/campaigns/${id}`, label: "Back to the campaign" }} flash={{ error: typeof sp.error === "string" ? sp.error : undefined, ok: typeof sp.ok === "string" ? sp.ok : undefined }}
-      subtitle={<><StatusBadge status={progress.status} /> <span className="ml-2">{matching.length === people.length ? `${people.length} people` : `${matching.length} of ${people.length} people`}, {pickedUp} picked up{live ? ". Updates every 20 seconds." : "."}</span></>}
-      actions={<Link className={btnGhost} href={`/results/campaign/${id}`}>All calls</Link>}>
+      subtitle={<><StatusBadge status={progress.status} /> <span className="ml-2">{matching.length === people.length ? `${people.length} people` : `${matching.length} of ${people.length} people`}, {pickedUp} picked up{live ? ". Updates every 20 seconds." : "."}</span></>}>
       {live && <AutoRefresh seconds={20} />}
       {goal && <p className="mb-3 text-sm text-slate-700"><span className="font-semibold">Goal:</span> {goal}</p>}
       {ctx.team && ctx.role !== "viewer" && !ctx.readOnly && (
