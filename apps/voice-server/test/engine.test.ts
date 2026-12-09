@@ -255,8 +255,37 @@ describe("result and extraction", () => {
     const { f, engine } = make({ replies: ["Bye. [END]"], extraction: "I cannot do that" });
     void engine.start(); await tick(500); await say(engine); await tick(2500);
     const { result } = await engine.done;
-    expect(result.extracted).toEqual({});
+    // The person spoke, but the notes failed: the call must say so instead of looking like a hang-up.
+    expect(result.extracted).toEqual({ _notes_failed: true });
+    expect(result.outcome).toBe("Unclear");
+    expect(result.summary).toMatch(/could not be written/);
     expect(f.chatCalls.filter((m) => m[0]!.content.includes("analyse a phone call"))).toHaveLength(2);
+  });
+  it("counts a key pressed on the phone as the caller's answer, and ignores other keys", async () => {
+    const { engine } = make({ replies: ["Thanks. [END]"], extraction: "{}" });
+    void engine.start(); await tick(500);
+    void engine.onKey("9"); await tick(200);
+    void engine.onKey("4"); await tick(2500);
+    const { result } = await engine.done;
+    expect(result.turns.filter((t) => t.role === "user").map((t) => t.text)).toEqual(["4"]);
+  });
+  it("drops a rating nobody said and works the result out from the answers", () => {
+    const a = agent({
+      fields: [{ key: "overall_rating", label: "Rating", type: "rating", proof: true }, { key: "concern_raised", label: "Concern", type: "yes_no" }],
+      outcomes: ["Callback", "Concern needs follow-up", "Happy, no concern"],
+      resultLogic: { keep: ["Callback"], rules: [
+        { result: "Concern needs follow-up", all: [{ field: "overall_rating", atMost: 3 }], why: "Rating {overall_rating}" },
+        { result: "Happy, no concern", all: [{ field: "overall_rating", atLeast: 4 }, { field: "concern_raised", yes: false }], why: "Rating {overall_rating}, no concern" },
+      ] },
+    } as never);
+    const turns = [{ role: "agent" as const, text: "How was it?", at: "x" }, { role: "user" as const, text: "It was four out of five", at: "x" }];
+    const good = validateExtraction({ fields: { overall_rating: 4, concern_raised: false }, proof: { overall_rating: "four out of five" } }, a, turns);
+    expect(good?.outcome).toBe("Happy, no concern");
+    expect(good?.extracted._why).toBe("Rating 4, no concern");
+    const bad = validateExtraction({ fields: { overall_rating: 5, concern_raised: false }, proof: { overall_rating: "five" } }, a, turns);
+    expect(bad?.extracted.overall_rating).toBeUndefined();
+    expect(bad?.extracted._unproven).toEqual(["overall_rating"]);
+    expect(bad?.outcome).toBe("Unclear");
   });
   it("parses JSON out of chatter", () => { expect(parseJsonObject('Sure! {"a":1} done')).toEqual({ a: 1 }); });
 });

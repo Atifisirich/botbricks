@@ -37,7 +37,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   // Bucket counts follow the search and sheet filters, so choosing one branch shows that branch's numbers.
   const matching = applyFilter(people, filter);
   const counted = buckets.map(b => ({ ...b, count: matching.filter(p => p.bucket === b.key).length }));
-  const custom = board.splits.length > 0 || !!board.yes;
+  const custom = board.kind !== "feedback" && (board.splits.length > 0 || !!board.yes);
   const branch = facets.find(f => /branch|campus|centre|center|location/i.test(f.key));
   const pickedUp = matching.filter(p => p.calls > 0 && !NOT_PICKED_UP.has(p.bucket)).length;
   return (

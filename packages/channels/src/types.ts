@@ -21,7 +21,20 @@ export interface ChannelAdapter {
   /** Fetch final transcript/messages + usage. Must be idempotent. */
   fetchResult(providerRef: string): Promise<ConversationResult>;
 }
-export interface FieldSpec { key: string; label: string; type: "yes_no" | "choice" | "date" | "number" | "rating" | "text"; options?: string[]; required?: boolean }
+export interface FieldSpec {
+  key: string; label: string; type: "yes_no" | "choice" | "date" | "number" | "rating" | "text"; options?: string[]; required?: boolean;
+  /** Kept only when the caller's own words (or an answer they confirmed) back it. Otherwise the answer stays unknown. */
+  proof?: boolean;
+}
+/** One test on a noted answer. Every test in a rule must hold. A missing answer never passes a test that needs one. */
+export interface ResultCond { field: string; is?: string[]; atMost?: number; atLeast?: number; yes?: boolean; filled?: boolean; empty?: boolean }
+/** `why` is the plain sentence shown beside the person; {field} is replaced by what they said. */
+export interface ResultLogicRule { result: string; all: ResultCond[]; why?: string }
+/**
+ * Results worked out from the noted answers, not guessed. `keep` are results the caller's own words decide (call back, wrong number,
+ * do not call): the call reader may still choose those. The first rule that holds gives the result; otherwise `fallback`.
+ */
+export interface ResultLogic { keep: string[]; rules: ResultLogicRule[]; fallback?: string; /** Results that email the business at once. */ alert?: string[] }
 /** When a call result may be chosen. `group` says whether the business still has something to do. */
 export interface ResultRule { group: "act" | "closed"; when: string; notWhen?: string; proof: boolean }
 export interface AgentSnapshot {
@@ -34,6 +47,8 @@ export interface AgentSnapshot {
   voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
   /** Rules the business wrote per outcome; missing ones come from defaultRule(). */
   resultRules?: Record<string, ResultRule>;
+  /** When set, results other than `keep` come from the noted answers. */
+  resultLogic?: ResultLogic;
   knowledge: string[]; voicemail: "hangup" | "hangup_and_retry" | "leave_message";
 }
 export interface StartRequest { tenantId: string; conversationId: string; to: string; fromNumber?: string; agent: AgentSnapshot; vars: Record<string, string> }

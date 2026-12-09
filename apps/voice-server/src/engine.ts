@@ -5,7 +5,7 @@
  */
 import { englishNumbers } from "./numbers";
 import {
-  isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage,
+  isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, UNCLEAR, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
@@ -262,6 +262,26 @@ export class CallEngine {
     }
   }
 
+  /**
+   * A key pressed on the phone. 1 to 5 count as the person's answer, like a spoken number, so a rating still arrives when the
+   * line is too noisy to hear it. Other keys are ignored.
+   */
+  async onKey(digit: string): Promise<void> {
+    if (this.ended || !/^[1-5]$/.test(digit)) return;
+    this.turn?.ctl.abort();
+    this.player.clear();
+    this.d.transport.clearAudio();
+    this.clearSilence();
+    const ctl = new AbortController();
+    this.turn = { ctl };
+    try {
+      this.pushTurn("user", digit); this.userTurns++;
+      await this.respond(ctl);
+    } catch (e) {
+      await this.turnFailed(ctl, e);
+    }
+  }
+
   /** Nothing clear was heard: ask again without troubling the model, but not over and over. */
   private async sayAgain(ctl: AbortController): Promise<void> {
     // Unclear sound on top of an answer already heard: reply to that answer rather than ask for it again.
@@ -495,10 +515,13 @@ export class CallEngine {
     this.usage.llmEstimated = tokens.some((t) => t.estimated);
     const cost = costOf(this.usage, this.d.rates ?? rateCard("sarvam"));
     const status: ConversationResult["status"] = this.voicemail ? "voicemail" : reason === "error" && this.userTurns === 0 ? "failed" : "completed";
-    const outcome = this.doNotContact ? "opted_out" : this.voicemail ? "voicemail" : ext?.outcome;
+    // The person spoke but the notes could not be written: say so. Otherwise the call looks like a hang-up and the feedback is lost without a trace.
+    const notesFailed = this.userTurns > 0 && !this.voicemail && !this.doNotContact && !ext?.ok;
+    const outcome = this.doNotContact ? "opted_out" : this.voicemail ? "voicemail" : notesFailed ? UNCLEAR : ext?.outcome;
     const result: ConversationResult = {
-      providerRef: this.d.ctx.conversationId, status, turns: this.transcript, extracted: ext?.extracted ?? {},
-      ...(outcome ? { outcome } : {}), ...(ext?.said && outcome === ext.outcome ? { said: ext.said } : {}), ...(ext?.sentiment !== undefined ? { sentiment: ext.sentiment } : {}), ...(ext?.summary ? { summary: ext.summary } : {}),
+      providerRef: this.d.ctx.conversationId, status, turns: this.transcript, extracted: { ...(ext?.extracted ?? {}), ...(notesFailed ? { _notes_failed: true } : {}) },
+      ...(outcome ? { outcome } : {}), ...(ext?.said && outcome === ext.outcome ? { said: ext.said } : {}), ...(ext?.sentiment !== undefined ? { sentiment: ext.sentiment } : {}),
+      ...(ext?.summary ? { summary: ext.summary } : notesFailed ? { summary: "The notes for this call could not be written. Please listen to the call." } : {}),
       usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round(cost.total * 100),
         // Rupees to paise. Female Telugu and "automatic" calls can mix suppliers, so the voices label follows what spoke most.
         costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),

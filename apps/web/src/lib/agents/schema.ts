@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { toE164IN } from "@botbricks/core";
-import { enforceDisclosure, hasDisclosure, mainVoiceFor, noticeInScript } from "@botbricks/channels";
+import { enforceDisclosure, hasDisclosure, mainVoiceFor, noticeInScript, type ResultLogic } from "@botbricks/channels";
 
 /** Plain-English error that is safe to show to end users. */
 export class AppError extends Error {
@@ -17,6 +17,8 @@ export const fieldSchema = z.object({
   type: z.enum(FIELD_TYPES, { errorMap: () => ({ message: "pick a valid type" }) }),
   options: z.array(z.string().trim().min(1).max(60)).max(20, "too many options (max 20)").optional(),
   required: z.boolean().default(false),
+  /** The answer counts only when the caller's own words back it (ratings, concerns). Set by the team; the form keeps it as it is. */
+  proof: z.boolean().optional(),
 });
 export type FieldInput = z.infer<typeof fieldSchema>;
 
@@ -75,6 +77,8 @@ export interface AgentConfig {
   dashboard?: { goal: string; breakdowns: string[] };
   /** When each outcome may be chosen. An outcome with no rule here uses the standard one. */
   resultRules?: Record<string, z.infer<typeof resultRuleSchema>>;
+  /** Results worked out from the noted answers, in order, instead of guessed from the call. Set by the team; the form keeps it as it is. */
+  resultLogic?: ResultLogic;
   /** Knowledge pinned into this version (prioritised, <= 12000 chars joined). Campaigns pinned to the version keep exactly this. */
   knowledge?: string[];
 }

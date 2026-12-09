@@ -192,6 +192,7 @@ export function createVoiceServer(d: ServerDeps) {
         void engine.done.then((end) => finalize(entry, end));
         engine.start().catch((e: unknown) => log("call start failed", e instanceof Error ? e.message : e));
       } else if (m.type === "media") engine?.onAudio(pcm.read(m.audio));
+      else if (m.type === "dtmf") void engine?.onKey(m.digit);
       else if (m.type === "stop") void engine?.end("remote_hangup");
     });
     ws.on("close", () => { void engine?.end("remote_hangup"); });

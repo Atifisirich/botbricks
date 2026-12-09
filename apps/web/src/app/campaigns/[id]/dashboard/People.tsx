@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { Empty, btn, btnGhost, input } from "@/lib/campaigns/ui";
 import type { Chart } from "@/lib/agents/constants";
-import { GROUPS, MAX_CALLS, RECALL_KEYS, canRecall, filterQuery, tokens, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
+import { GROUPS, MAX_CALLS, RECALL_KEYS, canRecall, filterQuery, overdueDays, tokens, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
 import { callAgainAction, correctResultAction, followUpAction, markAction } from "./actions";
 import type { Board } from "@/lib/dashboards/board";
 
@@ -211,6 +211,7 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
           {people.slice((at - 1) * PAGE, at * PAGE).map(p => {
             const b = bucket.get(p.bucket);
             const callback = !!b && /call.?back/i.test(b.label);
+            const late = (x: Person) => overdueDays(x, board);
             const info = [...facets.filter(f => p.details[f.key]).map(f => ({ label: f.label, value: p.details[f.key]! })), ...p.answers];
             return (
               <li key={p.contactId} className="grid gap-x-4 gap-y-2 p-4 md:grid-cols-[1fr_auto] md:items-start">
@@ -220,9 +221,11 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
                     <Link className="break-words font-medium text-brand hover:underline" href={`${base}/person/${p.ccId}`}>{p.name}</Link>
                     {b && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${TONE[b.group].pill}`}>{b.label}</span>}
                     {callback && <span className="text-sm font-semibold">{p.callbackTime ? `Time asked: ${p.callbackTime}` : "No time given"}</span>}
+                    {late(p) > 0 && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">{late(p) === 1 ? "1 day late" : `${late(p)} days late`}</span>}
                     {p.onDncList && p.bucket !== "dnc" && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">On do-not-call list</span>}
                   </p>
                   {board.splits.length > 0 && b?.group === "act" && <p className="mt-1 break-words text-sm text-slate-600">{board.splits.map(s => `${s.label}: ${p.values[s.key] ?? "Not known"}`).join(", ")}</p>}
+                  {p.why && <p className="mt-1 break-words text-sm font-medium text-slate-700">Why here: {p.why}</p>}
                   {p.said ? <p className="mt-1 break-words text-sm text-slate-800">They said: &ldquo;{p.said}&rdquo;</p>
                     : p.summary ? <p className="mt-1 break-words text-sm text-slate-700">{p.summary}</p> : null}
                   <p className="mt-1 text-xs text-slate-500">{p.calls ? `${p.calls} ${p.calls === 1 ? "call" : "calls"}, last ${when(p.lastCallAt!)}` : "No calls yet"}{again && p.calls >= MAX_CALLS ? `. Already called ${MAX_CALLS} times` : ""}</p>

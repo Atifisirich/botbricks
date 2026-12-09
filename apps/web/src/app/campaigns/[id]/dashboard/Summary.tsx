@@ -1,4 +1,4 @@
-import { GROUPS, MAX_CALLS, type Bucket, type Person } from "@/lib/dashboards/buckets";
+import { GROUPS, MAX_CALLS, overdueDays, type Bucket, type Person } from "@/lib/dashboards/buckets";
 import { daysLeft, splitCounts, type Board } from "@/lib/dashboards/board";
 import { UNCLEAR, type ResultRule } from "@botbricks/channels";
 
@@ -16,6 +16,7 @@ export function Summary({ board, people }: { board: Board; people: Person[] }) {
     ...(board.yes ? [["Said yes", count(p => saidYes(board, p))] as [string, number]] : []),
     ...board.marks.map(m => [m, count(p => p.marks.includes(m))] as [string, number]),
   ];
+  if (board.kind === "feedback") return <FeedbackSummary board={board} people={people} />;
   const left = board.eventDate ? daysLeft(board.eventDate) : null;
   const event = board.eventName ?? "the date";
   return (
@@ -24,6 +25,32 @@ export function Summary({ board, people }: { board: Board; people: Person[] }) {
       <ol className="grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))]">
         {steps.map(([label, n]) => (
           <li key={label} className="min-w-0"><span className="block text-2xl font-semibold tabular-nums">{n}</span><span className="block text-xs leading-snug text-slate-600">{label}</span></li>))}
+      </ol>
+    </section>
+  );
+}
+
+/** For a feedback call: who answered, how happy they are, and what the school still has to do. */
+function FeedbackSummary({ board, people }: { board: Board; people: Person[] }) {
+  const reached = people.filter(p => p.calls > 0 && !NOT_PICKED.has(p.bucket));
+  const gave = reached.filter(p => !NO_ANSWER.has(p.bucket) && p.bucket !== "dnc");
+  const ratings = board.ratingKey ? gave.map(p => Number(p.values[board.ratingKey!])).filter(n => Number.isFinite(n) && n >= 1 && n <= 5) : [];
+  const waiting = people.filter(p => !p.actioned && p.bucket.startsWith("o:") && p.bucket !== `o:${UNCLEAR}` && board.due[p.bucket.slice(2)] !== undefined);
+  const late = waiting.filter(p => overdueDays(p, board) > 0).length;
+  const check = people.filter(p => p.bucket === `o:${UNCLEAR}`).length;
+  const steps: [string, string][] = [
+    ["Parents called", String(people.filter(p => p.calls > 0).length)],
+    ["Gave feedback", String(gave.length)],
+    ...(ratings.length ? [["Average rating (out of 5)", (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1)] as [string, string]] : []),
+    ["Waiting for the school", String(waiting.length)],
+    ["Late", String(late)],
+    ...(check ? [["Please listen (unclear)", String(check)] as [string, string]] : []),
+  ];
+  return (
+    <section aria-label="Summary" className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft">
+      <ol className="grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))]">
+        {steps.map(([label, n]) => (
+          <li key={label} className="min-w-0"><span className={`block text-2xl font-semibold tabular-nums ${label === "Late" && n !== "0" ? "text-red-700" : ""}`}>{n}</span><span className="block text-xs leading-snug text-slate-600">{label}</span></li>))}
       </ol>
     </section>
   );

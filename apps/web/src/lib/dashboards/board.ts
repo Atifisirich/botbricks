@@ -6,6 +6,10 @@ export interface Board {
   /** Which noted answers show on each person's row. Empty = all of them. */
   row: string[];
   eventName?: string;
+  /** "feedback": the top numbers are about how many people gave feedback and what is still open, not a funnel to a yes. */
+  kind?: "feedback";
+  /** The answer (a rating field) averaged on top of a feedback board. */
+  ratingKey?: string;
   /** YYYY-MM-DD, India time. */
   eventDate?: string;
   /** The result that counts as "said yes". */
@@ -22,6 +26,8 @@ export interface Board {
   notes: Record<string, { when?: string; todo?: string }>;
   /** "Said yes" broken down by an answer. */
   splits: Split[];
+  /** Days the business has to act, by result name. After the end of that day (India time) a person still waiting is overdue. 0 = the day of the call. */
+  due: Record<string, number>;
 }
 
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -32,7 +38,7 @@ export function readBoard(raw: unknown): Board {
   const r = record(raw);
   const marks = strings(r.marks).slice(0, 4), closeMark = text(r.closeMark);
   return {
-    goal: text(r.goal), row: strings(r.row).slice(0, 8), eventName: text(r.eventName), eventDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.eventDate)) ? String(r.eventDate) : undefined, yes: text(r.yes),
+    kind: r.kind === "feedback" ? "feedback" : undefined, ratingKey: text(r.ratingKey), goal: text(r.goal), row: strings(r.row).slice(0, 8), eventName: text(r.eventName), eventDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.eventDate)) ? String(r.eventDate) : undefined, yes: text(r.yes),
     marks, closeMark: closeMark && marks.includes(closeMark) ? closeMark : undefined, order: strings(r.order),
     labels: Object.fromEntries(Object.entries(record(r.labels)).flatMap(([k, v]) => (text(v) ? [[k, text(v)!]] : []))),
     notes: Object.fromEntries(Object.entries(record(r.notes)).map(([k, v]) => [k, { when: text(record(v).when), todo: text(record(v).todo) }])),
@@ -43,7 +49,15 @@ export function readBoard(raw: unknown): Board {
         Array.isArray(b) && text(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2]) ? [[text(b[0])!, b[1] as number, b[2] as number]] : []);
       return [{ key, label, ...(bands.length ? { bands } : {}) }];
     }).slice(0, 4),
+    due: Object.fromEntries(Object.entries(record(r.due)).flatMap(([k, v]) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 60 ? [[k, v]] : [])),
   };
+}
+
+/** Whole days late: 0 until the end of the due day in India (the call's day plus `days`), then 1 the next day, and so on. */
+export function overdueBy(at: Date | string, days: number, now = new Date()): number {
+  const ist = (d: Date) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+  const dueDay = Date.parse(ist(new Date(at))) + days * 86400000;
+  return Math.max(0, Math.round((Date.parse(ist(now)) - dueDay) / 86400000));
 }
 
 /** Whole days from today (India) to the date; 0 on the day, negative after it. */

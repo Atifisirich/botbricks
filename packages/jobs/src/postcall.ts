@@ -2,12 +2,14 @@ import type { Pool } from "pg";
 import { billedMinutes, chargeUsage, nextRetryAt } from "@botbricks/core";
 import type { ConversationResult } from "@botbricks/channels";
 import { isOptOut } from "@botbricks/channels";
+import { mailerFromEnv, type Mailer } from "./mailer";
 
 const DEFAULT_RATE = { ratePaise: 700, floorPaise: 500, pulseSeconds: 60, chargeUnanswered: false };
 
 /** Idempotent post-call processing: store result, bill usage, deduct wallet, schedule retry, honour opt-out. Safe to call repeatedly. */
-export async function processResult(pool: Pool, conversationId: string, r: ConversationResult, now = new Date()): Promise<{ processed: boolean; chargedPaise: number }> {
+export async function processResult(pool: Pool, conversationId: string, r: ConversationResult, now = new Date(), mailer?: Mailer): Promise<{ processed: boolean; chargedPaise: number }> {
   const client = await pool.connect();
+  let alertTest = true;
   try {
     await client.query("begin");
     const conv = (await client.query("select * from conversations where id=$1 for update", [conversationId])).rows[0];
@@ -26,6 +28,7 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
     const rate = rc ? { ratePaise: Number(rc.rate_paise), floorPaise: Number(rc.floor_paise), pulseSeconds: rc.pulse_seconds, chargeUnanswered: rc.charge_unanswered } : DEFAULT_RATE;
     // A test call is paid by the platform: nothing leaves the wallet or the bundled minutes. Our own cost is still recorded.
     const isTest = !!conv.campaign_id && !!(await client.query("select 1 from campaigns where id=$1 and is_test", [conv.campaign_id])).rowCount;
+    alertTest = isTest;
     const mins = isTest ? 0 : billedMinutes(r.usage.rawSeconds, connected, { pulseSeconds: rate.pulseSeconds, chargeUnanswered: rate.chargeUnanswered });
     const ent = (await client.query("select bundled_remaining from entitlements where tenant_id=$1 and product_id=$2 for update", [conv.tenant_id, conv.product_id])).rows[0];
     const ch = chargeUsage(mins, Number(ent?.bundled_remaining ?? 0), rate.ratePaise);
@@ -53,6 +56,35 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
       if (ph) await client.query("insert into dnc_entries(tenant_id,phone,reason,branch_id) values ($1,$2,'opted out on call',(select coalesce(v.branch_id, a.branch_id) from conversations v left join agents a on a.id=v.agent_id where v.id=$3::uuid)) on conflict do nothing", [conv.tenant_id, ph, conversationId]);
     }
     await client.query("commit");
+    // After the commit and never fatal: a mail problem must not undo the stored result or the billing.
+    if (!alertTest) await sendAlert(pool, conv, r, mailer ?? mailerFromEnv()).catch(e => console.error(JSON.stringify({ msg: "alert not sent", conversationId, error: (e as Error).message })));
     return { processed: true, chargedPaise: ch.amountPaise };
   } catch (e) { await client.query("rollback"); throw e; } finally { client.release(); }
+}
+
+/**
+ * An email to the business's admins the moment a call ends with a result the agent marks as an alert (for example an urgent concern),
+ * so it is seen in minutes, not when someone next opens the dashboard. Test calls never send one.
+ */
+async function sendAlert(pool: Pool, conv: { tenant_id: string; agent_id: string; agent_version: number | null; campaign_id: string | null; contact_id: string | null }, r: ConversationResult, mailer: Mailer): Promise<void> {
+  if (!r.outcome || r.status !== "completed") return;
+  const a = (await pool.query(`select a.name as agent, coalesce((select v.config->'resultLogic'->'alert' from agent_versions v where v.agent_id=a.id and v.version=$2), '[]'::jsonb) as alerts, t.name as business
+    from agents a join tenants t on t.id=a.tenant_id where a.id=$1`, [conv.agent_id, conv.agent_version])).rows[0];
+  const alerts: string[] = Array.isArray(a?.alerts) ? a.alerts : [];
+  if (!a || !alerts.includes(r.outcome)) return;
+  const to = (await pool.query("select p.email from memberships m join profiles p on p.user_id=m.user_id where m.tenant_id=$1 and m.role='tenant_admin' and p.email is not null", [conv.tenant_id])).rows.map(x => x.email as string);
+  if (!to.length) return;
+  const who = conv.contact_id ? (await pool.query("select name, phone, custom from contacts where id=$1", [conv.contact_id])).rows[0] : undefined;
+  const child = typeof who?.custom?.child_name === "string" ? who.custom.child_name : "";
+  const why = typeof r.extracted?._why === "string" ? r.extracted._why : "";
+  const base = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
+  const lines = [
+    `${a.agent} has just finished a call with ${who?.name ?? "a contact"}${child ? ` (parent of ${child})` : ""}${who?.phone ? `, ${who.phone}` : ""}.`,
+    `Result: ${r.outcome}`,
+    ...(why ? [`Why: ${why}`] : []),
+    ...(r.said ? [`They said: "${r.said}"`] : []),
+    ...(r.summary ? [`Summary: ${r.summary}`] : []),
+    ...(base && conv.campaign_id ? ["", `Open the dashboard: ${base}/campaigns/${conv.campaign_id}/dashboard`] : []),
+  ];
+  await mailer.send({ to, subject: `${a.business}: ${r.outcome}${who?.name ? ` - ${who.name}` : ""}`, text: lines.join("\n") });
 }

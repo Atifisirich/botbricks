@@ -1,7 +1,9 @@
 import { z } from "zod";
 import type { CallContext } from "@botbricks/channels";
 
-const field = z.object({ key: z.string(), label: z.string(), type: z.enum(["yes_no", "choice", "date", "number", "rating", "text"]), options: z.array(z.string()).optional(), required: z.boolean().optional() });
+const field = z.object({ key: z.string(), label: z.string(), type: z.enum(["yes_no", "choice", "date", "number", "rating", "text"]), options: z.array(z.string()).optional(), required: z.boolean().optional(), proof: z.boolean().optional() });
+const cond = z.object({ field: z.string(), is: z.array(z.string()).optional(), atMost: z.number().optional(), atLeast: z.number().optional(), yes: z.boolean().optional(), filled: z.boolean().optional(), empty: z.boolean().optional() });
+const resultLogic = z.object({ keep: z.array(z.string()), rules: z.array(z.object({ result: z.string(), all: z.array(cond), why: z.string().optional() })), fallback: z.string().optional(), alert: z.array(z.string()).optional() });
 const resultRule = z.object({ group: z.enum(["act", "closed"]), when: z.string(), notWhen: z.string().optional(), proof: z.boolean() });
 const tuning = z.object({ pace: z.number().optional(), volume: z.number().optional(), pitch: z.number().optional(), expressiveness: z.number().optional() }).optional();
 export const previewSchema = z.object({ text: z.string().min(1).max(300), language: z.string().min(2).max(3), speaker: z.string().max(120), tune: tuning, phone: z.boolean().optional() });
@@ -11,7 +13,7 @@ export const callContextSchema = z.object({
   agent: z.object({
     agentId: z.string(), version: z.number(), name: z.string(), openingLine: z.string(), instructions: z.string(), overview: z.string().optional(), style: z.string().optional(), rules: z.string().optional(),
     voiceTuning: tuning, languageVoices: z.record(z.string(), z.string()).optional(), languages: z.array(z.string()).min(1),
-    voiceId: z.string().optional(), fields: z.array(field), outcomes: z.array(z.string()), resultRules: z.record(z.string(), resultRule).optional(), maxDurationSec: z.number().int().min(10).max(3600),
+    voiceId: z.string().optional(), fields: z.array(field), outcomes: z.array(z.string()), resultRules: z.record(z.string(), resultRule).optional(), resultLogic: resultLogic.optional(), maxDurationSec: z.number().int().min(10).max(3600),
     transferNumber: z.string().optional(), knowledge: z.array(z.string()), voicemail: z.enum(["hangup", "hangup_and_retry", "leave_message"]),
   }),
 });

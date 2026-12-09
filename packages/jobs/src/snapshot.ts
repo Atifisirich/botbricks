@@ -39,5 +39,7 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // A voice picked for one language that these calls cannot use is dropped; that language follows voiceId.
   const languageVoices = allowedLanguageVoices(c.languageVoices, c.languages ?? [], sarvam ? "sarvam" : "plivo", femaleTelugu);
   return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, voiceTuning: c.voiceTuning, languageVoices, languages: c.languages ?? ["en"], voiceId,
-    fields, outcomes: c.outcomes ?? [], resultRules: latest ?? undefined, maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
+    fields, outcomes: c.outcomes ?? [], resultRules: latest ?? undefined,
+    // Unlike the rules above, the answer-based results are pinned to the version being run, so a draft version never changes a live call.
+    resultLogic: c.resultLogic ?? undefined, maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
 }

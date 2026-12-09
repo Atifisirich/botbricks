@@ -4,7 +4,7 @@ import { branchAllowed, branchCond, type BranchIds } from "../auth/branch";
 import { assertWrite, audit, isUuid, UserError, type Ctx, type Db, type Q } from "../campaigns/common";
 import { getFields } from "../results/queries";
 import { toCsv } from "../results/pivot";
-import { readBoard, type Board } from "./board";
+import { overdueBy, readBoard, type Board } from "./board";
 
 /**
  * A campaign's people, sorted into buckets. One person sits in exactly one bucket, whatever the number of calls,
@@ -73,6 +73,10 @@ export interface Person {
   answers: { label: string; value: string }[]; actioned: boolean; tickable: boolean; onDncList: boolean;
   /** Their own words behind the result, and the time they asked to be called back. */
   said: string | null; callbackTime: string | null;
+  /** The plain reason they are in this list, for example "Rating 3 out of 5: homework is not checked". */
+  why: string | null;
+  /** When the call that put them here took place. */
+  callAt: Date | null;
   /** The same answers by their key, for charts and filtering. */
   values: Record<string, string>;
   /** Their row in this campaign, the ticks staff put on it, and whether a call is already on its way. */
@@ -101,7 +105,7 @@ function facetsOf(people: Person[]): Facet[] {
 /** `ids`: several campaigns read as one (the test dashboard). `draft`: use the dashboard design that is not live yet. */
 export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?: string[]; agent_id: string; status?: string }, branchIds?: BranchIds, opts: { draft?: boolean } = {}): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; charts: Chart[]; goal: string; board: Board; rules: Record<string, ResultRule> }> {
   const campaigns = c.ids ?? [c.id];
-  const row = (await db.query(`select v.config, case when $3::boolean then coalesce(a.board_draft, a.board) else a.board end as board from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
+  const row = (await db.query(`select v.config, case when $3::boolean then coalesce(a.board_draft, a.board) else a.board end as board from agents a join agent_versions v on v.agent_id=a.id and v.version=case when $3::boolean then a.current_version else coalesce(a.live_version, a.current_version) end
     where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId, !!opts.draft])).rows[0];
   const config = row?.config, board = readBoard(row?.board);
   // Nothing more will be dialled in a finished campaign, whatever its rows still say.
@@ -144,6 +148,7 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
       values: Object.fromEntries(fields.filter(f => f.key in values).map(f => [f.key, show(values[f.key])])),
       actioned: call?.actioned ?? false, tickable: call?.tickable ?? false, onDncList: q.on_dnc,
       said: typeof call?.values?._said === "string" ? call.values._said : null,
+      why: typeof call?.values?._why === "string" ? call.values._why : null, callAt: call?.at ?? null,
       callbackTime: Object.entries(values).find(([k]) => /call.?back/i.test(k))?.[1]?.toString() ?? null,
     };
   });
@@ -173,6 +178,13 @@ export function timeOrder(text: string | null): number {
   // Calls happen from 9 AM to 9 PM, so a bare "5" means 5 in the evening.
   if (m[3]?.toLowerCase() === "p" ? h < 12 : !m[3] && h < 9) h += 12;
   return h * 60 + Number(m[2] ?? 0);
+}
+
+/** Days a waiting person is past the business's own deadline for their list (0 when on time, ticked off, or no deadline is set). */
+export function overdueDays(p: Pick<Person, "bucket" | "actioned" | "callAt">, board: Pick<Board, "due">, now = new Date()): number {
+  const name = p.bucket.startsWith("o:") ? p.bucket.slice(2) : undefined;
+  const days = name === undefined ? undefined : board.due[name];
+  return p.actioned || !p.callAt || days === undefined ? 0 : overdueBy(p.callAt, days, now);
 }
 
 /**

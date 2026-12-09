@@ -31,5 +31,5 @@ export async function publishDesign(db: Db, ctx: Ctx, agentId: string): Promise<
 export function suggestBoard(outcomes: string[], isClosed: (o: string) => boolean, fields: { key: string; label: string; type: string }[], goal?: string): Board {
   const open = outcomes.filter(o => !isClosed(o));
   const choice = fields.filter(f => f.type === "choice").slice(0, 2);
-  return { goal, row: fields.slice(0, 4).map(f => f.key), marks: [], order: open, labels: {}, notes: {}, splits: choice.map(f => ({ key: f.key, label: f.label })) };
+  return { goal, row: fields.slice(0, 4).map(f => f.key), marks: [], order: open, labels: {}, notes: {}, splits: choice.map(f => ({ key: f.key, label: f.label })), due: {} };
 }
