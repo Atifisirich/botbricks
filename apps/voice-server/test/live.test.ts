@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TtsStreamHandlers, TtsStreamProvider } from "@botbricks/voice-engine";
+import { CallEngine } from "../src/engine";
+import { ctx, fakes, feed, transport } from "./helpers";
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+async function say(engine: CallEngine) { feed(engine, "speech", 400); feed(engine, "silence", 800); await tick(50); }
+
+/** A live voice that answers every flush with one second of audio per sentence pushed. */
+function fakeStream(mode: "ok" | "fail" | "break" = "ok") {
+  const log = { texts: [] as string[], sessions: 0, flushes: 0, closed: 0 };
+  const provider: TtsStreamProvider = {
+    open(_o, h: TtsStreamHandlers) {
+      log.sessions++;
+      let owed = 0, finishing = false;
+      const speak = () => { while (owed > 0) { owed--; h.audio(new Uint8Array(32000).fill(1)); } if (finishing && mode === "ok") setTimeout(() => h.done(), 50); };
+      if (mode === "fail") setTimeout(() => h.fail(new Error("no connection")), 20);
+      return {
+        push(t) { if (mode === "fail") return; log.texts.push(t); owed++; },
+        flush() { log.flushes++; if (mode !== "fail") speak(); },
+        finish() { finishing = true; if (mode === "break") { speak(); setTimeout(() => h.fail(new Error("dropped")), 120); } else if (mode === "ok") speak(); },
+        close() { log.closed++; },
+      };
+    },
+  };
+  return { provider, log };
+}
+
+const live = { languageVoices: { en: "simran_en_conversation" }, voiceTuning: { streaming: true } };
+function make(opts: Parameters<typeof fakes>[0] = {}, over: Parameters<typeof ctx>[0] = live, stream = fakeStream()) {
+  const f = fakes(opts), t = transport();
+  f.providers.ttsStream = stream.provider;
+  const engine = new CallEngine({ ctx: ctx(over), providers: f.providers, transport: t });
+  return { f, t, engine, stream };
+}
+
+describe("live voice", () => {
+  it("speaks the reply over one connection and remembers it", async () => {
+    const { f, t, engine, stream } = make({ replies: ["Great! The test is on Sunday. Would that be okay?"] });
+    void engine.start(); await tick(800); // the opening (made the ordinary way)
+    const opening = f.spoken.length;
+    await say(engine); t.frames.length = 0; await tick(3000);
+    expect(stream.log.sessions).toBe(1);
+    expect(stream.log.texts).toEqual(["Great!", "The test is on Sunday.", "Would that be okay?"]);
+    expect(stream.log.flushes).toBeGreaterThanOrEqual(1);
+    expect(f.spoken.length).toBe(opening); // no sentence-by-sentence voice for the reply
+    expect(t.frames.length).toBeGreaterThan(100);
+    const last = engine.transcript.filter((x) => x.role === "agent").pop()!;
+    expect(last.text).toBe("Great! The test is on Sunday. Would that be okay?");
+  });
+  it("is not used unless the agent has it switched on", async () => {
+    const { f, engine, stream } = make({ replies: ["Fine."] }, {});
+    void engine.start(); await tick(800); await say(engine); await tick(500);
+    expect(stream.log.sessions).toBe(0);
+    expect(f.spoken.some((s) => s === "Fine.")).toBe(true);
+  });
+  it("remembers only what she got through when she is cut off", async () => {
+    const reply = "The test is on Sunday at ten in the morning. I can send you the link on WhatsApp. Would that be okay with you?";
+    const { t, engine } = make({ replies: [reply] });
+    void engine.start(); await tick(800); await say(engine); await tick(1000);
+    feed(engine, "speech", 400); await tick(10);
+    expect(t.clears).toBeGreaterThanOrEqual(1);
+    const said = engine.transcript.filter((x) => x.role === "agent").pop()!.text;
+    expect(said.endsWith("…")).toBe(true);
+    expect(said.length).toBeLessThan(reply.length);
+    expect(reply.startsWith(said.slice(0, 10))).toBe(true);
+  });
+  it("falls back to the ordinary voice if the live one cannot connect", async () => {
+    const { f, t, engine } = make({ replies: ["Thank you. When will you pay?"] }, live, fakeStream("fail"));
+    void engine.start(); await tick(800); await say(engine); t.frames.length = 0; await tick(3000);
+    expect(f.spoken).toContain("Thank you.");
+    expect(f.spoken).toContain("When will you pay?");
+    expect(t.frames.length).toBeGreaterThan(5);
+    expect(engine.transcript.filter((x) => x.role === "agent").pop()!.text).toBe("Thank you. When will you pay?");
+  });
+  it("finishes the reply the ordinary way if the live voice breaks half way", async () => {
+    const { f, engine } = make({ replies: ["Thank you very much. When will you pay the fee?"] }, live, fakeStream("break"));
+    void engine.start(); await tick(800); await say(engine); await tick(4000);
+    expect(f.spoken.join(" ")).toContain("When will you pay the fee?");
+  });
+});
+
+describe("smart turns", () => {
+  const both = { languageVoices: { en: "simran_en_conversation" }, voiceTuning: { streaming: true, smartTurns: true } };
+  const smart = { languageVoices: { en: "simran_en_conversation" }, voiceTuning: { smartTurns: true } };
+  it("waits through a pause when the person has plainly not finished", async () => {
+    const { f, engine } = make({ texts: ["My son is in"], replies: ["Which class?"] }, smart);
+    void engine.start(); await tick(800); await say(engine);
+    await tick(500);
+    expect(f.chatCalls.length).toBe(0);
+    await tick(600);
+    expect(f.chatCalls.length).toBe(1);
+  });
+  it("answers at once when the thought is whole", async () => {
+    const { f, engine } = make({ texts: ["Fourth class."], replies: ["Good."] }, smart);
+    void engine.start(); await tick(800); await say(engine); await tick(300);
+    expect(f.chatCalls.length).toBe(1);
+  });
+  it("answers both parts together if the person carries on", async () => {
+    const { f, engine } = make({ texts: ["My son is in", "fourth class."], replies: ["Great."] }, smart);
+    void engine.start(); await tick(800); await say(engine); await tick(400);
+    await say(engine); await tick(300);
+    expect(f.chatCalls.length).toBe(1);
+    expect(f.chatCalls[0]!.at(-1)!.content).toContain("My son is in fourth class.");
+  });
+  it("lets her carry on through a hmm, and stops for real words", async () => {
+    const reply = "The test is on Sunday at ten in the morning. I can send you the link on WhatsApp. Would that be okay with you?";
+    const a = make({ texts: ["Yes", "Hmm."], replies: [reply] }, both);
+    void a.engine.start(); await tick(800); await say(a.engine); await tick(600);
+    feed(a.engine, "speech", 400); feed(a.engine, "silence", 800); await tick(100);
+    expect(a.t.clears).toBe(0);
+    const before = a.t.frames.length;
+    await tick(1000);
+    expect(a.t.frames.length).toBeGreaterThan(before + 20); // she carried on
+    const b = make({ texts: ["Yes", "Wait, which school is this?"], replies: [reply, "It is Sloka."] }, both);
+    void b.engine.start(); await tick(800); await say(b.engine); await tick(600);
+    feed(b.engine, "speech", 400); feed(b.engine, "silence", 800); await tick(100);
+    expect(b.t.clears).toBeGreaterThanOrEqual(1);
+  });
+  it("is off unless the agent has it switched on", async () => {
+    const { f, engine } = make({ texts: ["My son is in"], replies: ["Which class?"] }, {});
+    void engine.start(); await tick(800); await say(engine); await tick(300);
+    expect(f.chatCalls.length).toBe(1);
+  });
+});

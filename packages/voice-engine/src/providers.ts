@@ -30,6 +30,29 @@ export interface SttProvider {
 /** How an agent wants its voice to sound. Plivo can change pace and volume only; Sarvam all four. */
 export interface VoiceTuning { pace?: number; volume?: number; pitch?: number; expressiveness?: number }
 
+/** What a spoken reply sends back while it is being made. Audio is 16-bit little-endian PCM at the rate asked for. */
+export interface TtsStreamHandlers {
+  audio(pcm: Uint8Array): void;
+  /** Everything pushed has been spoken. */
+  done(): void;
+  /** The voice could not be reached or broke off. Whatever audio was already given is all there will be. */
+  fail(error: unknown): void;
+}
+export interface TtsStreamSession {
+  /** Text to speak next. It joins what came before, so the voice keeps one tone. */
+  push(text: string): void;
+  /** Speak what has been pushed so far without waiting for more. */
+  flush(): void;
+  /** No more text is coming. */
+  finish(): void;
+  /** Stop at once (the person spoke, or the call ended). */
+  close(): void;
+}
+/** A voice that takes a whole reply as it is written, over one open connection. */
+export interface TtsStreamProvider {
+  open(opts: { language: string; speaker: string; rate: number; tune?: VoiceTuning }, handlers: TtsStreamHandlers, signal?: AbortSignal): TtsStreamSession;
+}
+
 export interface TtsProvider {
   /** Returns bare samples at exactly `rate`. */
   synthesize(text: string, opts: { language: string; speaker: string; rate: number; tune?: VoiceTuning }, signal?: AbortSignal): Promise<Pcm>;
@@ -42,6 +65,8 @@ export interface ChatProvider {
 }
 
 export interface VoiceProviders { stt: SttProvider; tts: TtsProvider; chat: ChatProvider;
+  /** Live voice: one connection per reply. Used only for agents that have it switched on. */
+  ttsStream?: TtsStreamProvider;
   /** Writes down the answers after the call. Needs far more room than a spoken reply. */
   notes?: ChatProvider }
 

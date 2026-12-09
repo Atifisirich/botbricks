@@ -13,7 +13,8 @@ const SAMPLE: Record<string, string> = {
 };
 
 export interface FieldRow { key: string; label: string; type: FieldType; options?: string[]; required: boolean; keyTouched?: boolean }
-type Tuning = { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
+type Sliders = { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
+type Tuning = Sliders & { /** Live voice: the whole reply is spoken as one piece. */ streaming?: boolean; /** Waits through pauses and ignores "hmm" while the agent talks. */ smartTurns?: boolean };
 export interface BuilderInitial {
   name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; overview: string; style: string; rules: string; knowledgeText: string;
   voiceTuning: Tuning;
@@ -74,7 +75,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const voice = voices.find(x => x.id === v.voiceId);
   const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
   const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:") || v.voiceId.startsWith("set:");
-  const tune = (k: keyof Tuning) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
+  const tune = (k: keyof Sliders) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
   const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(""), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
   const mixed = new Set(v.languages.map(l => voiceOptions?.[l]?.find(o => o.id === v.languageVoices[l])?.gender).filter(Boolean)).size > 1;
@@ -225,7 +226,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
 
         <section className={card} data-pane="script">
           <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-medium">How the voice sounds</h2>
-            <button type="button" className="text-sm text-brand hover:underline" onClick={() => set("voiceTuning", {})}>Reset to normal</button></div>
+            <button type="button" className="text-sm text-brand hover:underline" onClick={() => set("voiceTuning", { streaming: v.voiceTuning.streaming, smartTurns: v.voiceTuning.smartTurns })}>Reset to normal</button></div>
           <p className="mt-1 text-sm text-slate-600">Move a setting, then press Hear it above.</p>
           <div className="mt-3 grid gap-5 sm:grid-cols-2">
             <Slider id="pace" title="Speed" low="Slower" high="Faster" min={sarvamVoice ? 0.5 : 0.7} max={sarvamVoice ? 2 : 1.2} normal={1} value={v.voiceTuning.pace} onChange={tune("pace")} />
@@ -234,6 +235,13 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             <Slider id="expr" title="Expressiveness" low="Steady" high="Lively" min={0.1} max={1} normal={0.6} value={v.voiceTuning.expressiveness} disabled={!sarvamVoice} onChange={tune("expressiveness")} />
           </div>
           {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">This voice can change speed and loudness only.</p>}
+          <div className="mt-5 border-t border-slate-200 pt-4">
+            <h3 className="text-sm font-medium">Natural conversation (new, try on test calls first)</h3>
+            <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!!v.voiceTuning.streaming} onChange={e => set("voiceTuning", { ...v.voiceTuning, streaming: e.target.checked })} />
+              <span>Speak each reply in one flowing voice<span className="block text-xs text-slate-500">The reply is spoken as one piece, not sentence by sentence, so the tone stays connected. Works with the voices that run on our own voice engine; others carry on as before.</span></span></label>
+            <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!!v.voiceTuning.smartTurns} onChange={e => set("voiceTuning", { ...v.voiceTuning, smartTurns: e.target.checked })} />
+              <span>Wait for the person to finish<span className="block text-xs text-slate-500">Waits a moment longer when someone sounds mid-sentence, and keeps talking through a small &quot;hmm&quot; instead of stopping.</span></span></label>
+          </div>
         </section>
 
         <section className={card} id="details" data-pane="details">

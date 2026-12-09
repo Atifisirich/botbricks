@@ -48,7 +48,7 @@ export const agentInputSchema = z.object({
   knowledgeText: optionalText(200_000, "Knowledge base text"),
   languageVoices: z.record(z.string(), z.string().max(120)).default({}),
   voiceTuning: z.object({
-    pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1),
+    pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1), streaming: z.boolean(), smartTurns: z.boolean(),
   }).partial().default({}),
   fields: z.array(fieldSchema).max(30, "Too many fields (max 30)").default([]),
   details: z.array(detailSchema).max(15, "Too many details (max 15)").default([]),
@@ -68,7 +68,7 @@ export interface AgentConfig {
   overview?: string; style?: string; rules?: string;
   /** Only the settings moved away from the voice's own. */
   languageVoices?: Record<string, string>;
-  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number };
+  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; streaming?: boolean; smartTurns?: boolean };
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
   /** What the contact sheet should hold for each person, used as {{key}} in the script. */
