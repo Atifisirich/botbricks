@@ -332,7 +332,7 @@ export class CallEngine {
   }
   private count(speaker: string, text: string): void {
     if (speaker.startsWith(KOYAL_PREFIX)) this.usage.ttsKoyalChars += text.length;
-    else if (speaker.startsWith(MULTI_PREFIX)) this.usage.ttsMultiChars += text.length;
+    // "multi:" voices are spoken by bulbul:v4-flash now, at its price.
     else this.usage.ttsChars += text.length;
   }
   /** Records the sentence in the transcript at the moment its first frame is sent, so interrupted speech is not claimed. */

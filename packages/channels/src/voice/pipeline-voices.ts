@@ -81,10 +81,23 @@ const SARVAM_VOICES: { id: string; name: string; gender: "female" | "male"; lang
     }));
   }));
 
-/** The bulbul:v3 speakers, offered in every language as one more style: the same voice carries a whole call. */
-const ONE_VOICE_LANGUAGES = ["en", "hi", "te", "ta", "kn", "ml", "mr", "bn", "gu", "pa"];
-const allLanguageVoices = (lang: string) => (ONE_VOICE_LANGUAGES.includes(lang) ? (["female", "male"] as const).flatMap((gender) =>
-  SARVAM_V3[gender].map((n) => ({ id: MULTI_PREFIX + n, name: title(n), gender, style: "Same voice in every language" }))) : []);
+/**
+ * bulbul:v3 is not made for live calls (slower), so it is never used. An all-language "multi:" voice chosen earlier
+ * speaks with a bulbul:v4-flash voice instead: the same speaker where v4-flash has them in that language, otherwise
+ * a call voice of the same gender.
+ */
+const FLASH_DEFAULT: Record<"female" | "male", Record<string, string>> = {
+  female: { en: "simran_en_conversation", hi: "simran_hi_conversation", te: "kavitha_te_conversation" },
+  male: { en: "dev_en_conversational", hi: "rahul_hi_conversational", te: "tarun_te_narration" },
+};
+export function flashVoiceFor(voiceId: string, lang: string): string {
+  const name = voiceId.startsWith(MULTI_PREFIX) ? voiceId.slice(MULTI_PREFIX.length) : voiceId;
+  const gender = voiceGender(voiceId, []);
+  const inLang = SARVAM_VOICES.filter((v) => v.lang === lang);
+  return inLang.find((v) => v.id.startsWith(`${name}_`))?.id ?? FLASH_DEFAULT[gender][lang]
+    // No v4-flash voice in that language: "" lets the model use its own default voice.
+    ?? inLang.find((v) => v.gender === gender)?.id ?? inLang[0]?.id ?? "";
+}
 
 /** What a business sees when choosing: a name, a gender and a speaking style, never who supplies the voice. */
 export interface LanguageVoice { id: string; name: string; gender: "female" | "male"; style?: string }
@@ -155,9 +168,9 @@ const FEMALE_TELUGU_DEFAULT = "kavitha_te_conversation";
  * gender; Sarvam only where Koyal has none.
  */
 export function voiceForLanguage(chosen: string | undefined, lang: string, languages: string[]): string {
-  if (chosen?.startsWith(MULTI_PREFIX)) return chosen;
+  if (chosen?.startsWith(MULTI_PREFIX)) return flashVoiceFor(chosen, lang);
   const set = chosen ? SETS[chosen] : undefined;
-  if (set) return set.voices[lang] ?? (set.gender === "female" ? MULTI_FEMALE : MULTI_MALE);
+  if (set) return set.voices[lang] ?? flashVoiceFor(set.gender === "female" ? MULTI_FEMALE : MULTI_MALE, lang);
   const gender = voiceGender(chosen, languages);
   const own = KOYAL.find((v) => KOYAL_PREFIX + v[0] === chosen);
   if (own && own[3] === lang) return chosen!;
@@ -165,7 +178,7 @@ export function voiceForLanguage(chosen: string | undefined, lang: string, langu
   const k = KOYAL.find((v) => v[3] === lang && v[2] === gender);
   if (k) return KOYAL_PREFIX + k[0];
   if (lang === "te" && gender === "female") return FEMALE_TELUGU_DEFAULT;
-  return gender === "female" ? MULTI_FEMALE : MULTI_MALE;
+  return flashVoiceFor(gender === "female" ? MULTI_FEMALE : MULTI_MALE, lang);
 }
 
 /** The all-language voice of the same gender: what speaks when Plivo cannot. */
@@ -228,7 +241,7 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
 
 /** The voices that can speak one language on this business's calls. */
 export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
-  if (engine === "sarvam") return [...SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style })), ...allLanguageVoices(lang)];
+  if (engine === "sarvam") return SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
   const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
   const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const })) : [];
   return [...koyal, ...te];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultVoiceFor, isFemaleTeluguVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceForLanguage, voiceLabel, voiceSpeaks, allowedLanguageVoices, languageVoiceOptions, mainVoiceFor, plivoEngineVoice } from "@botbricks/channels";
+import { flashVoiceFor, defaultVoiceFor, isFemaleTeluguVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceForLanguage, voiceLabel, voiceSpeaks, allowedLanguageVoices, languageVoiceOptions, mainVoiceFor, plivoEngineVoice } from "@botbricks/channels";
 import type { TtsProvider } from "@botbricks/voice-engine";
 import { routedTts } from "../src/tts";
 
@@ -20,9 +20,9 @@ describe("which voice speaks", () => {
     const asked: string[] = [];
     await say(routedTts(fake(asked, "sarvam"), fake(asked, "plivo", true)), "koyal:abc");
     await say(routedTts(fake(asked, "sarvam"), undefined), "koyal:abc", "hi-IN");
-    // The backup is the all-language voice of the same gender.
+    // The backup is a live-call (v4-flash) voice of the same gender, in the language being spoken.
     await say(routedTts(fake(asked, "sarvam"), undefined), "koyal:cXEjlQTYG6DCOlWVjGe9");
-    expect(asked).toEqual(["plivo:abc", "sarvam:ishita", "sarvam:ishita", "sarvam:shubh"]);
+    expect(asked).toEqual(["plivo:abc", "sarvam:kavitha_te_conversation", "sarvam:ishita_hi_edtech", "sarvam:tarun_te_narration"]);
   });
   it("offers female Telugu only when the client is allowed it, and never as a default or backup", () => {
     const female = (v: { name: string }) => /female, Telugu/.test(v.name);
@@ -41,19 +41,19 @@ describe("which voice speaks", () => {
     expect(plan(undefined, ["en", "hi"])).toEqual(["Prerna/Plivo", "Ritika/Plivo"]);
     // Only female Telugu needs Sarvam.
     expect(plan(ritika, ["en", "te"])).toEqual(["Prerna/Plivo", "Kavitha/Sarvam"]);
-    expect(plan("multi:shubh", ["en", "te"])).toEqual(["Shubh/Sarvam", "Shubh/Sarvam"]);
+    expect(plan("multi:shubh", ["en", "te"])).toEqual(["Shubh/Sarvam", "Tarun/Sarvam"]);
     expect(needsFemaleTelugu(ritika, ["en", "te"])).toBe(true);
     expect(needsFemaleTelugu(ritika, ["en", "hi"])).toBe(false);
     expect(needsFemaleTelugu(undefined, ["te"])).toBe(false);
     expect(needsFemaleTelugu("multi:ishita", ["te"])).toBe(true);
     expect(plan("set:edcruiter", ["en", "hi", "te"])).toEqual(["Aparna/Sarvam", "Sanchita/Sarvam", "Kavitha/Sarvam"]);
     expect(needsFemaleTelugu("set:edcruiter", ["te"])).toBe(true);
-    expect(languageVoiceOptions("hi", "sarvam").every((v) => (/_(en)?hi_/.test(v.id) || v.id.startsWith("multi:")) && v.style)).toBe(true);
+    expect(languageVoiceOptions("hi", "sarvam").every((v) => /_(en)?hi_/.test(v.id) && v.style)).toBe(true);
     // Every style of a voice is offered, call styles first.
     const simran = languageVoiceOptions("en", "sarvam").filter((v) => v.name === "Simran");
-    expect(simran.map((v) => v.style)).toEqual(["Conversation", "Customer care", "Education", "Education, assistant", "Sales", "Payment reminders", "Automobile", "Narration", "Advertisement", "Therapist", "Same voice in every language"]);
-    // Malayalam has no single-language voices, so the all-language ones cover it.
-    expect(languageVoiceOptions("ml", "sarvam")).toHaveLength(37);
+    expect(simran.map((v) => v.style)).toEqual(["Conversation", "Customer care", "Education", "Education, assistant", "Sales", "Payment reminders", "Automobile", "Narration", "Advertisement", "Therapist"]);
+    // The old all-language (bulbul:v3) voices are no longer offered: v3 is not made for live calls.
+    expect(["en", "hi", "te", "ml"].flatMap((l) => languageVoiceOptions(l, "sarvam")).some((v) => v.id.startsWith("multi:"))).toBe(false);
     // A business switched to Plivo speaks with Plivo, even if its agent had picked Sarvam's voices.
     for (const old of ["set:edcruiter", "set:male", "multi:ishita"]) expect(voiceForLanguage(plivoEngineVoice(old, ["en", "hi"]), "hi", ["en", "hi"])).toMatch(/^koyal:/);
     const all = ["en", "hi", "bn", "gu", "kn", "mr", "pa", "ta", "te"].flatMap((l) => languageVoiceOptions(l, "sarvam")).filter((v) => !v.id.startsWith("multi:"));
@@ -63,10 +63,14 @@ describe("which voice speaks", () => {
     expect(allowedLanguageVoices({ hi: "rahul_hi_conversational", te: "x" }, ["hi", "te"], "sarvam")).toEqual({ hi: "rahul_hi_conversational" });
     expect(voiceSpeaks(ritika, "en")).toBe(false);
   });
-  it("sends the all-language voice to its own model", async () => {
+  it("speaks an old all-language voice with the live-call model, same speaker where it exists", async () => {
     const asked: string[] = [];
-    await say(routedTts(fake(asked, "sarvam"), fake(asked, "plivo"), undefined, fake(asked, "v3")), "multi:shubh");
-    expect(asked).toEqual(["v3:shubh"]);
+    await say(routedTts(fake(asked, "sarvam"), fake(asked, "plivo")), "multi:shubh", "en-IN");
+    await say(routedTts(fake(asked, "sarvam"), fake(asked, "plivo")), "multi:kavitha", "en-IN");
+    expect(asked[0]).toMatch(/^sarvam:shubh_en_/);
+    expect(asked[1]).toBe("sarvam:simran_en_conversation");
+    expect(flashVoiceFor("multi:suhani", "te")).toBe("kavitha_te_conversation");
+    expect(flashVoiceFor("multi:ishita", "ml")).toBe("");
   });
   it("picks a voice that has the language", () => {
     for (const l of ["en", "hi", "te", "ta", "kn"]) expect(voiceSpeaks(defaultVoiceFor(l), l)).toBe(true);
