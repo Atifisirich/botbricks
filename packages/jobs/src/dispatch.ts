@@ -8,6 +8,8 @@ export interface DispatchResult { placed: number; skippedDnc: number; failed: nu
 
 /** The stand-in saved when a single call is placed without a name must never be said aloud. */
 const spokenName = (n: string | null) => (!n || n === "On-demand contact" ? "" : n);
+/** A free test call is cut off after this long. */
+export const TEST_MAX_SECONDS = 300;
 
 /**
  * One scheduler tick. Safe to run from several workers at once (contacts claimed with FOR UPDATE SKIP LOCKED) and after restarts
@@ -28,7 +30,8 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
       and (c.ends_on is null or c.ends_on >= ($1 at time zone 'Asia/Kolkata')::date)
       and ($2::uuid is null or c.id = $2::uuid)`, [now, o.campaignId ?? null])).rows;
 
-  const usable = camps.filter(c => !c.expired && canPlaceCall({ balancePaise: Number(c.bal), creditLimitPaise: Number(c.credit) })
+  // Test calls cost the business nothing, so an empty wallet or an ended plan does not hold them back.
+  const usable = camps.filter(c => (c.is_test || (!c.expired && canPlaceCall({ balancePaise: Number(c.bal), creditLimitPaise: Number(c.credit) })))
     && ((o.anyHour === true && !!o.campaignId) || isWithinWindow(now, { startHour: c.window_start, endHour: c.window_end, days: c.days })));
   if (!usable.length) return res;
 
@@ -95,7 +98,8 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
 
   for (const c of usable) {
     const claimed = claimedByCamp.get(c.id); if (!claimed) continue;
-    const snapshot = await loadAgentSnapshot(pool, c.agent_id, c.agent_version);
+    const loaded = await loadAgentSnapshot(pool, c.agent_id, c.agent_version);
+    const snapshot = c.is_test ? { ...loaded, maxDurationSec: Math.min(loaded.maxDurationSec, TEST_MAX_SECONDS) } : loaded;
     const bizName = (await pool.query("select name from tenants where id=$1", [c.tenant_id])).rows[0].name as string;
 
     // Our own pipeline dials from the number allotted to this business; without one, the platform's default caller ID.

@@ -1,6 +1,10 @@
 /** Per-agent settings of the follow-up board, kept in agents.board. Everything is optional; unknown shapes are ignored. */
 export interface Split { key: string; label: string; bands?: [label: string, from: number, to: number][] }
 export interface Board {
+  /** One line: what this dashboard is for. */
+  goal?: string;
+  /** Which noted answers show on each person's row. Empty = all of them. */
+  row: string[];
   eventName?: string;
   /** YYYY-MM-DD, India time. */
   eventDate?: string;
@@ -28,7 +32,7 @@ export function readBoard(raw: unknown): Board {
   const r = record(raw);
   const marks = strings(r.marks).slice(0, 4), closeMark = text(r.closeMark);
   return {
-    eventName: text(r.eventName), eventDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.eventDate)) ? String(r.eventDate) : undefined, yes: text(r.yes),
+    goal: text(r.goal), row: strings(r.row).slice(0, 8), eventName: text(r.eventName), eventDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.eventDate)) ? String(r.eventDate) : undefined, yes: text(r.yes),
     marks, closeMark: closeMark && marks.includes(closeMark) ? closeMark : undefined, order: strings(r.order),
     labels: Object.fromEntries(Object.entries(record(r.labels)).flatMap(([k, v]) => (text(v) ? [[k, text(v)!]] : []))),
     notes: Object.fromEntries(Object.entries(record(r.notes)).map(([k, v]) => [k, { when: text(record(v).when), todo: text(record(v).todo) }])),

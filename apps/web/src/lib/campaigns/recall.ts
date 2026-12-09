@@ -13,6 +13,7 @@ export async function callAgain(db: Db, ctx: Ctx, campaignId: string, o: { filte
   const camp = await getCampaign(db, ctx.tenantId, campaignId, ctx.branchIds);
   if (!camp) throw new UserError("That campaign was not found.");
   if (camp.channel && camp.channel !== "voice") throw new UserError("Only calling campaigns can be called again.");
+  if (camp.is_test) throw new UserError("This was a test call. Make a new test call from the agent's page.");
   const { people, buckets } = await loadPeople(db, ctx.tenantId, camp, ctx.branchIds);
   const list = inBucket(applyFilter(people, o.filter), buckets, o.filter.bucket);
   const chosen = list.filter(p => canRecall(p) && (!o.ids || o.ids.includes(p.ccId))).map(p => p.ccId);

@@ -17,15 +17,22 @@ export default async function RequestPage({ searchParams }: { searchParams: Prom
     <main className="page max-w-3xl">
       <Link href="/agents" className="text-sm text-brand">← My agents</Link>
       <h1 className="page-title mt-2">Ask our team</h1>
-      <p className="page-sub">Tell us what you want done. We build it, make a test call or show it to you, and switch it on after you approve.</p>
+      <p className="page-sub">Tell us what you want done. We build it and give it to you in test mode. You try it free on your own numbers, tell us it is okay, and we make it live.</p>
       <Banner msg={sp.ok} error={sp.error} />
 
       {s.role === "viewer" ? <p className="mt-6 text-sm text-slate-600">Your role is read-only. Ask your business admin to send a request.</p> : (
-        <form action={requestAction} className="card mt-6 space-y-4">
+        <form action={requestAction} encType="multipart/form-data" className="card mt-6 space-y-4">
           <label className="block"><span className="label">What do you need?</span>
             <select name="kind" className="input" defaultValue={kind}>{Object.entries(REQUEST_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label className="block"><span className="label">What should it achieve?</span>
             <textarea name="goal" required minLength={10} maxLength={2000} rows={5} className="input" defaultValue={sp.about ? `About ${sp.about.slice(0, 120)}: ` : ""} placeholder="For example: call parents of new enquiries and book a campus visit on Sunday." /></label>
+          <label className="block"><span className="label">Your script, if you have one (optional)</span>
+            <textarea name="script" maxLength={8000} rows={5} className="input" placeholder="Paste what the agent should say, or attach a file below." />
+            <input type="file" name="file" accept=".pdf,.docx,.txt" className="mt-2 text-sm" aria-label="Script file" /></label>
+          <label className="block"><span className="label">What should it note down on each call? (optional)</span>
+            <input name="details" maxLength={1000} className="input" placeholder="Class applying for, distance from school, visit date" /></label>
+          <label className="block"><span className="label">What do you want to see after the calls? (optional)</span>
+            <input name="wants" maxLength={1000} className="input" placeholder="Who to call back first, how many will visit, by area" /></label>
           <label className="block"><span className="label">Phone number we can call you on (optional)</span>
             <input name="phone" inputMode="tel" maxLength={20} className="input" /></label>
           <button className="btn-primary btn-lg">Send request</button>

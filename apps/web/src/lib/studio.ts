@@ -23,12 +23,13 @@ export async function latestReview(q: Q, tenantId: string, target: { agentId: st
   return r ? toReview(r) : null;
 }
 
-export interface TestCall { id: string; at: Date; status: string; durationSec: number | null; hasRecording: boolean }
-/** Test calls made with one version of an agent, newest first. This is what the business listens to before approving. */
-export async function testCalls(q: Q, tenantId: string, agentId: string, version: number): Promise<TestCall[]> {
-  return (await q.query(`select v.id, v.created_at, v.status, v.duration_sec, v.recording_path from conversations v join campaigns c on c.id=v.campaign_id
-    where v.tenant_id=$1 and v.agent_id=$2 and v.agent_version=$3 and c.name like 'Test call to %' order by v.created_at desc limit 5`, [tenantId, agentId, version]))
-    .rows.map(r => ({ id: r.id, at: r.created_at, status: r.status, durationSec: r.duration_sec, hasRecording: !!r.recording_path }));
+export interface TestCall { id: string; at: Date; status: string; durationSec: number | null; hasRecording: boolean; version: number; name: string | null; outcome: string | null }
+/** An agent's test calls, newest first. */
+export async function testCalls(q: Q, tenantId: string, agentId: string, limit = 10): Promise<TestCall[]> {
+  return (await q.query(`select v.id, v.created_at, v.status::text as status, v.duration_sec, v.recording_path, v.agent_version, v.outcome, ct.name
+    from conversations v join campaigns c on c.id=v.campaign_id and c.is_test left join contacts ct on ct.id=v.contact_id
+    where v.tenant_id=$1 and v.agent_id=$2 order by v.created_at desc limit $3`, [tenantId, agentId, limit]))
+    .rows.map(r => ({ id: r.id, at: r.created_at, status: r.status, durationSec: r.duration_sec, hasRecording: !!r.recording_path, version: r.agent_version, name: r.name, outcome: r.outcome }));
 }
 
 async function agentRow(c: Q, ctx: Ctx, agentId: string, lock = false) {
@@ -37,18 +38,13 @@ async function agentRow(c: Q, ctx: Ctx, agentId: string, lock = false) {
   return a as { id: string; name: string; status: string; current_version: number; live_version: number | null };
 }
 
-/** Team: ask the business to approve the saved agent. Needs a finished test call made after the last change. */
+/** Team: give the saved agent to the business to try (test mode). */
 export async function sendAgentForReview(db: Db, ctx: Ctx, agentId: string, note: string): Promise<void> {
   await tx(db, async c => {
     const a = await agentRow(c, ctx, agentId, true);
-    if (a.status === "active" && a.live_version === a.current_version) throw new UserError("This version is already live. There is nothing new to approve.");
+    if (a.status === "active" && a.live_version === a.current_version) throw new UserError("This version is already live. Save a change first, then give it for testing.");
     const cfg = (await c.query("select config from agent_versions where agent_id=$1 and version=$2", [a.id, a.current_version])).rows[0]?.config ?? {};
     if (!String(cfg.instructions ?? "").trim() || !cfg.voiceId) throw new UserError("Add a script and choose a voice first.");
-    const heard = await c.query(`select 1 from conversations v join campaigns p on p.id=v.campaign_id
-      where v.tenant_id=$1 and v.agent_id=$2 and v.agent_version=$3 and v.status='completed' and p.name like 'Test call to %'
-        and v.created_at >= coalesce((select max(l.created_at) from audit_logs l where l.tenant_id=$1 and l.target_id=$2::text
-              and l.action in ('agent.update','agent.new_version','agent.knowledge_upload','agent.knowledge_remove')), '-infinity') limit 1`, [ctx.tenantId, a.id, a.current_version]);
-    if (!heard.rowCount) throw new UserError("Make a test call of this latest version first, and let it finish. The business listens to it before approving.");
     await c.query("update reviews set status='replaced' where tenant_id=$1 and agent_id=$2 and status in ('waiting','approved','changes')", [ctx.tenantId, a.id]);
     await c.query("insert into reviews(tenant_id,agent_id,version,team_note,sent_by) values ($1,$2,$3,$4,$5)", [ctx.tenantId, a.id, a.current_version, text(note) || null, ctx.userId]);
     await audit(c, ctx, "review.send", "agent", a.id, { version: a.current_version });
@@ -87,15 +83,38 @@ export async function decideReview(db: Db, ctx: Ctx, reviewId: string, decision:
   });
 }
 
-/** Team: put the approved version into service. */
+/** Team: take it back out of test mode. A live agent keeps running as it was. */
+export async function stopTesting(db: Db, ctx: Ctx, agentId: string): Promise<void> {
+  const a = await agentRow(db, ctx, agentId);
+  await db.query("update reviews set status='replaced' where tenant_id=$1 and agent_id=$2 and status in ('waiting','approved','changes')", [ctx.tenantId, a.id]);
+  await audit(db, ctx, "review.withdraw", "agent", a.id, {});
+}
+
+/**
+ * Owner: put the saved agent and its dashboard into service. The business's "okay" is a message, not a lock.
+ * The caller has checked that this is the platform owner.
+ */
 export async function goLive(db: Db, ctx: Ctx, agentId: string): Promise<number> {
-  await agentRow(db, ctx, agentId);
-  const r = await latestReview(db, ctx.tenantId, { agentId });
-  if (r?.status !== "approved") throw new UserError("The business has not approved a version to switch on yet.");
-  await activateAgent(ctx, agentId, r.version);
-  await db.query("update reviews set status='replaced' where tenant_id=$1 and agent_id=$2 and status='live'", [ctx.tenantId, agentId]);
-  await db.query("update reviews set status='live' where id=$1", [r.id]);
-  return r.version;
+  const a = await agentRow(db, ctx, agentId);
+  const version = a.current_version;
+  await activateAgent(ctx, agentId, version);
+  await db.query("update agents set board=coalesce(board_draft, board), board_draft=null where id=$1 and tenant_id=$2", [a.id, ctx.tenantId]);
+  const open = (await db.query("select id from reviews where tenant_id=$1 and agent_id=$2 and status in ('waiting','approved','changes') order by sent_at desc limit 1", [ctx.tenantId, a.id])).rows[0];
+  await db.query("update reviews set status='replaced' where tenant_id=$1 and agent_id=$2 and status <> 'replaced' and id is distinct from $3", [ctx.tenantId, a.id, open?.id ?? null]);
+  if (open) await db.query("update reviews set status='live', version=$2 where id=$1", [open.id, version]);
+  else await db.query("insert into reviews(tenant_id,agent_id,version,status,sent_by,by_team,decided_at) values ($1,$2,$3,'live',$4,true,now())", [ctx.tenantId, a.id, version, ctx.userId]);
+  await audit(db, ctx, "agent.go_live", "agent", a.id, { version });
+  return version;
+}
+
+/** Owner: go back to an earlier version after a change that did not work out. */
+export async function useVersion(db: Db, ctx: Ctx, agentId: string, version: number): Promise<void> {
+  const a = await agentRow(db, ctx, agentId);
+  if (!Number.isInteger(version) || version < 1) throw new UserError("Choose a version.");
+  const had = await db.query("select 1 from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [a.id, ctx.tenantId, version]);
+  if (!a.live_version || !had.rowCount) throw new UserError("That version cannot be used.");
+  await activateAgent(ctx, agentId, version);
+  await audit(db, ctx, "agent.use_version", "agent", a.id, { version, was: a.live_version });
 }
 
 /** A switched-off workflow may be switched on only when its published version was approved. */
@@ -120,10 +139,10 @@ export const REQUEST_KINDS = { calls: "A calling agent", whatsapp: "A WhatsApp a
 export type RequestKind = keyof typeof REQUEST_KINDS;
 export const REQUEST_STATUS = { new: "Received", building: "Being built", done: "Done", closed: "Closed" } as const;
 export type RequestStatus = keyof typeof REQUEST_STATUS;
-export interface BuildRequest { id: string; tenantId: string; kind: RequestKind; goal: string; phone: string | null; status: RequestStatus; createdAt: Date }
-const toRequest = (r: Record<string, any>): BuildRequest => ({ id: r.id, tenantId: r.tenant_id, kind: r.kind, goal: r.goal, phone: r.phone, status: r.status, createdAt: r.created_at });
+export interface BuildRequest { id: string; tenantId: string; kind: RequestKind; goal: string; phone: string | null; status: RequestStatus; createdAt: Date; script: string | null; details: string | null; wants: string | null; agentId: string | null }
+export const toRequest = (r: Record<string, any>): BuildRequest => ({ id: r.id, tenantId: r.tenant_id, kind: r.kind, goal: r.goal, phone: r.phone, status: r.status, createdAt: r.created_at, script: r.script, details: r.details, wants: r.wants, agentId: r.agent_id });
 
-export async function createRequest(db: Db, ctx: Ctx, i: { kind: string; goal: string; phone?: string }): Promise<string> {
+export async function createRequest(db: Db, ctx: Ctx, i: { kind: string; goal: string; phone?: string; script?: string; details?: string; wants?: string }): Promise<string> {
   if (ctx.role === "viewer") throw new UserError("Your role is read-only. Ask your business admin to send this.");
   if (!(i.kind in REQUEST_KINDS)) throw new UserError("Choose what you need.");
   const goal = text(i.goal, 2000);
@@ -132,7 +151,8 @@ export async function createRequest(db: Db, ctx: Ctx, i: { kind: string; goal: s
   if (phone && !/^\+?[0-9 -]{8,18}$/.test(phone)) throw new UserError("Enter a phone number we can call, or leave it empty.");
   const open = (await db.query("select count(*)::int n from build_requests where tenant_id=$1 and status in ('new','building')", [ctx.tenantId])).rows[0].n;
   if (open >= 10) throw new UserError("You already have 10 requests open. We will finish those first.");
-  const id = (await db.query("insert into build_requests(tenant_id,kind,goal,phone,created_by) values ($1,$2,$3,$4,$5) returning id", [ctx.tenantId, i.kind, goal, phone || null, ctx.userId])).rows[0].id as string;
+  const id = (await db.query("insert into build_requests(tenant_id,kind,goal,phone,created_by,script,details,wants) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id",
+    [ctx.tenantId, i.kind, goal, phone || null, ctx.userId, text(i.script, 8000) || null, text(i.details, 1000) || null, text(i.wants, 1000) || null])).rows[0].id as string;
   await audit(db, ctx, "request.create", "build_request", id, { kind: i.kind });
   return id;
 }
@@ -145,29 +165,6 @@ export async function setRequestStatus(q: Q, userId: string, id: string, status:
   const r = (await q.query("update build_requests set status=$2, updated_at=now() where id=$1 returning tenant_id", [id, status])).rows[0];
   if (!r) throw new UserError("That request was not found.");
   await audit(q, { tenantId: r.tenant_id, userId, role: "tenant_admin" }, "request.status", "build_request", id, { status });
-}
-
-/* ---------- the team's view across businesses ---------- */
-export interface StudioItem { tenantId: string; tenantName: string }
-export interface StudioReview extends StudioItem { id: string; kind: "agent" | "workflow"; targetId: string; name: string; status: ReviewStatus; note: string | null; sentAt: Date }
-export interface StudioBusiness { id: string; name: string; status: string; live: number; building: number; requests: number }
-export async function studioOverview(q: Q): Promise<{ requests: (BuildRequest & StudioItem)[]; reviews: StudioReview[]; businesses: StudioBusiness[] }> {
-  const [requests, reviews, businesses] = await Promise.all([
-    q.query(`select r.*, t.name as tenant_name from build_requests r join tenants t on t.id=r.tenant_id where r.status in ('new','building') order by r.created_at limit 100`),
-    q.query(`select r.id, r.tenant_id, t.name as tenant_name, r.agent_id, r.workflow_id, coalesce(a.name, w.name) as name, r.status, r.customer_note, r.sent_at
-      from reviews r join tenants t on t.id=r.tenant_id left join agents a on a.id=r.agent_id left join workflows w on w.id=r.workflow_id
-      where r.status in ('waiting','approved','changes') and coalesce(a.status::text,'') <> 'archived' order by r.sent_at desc limit 100`),
-    q.query(`select t.id, t.name, t.status,
-        (select count(*)::int from agents a where a.tenant_id=t.id and a.status='active') as live,
-        (select count(*)::int from agents a where a.tenant_id=t.id and a.status='draft') as building,
-        (select count(*)::int from build_requests r where r.tenant_id=t.id and r.status in ('new','building')) as requests
-      from tenants t order by requests desc, t.created_at desc limit 500`),
-  ]);
-  return {
-    requests: requests.rows.map(r => ({ ...toRequest(r), tenantName: r.tenant_name })),
-    reviews: reviews.rows.map(r => ({ id: r.id, tenantId: r.tenant_id, tenantName: r.tenant_name, kind: r.agent_id ? "agent" : "workflow", targetId: r.agent_id ?? r.workflow_id, name: r.name, status: r.status, note: r.customer_note, sentAt: r.sent_at })),
-    businesses: businesses.rows as StudioBusiness[],
-  };
 }
 
 /* ---------- teammates (platform owner only) ---------- */

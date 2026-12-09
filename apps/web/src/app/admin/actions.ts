@@ -7,7 +7,7 @@ import { pool } from "@/lib/db";
 import { UserError, isUuid, writeAudit } from "@/lib/auth/common";
 import { IMPERSONATE_MAX_AGE, clearCookie, guarded, setCookie, str } from "@/lib/auth/action";
 import * as admin from "@/lib/auth/admin";
-import { IMPERSONATE_COOKIE, getOptionalSession, requirePlatformAdminSession } from "@/lib/session";
+import { IMPERSONATE_COOKIE, PREVIEW_COOKIE, getOptionalSession, requirePlatformAdminSession } from "@/lib/session";
 
 /** Every action re-checks the platform-admin flag server-side; the actor is always the real admin. */
 async function ctx() {
@@ -87,17 +87,19 @@ export async function startImpersonationAction(f: FormData) {
     if (!t) throw new UserError("Unknown tenant.");
     await writeAudit(pool, { userId: s.userId, tenantId: id, impersonatingAdminId: s.userId }, "impersonation.start", "tenant", id, { name: t.name });
     await setCookie(IMPERSONATE_COOKIE, id, IMPERSONATE_MAX_AGE);
+    await clearCookie(PREVIEW_COOKIE);
     return { to: "/" };
   });
 }
 export async function stopImpersonationAction() {
   const s = await getOptionalSession();
-  let to = "/admin";
+  let to = "/studio";
   if (s?.impersonation) {
     await writeAudit(pool, { userId: s.userId, tenantId: s.impersonation.tenantId, impersonatingAdminId: s.userId }, "impersonation.stop", "tenant", s.impersonation.tenantId, {});
-    to = s.isPlatformAdmin ? `/admin/tenants/${s.impersonation.tenantId}` : "/studio";
+    to = `/studio/businesses/${s.impersonation.tenantId}`;
   }
   await clearCookie(IMPERSONATE_COOKIE);
+  await clearCookie(PREVIEW_COOKIE);
   redirect(to);
 }
 

@@ -5,11 +5,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "./brand/Logo";
 import ThemeToggle from "./brand/ThemeToggle";
 
-export interface NavLink { href: string; label: string; icon: string }
+export interface NavLink { href: string; label: string; icon: string; also?: string[]; exact?: boolean }
 export interface NavProduct { slug: string; name: string; launched: boolean; href: string }
 interface Props {
   brandName: string; tenantName: string; roleLabel: string; walletLabel: string | null;
-  main: NavLink[]; settings: NavLink[]; admin: NavLink[]; products: NavProduct[]; children?: ReactNode;
+  main: NavLink[]; settings: NavLink[]; products: NavProduct[]; children?: ReactNode;
 }
 
 const ICONS: Record<string, string> = {
@@ -37,7 +37,7 @@ function Icon({ name }: { name: string }) {
 
 const isActive = (path: string, href: string) => href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
 
-export default function Nav({ brandName, tenantName, roleLabel, walletLabel, main, settings, admin, products, children }: Props) {
+export default function Nav({ brandName, tenantName, roleLabel, walletLabel, main, settings, products, children }: Props) {
   const path = usePathname() ?? "/";
   const [open, setOpen] = useState(false);
   useEffect(() => { setOpen(false); }, [path]);
@@ -50,7 +50,7 @@ export default function Nav({ brandName, tenantName, roleLabel, walletLabel, mai
   const current = products.find(p => p.launched) ?? products[0];
 
   const link = (n: NavLink) => {
-    const on = isActive(path, n.href);
+    const on = n.exact ? path === n.href : [n.href, ...(n.also ?? [])].some(h => isActive(path, h));
     return (
       <li key={n.href}>
         <Link href={n.href} aria-current={on ? "page" : undefined}
@@ -101,16 +101,6 @@ export default function Nav({ brandName, tenantName, roleLabel, walletLabel, mai
           <ul className="space-y-1">{main.map(link)}</ul>
           {settings.length > 0 && <p className="mb-1.5 mt-6 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Settings</p>}
           <ul className="space-y-0.5">{settings.map(link)}</ul>
-          {admin.length > 0 && (
-            <div className="mt-6 rounded-2xl bg-ink p-3 text-snow shadow-lift">
-              <p className="flex items-center gap-2 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wider text-[#A1A6FB]"><span className="h-1.5 w-1.5 rounded-full bg-[#F97361]" />Platform owner</p>
-              <ul className="space-y-0.5">{admin.map(n => {
-                const on = isActive(path, n.href) && (n.href !== "/admin" || path === "/admin" || !admin.some(a => a.href !== n.href && isActive(path, a.href)));
-                return <li key={n.href}><Link href={n.href} aria-current={on ? "page" : undefined}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[0.95rem] font-medium transition-colors ${on ? "bg-snow/15 text-snow" : "text-[#C9CEDF] hover:bg-snow/10 hover:text-snow"}`}><Icon name={n.icon} />{n.label}</Link></li>;
-              })}</ul>
-            </div>
-          )}
         </nav>
 
         <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">

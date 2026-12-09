@@ -17,16 +17,17 @@ export async function loadHome(db: Pick<Pool, "query">, tenantId: string): Promi
     db.query(`select
         (select count(*)::int from agents where tenant_id=$1 and status<>'archived') as agents,
         (select count(*)::int from contacts where tenant_id=$1) as contacts,
-        (select count(*)::int from campaigns where tenant_id=$1) as campaigns,
+        (select count(*)::int from campaigns where tenant_id=$1 and not is_test) as campaigns,
         (select count(*)::int from dashboards where tenant_id=$1) as dashboards,
-        (select count(*)::int from conversations where tenant_id=$1) as calls`, [tenantId]),
+        (select count(*)::int from conversations v where tenant_id=$1 and not exists (select 1 from campaigns t where t.id=v.campaign_id and t.is_test)) as calls`, [tenantId]),
     db.query(`select c.id, c.name, c.status, a.name as agent_name,
         count(cc.id)::int as total, count(cc.id) filter (where cc.status in ('done','skipped_dnc'))::int as done
       from campaigns c join agents a on a.id=c.agent_id left join campaign_contacts cc on cc.campaign_id=c.id
-      where c.tenant_id=$1 and c.status in ('running','paused','scheduled') group by c.id, a.name order by c.created_at desc limit 5`, [tenantId]),
+      where c.tenant_id=$1 and not c.is_test and c.status in ('running','paused','scheduled') group by c.id, a.name order by c.created_at desc limit 5`, [tenantId]),
     db.query(`select v.id, coalesce(v.started_at, v.created_at) as at, a.name as agent_name, ct.name as contact_name, v.outcome, v.status::text as status, v.summary
       from conversations v join agents a on a.id=v.agent_id left join contacts ct on ct.id=v.contact_id
-      where v.tenant_id=$1 and v.status in ('completed','no_answer','busy','voicemail','failed') order by coalesce(v.started_at, v.created_at) desc limit 6`, [tenantId]),
+      where v.tenant_id=$1 and v.status in ('completed','no_answer','busy','voicemail','failed')
+        and not exists (select 1 from campaigns t where t.id=v.campaign_id and t.is_test) order by coalesce(v.started_at, v.created_at) desc limit 6`, [tenantId]),
     db.query("select id from dashboards where tenant_id=$1 order by is_home desc, created_at limit 1", [tenantId]),
   ]);
   const trow = t.rows[0], wrow = w.rows[0], cnt = c.rows[0];

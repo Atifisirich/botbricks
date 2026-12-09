@@ -24,7 +24,9 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
     const rc = (await client.query(`select rate_paise, floor_paise, pulse_seconds, charge_unanswered from rate_cards where product_id=$2 and (tenant_id=$1 or tenant_id is null)
        order by (tenant_id is not null) desc limit 1`, [conv.tenant_id, conv.product_id])).rows[0];
     const rate = rc ? { ratePaise: Number(rc.rate_paise), floorPaise: Number(rc.floor_paise), pulseSeconds: rc.pulse_seconds, chargeUnanswered: rc.charge_unanswered } : DEFAULT_RATE;
-    const mins = billedMinutes(r.usage.rawSeconds, connected, { pulseSeconds: rate.pulseSeconds, chargeUnanswered: rate.chargeUnanswered });
+    // A test call is paid by the platform: nothing leaves the wallet or the bundled minutes. Our own cost is still recorded.
+    const isTest = !!conv.campaign_id && !!(await client.query("select 1 from campaigns where id=$1 and is_test", [conv.campaign_id])).rowCount;
+    const mins = isTest ? 0 : billedMinutes(r.usage.rawSeconds, connected, { pulseSeconds: rate.pulseSeconds, chargeUnanswered: rate.chargeUnanswered });
     const ent = (await client.query("select bundled_remaining from entitlements where tenant_id=$1 and product_id=$2 for update", [conv.tenant_id, conv.product_id])).rows[0];
     const ch = chargeUsage(mins, Number(ent?.bundled_remaining ?? 0), rate.ratePaise);
     const ins = await client.query(`insert into usage_records(tenant_id,product_id,conversation_id,unit,raw_seconds,billed_units,bundled_used,amount_paise,provider_cost_paise,provider,cost_parts)

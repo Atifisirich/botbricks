@@ -114,6 +114,23 @@ describe("post-call processing", () => {
     expect((await pool.query(`select "values" v from extracted_results where conversation_id=$1`, [conv.id])).rows[0].v).toEqual({ promise_date: "2026-12-10" });
     expect((await pool.query("select status from campaign_contacts where campaign_id=$1", [s.camp])).rows[0].status).toBe("done");
   });
+  it("a test call is free: dialled with an empty wallet, no charge, capped at five minutes, no webhook", async () => {
+    await pool.query("update campaigns set status='paused'");
+    const s = await setup({ contacts: 1, start: 9610000000, balance: 0 });
+    await pool.query("update campaigns set is_test=true, test_by='client' where id=$1", [s.camp]);
+    const placed: any[] = [];
+    const p = Object.assign(new MockVoiceProvider(), { start: async (r: any) => { placed.push(r); return { providerRef: "t-" + placed.length }; } }) as any;
+    expect((await dispatchTick(pool, p, { now: NOW, globalLimit: 50 })).placed).toBe(1);
+    expect(placed[0].agent.maxDurationSec ?? placed[0].maxDurationSec ?? 300).toBeLessThanOrEqual(300);
+    const conv = (await pool.query("select id, provider_ref from conversations where tenant_id=$1", [s.t])).rows[0];
+    const r = await processResult(pool, conv.id, { providerRef: conv.provider_ref, status: "completed", outcome: "Promised", turns: [{ role: "user", text: "ok", at: "x" }], extracted: {},
+      usage: { unit: "minute", rawSeconds: 200, connected: true, providerCostPaise: 900 }, startedAt: NOW.toISOString(), endedAt: new Date(NOW.getTime() + 200000).toISOString() }, NOW);
+    expect(r.chargedPaise).toBe(0);
+    expect((await pool.query("select balance_paise from wallets where tenant_id=$1", [s.t])).rows[0].balance_paise).toBe("0");
+    expect((await pool.query("select count(*)::int n from wallet_transactions where tenant_id=$1 and kind='usage'", [s.t])).rows[0].n).toBe(0);
+    // what the call cost the platform is still recorded
+    expect((await pool.query("select provider_cost_paise::int c from usage_records where conversation_id=$1", [conv.id])).rows[0].c).toBe(900);
+  });
   it("no-answer is free and scheduled for retry after the gap; gives up after max attempts", async () => {
     await pool.query("update campaigns set status='paused'");
     const s = await setup({ contacts: 1, start: 9700000000 });

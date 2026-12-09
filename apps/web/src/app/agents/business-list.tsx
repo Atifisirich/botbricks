@@ -10,7 +10,7 @@ export default async function BusinessList({ s, msg, error }: { s: Session; msg?
   return (
     <main className="page max-w-4xl">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div><h1 className="page-title">My agents</h1><p className="page-sub">Our team builds and trains these for you. You approve them before they call anyone.</p></div>
+        <div><h1 className="page-title">My agents</h1><p className="page-sub">Our team builds and trains these for you. Try each one free in test mode, then tell us when it is okay to go live.</p></div>
         <Link href="/agents/request" className="btn-primary btn-lg">Ask for an agent</Link>
       </header>
       <Banner msg={msg} error={error} />
@@ -24,7 +24,7 @@ export default async function BusinessList({ s, msg, error }: { s: Session; msg?
                 <p className="flex flex-wrap items-center gap-2"><span className="card-title">{a.name}</span><span className={a.badge}>{a.state}</span></p>
                 {a.description && <p className="mt-1 text-sm text-slate-600">{a.description}</p>}
               </div>
-              <Link href={`/agents/${a.id}`} className={a.needsYou ? "btn-primary" : "btn-secondary"}>{a.needsYou ? "Listen and approve" : "View"}</Link>
+              <Link href={`/agents/${a.id}`} className={a.needsYou ? "btn-primary" : "btn-secondary"}>{a.needsYou ? "Try it" : "View"}</Link>
             </li>
           ))}
         </ul>

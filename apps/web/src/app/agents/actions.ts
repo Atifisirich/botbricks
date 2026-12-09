@@ -49,7 +49,8 @@ export async function setStatusAction(form: FormData): Promise<void> {
     if (to === "active") {
       // Only an agent that already went live can be resumed here; a new one goes live after the business approves it.
       const a = /^[0-9a-f-]{36}$/i.test(id) ? (await query<{ live_version: number | null }>("select live_version from agents where id=$1 and tenant_id=$2", [id, c.tenantId]))[0] : null;
-      if (!a?.live_version) throw new AppError("Send this agent to the business for approval first, then press Go live.");
+      if (!(await getSession()).isPlatformAdmin) throw new AppError("Only the platform owner can switch an agent on.", "forbidden");
+      if (!a?.live_version) throw new AppError("This agent has not been live yet. Use \"Make it live\" on its Test and share tab.");
       await activateAgent(c, id); msg = "msg=Agent switched on again.";
     }
     else if (to === "paused") { await pauseAgent(c, id); msg = "msg=Agent paused."; }

@@ -19,6 +19,7 @@ export type { Role } from "@/lib/auth/common";
 export type { Session, TenantRef, Impersonation } from "@/lib/auth/identity";
 export const TENANT_COOKIE = "bb_tenant";
 export const IMPERSONATE_COOKIE = "bb_impersonate";
+export const PREVIEW_COOKIE = "bb_preview";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -33,12 +34,14 @@ function demoSession(): Session | null {
 interface Resolved { user: AuthUser | null; session: Session | null }
 const resolve = cache(async (): Promise<Resolved> => {
   const demo = demoSession();
-  if (demo) return { user: { id: demo.userId, email: demo.email, emailConfirmed: true }, session: demo };
-  const user = await currentUser();
+  // DEMO_ADMIN=1 lets the owner screens be tried locally: the demo user then loads like a real one (it must be in platform_admins).
+  const demoOwner = !!demo && process.env.DEMO_ADMIN === "1";
+  if (demo && !demoOwner) return { user: { id: demo.userId, email: demo.email, emailConfirmed: true }, session: demo };
+  const user = demo ? { id: demo.userId, email: demo.email, emailConfirmed: true } : await currentUser();
   if (!user) return { user: null, session: null };
   const jar = await cookies();
   const session = await loadSession(pool, user, {
-    cookieTenant: jar.get(TENANT_COOKIE)?.value, impersonateTenant: jar.get(IMPERSONATE_COOKIE)?.value, adminEmails: parseAdminEmails(process.env.PLATFORM_ADMIN_EMAILS),
+    cookieTenant: jar.get(TENANT_COOKIE)?.value, impersonateTenant: jar.get(IMPERSONATE_COOKIE)?.value, preview: jar.get(PREVIEW_COOKIE)?.value === "1", adminEmails: parseAdminEmails(process.env.PLATFORM_ADMIN_EMAILS),
   });
   if (session?.impersonation) {
     const h = await headers(); const method = (h.get("x-bb-method") ?? "GET").toUpperCase();
@@ -61,13 +64,20 @@ export async function getSession(): Promise<Session> {
   if (!session) redirect("/onboarding");
   if (session.hasTenant && session.tenantStatus === "suspended" && !session.impersonation && !session.isTeam) redirect("/account-suspended");
   // A teammate working inside a business never sees its money, its people or its keys.
-  if (session.impersonation && !session.isPlatformAdmin) {
+  if (session.impersonation && !session.isPlatformAdmin && !session.preview?.owner) {
     const path = (await headers()).get("x-bb-path") ?? "";
-    if (OWNER_ONLY_PATHS.some(p => path === p || path.startsWith(p + "/"))) redirect("/studio");
+    if (under(path, OWNER_ONLY_PATHS)) redirect(session.preview ? "/" : "/studio");
+  }
+  // The team works from the admin platform. A business's screens open only after choosing the business.
+  if (session.isTeam && !session.impersonation) {
+    const h = await Promise.resolve().then(() => headers()).catch(() => null);   // no request (a script or a test): nothing to redirect
+    if (h && (h.get("x-bb-method") ?? "GET") === "GET" && under(h.get("x-bb-path") ?? "", BUSINESS_PATHS)) redirect("/studio");
   }
   return session;
 }
+const under = (path: string, roots: string[]) => roots.some(p => path === p || path.startsWith(p + "/"));
 const OWNER_ONLY_PATHS = ["/billing", "/team", "/data-privacy", "/settings"];
+const BUSINESS_PATHS = ["/agents", "/campaigns", "/contacts", "/results", "/dashboards", "/billing", "/whatsapp", "/workflows", "/gbp"];
 
 /** Studio pages: the platform owner and their teammates. */
 export async function requireTeamSession(): Promise<Session> {

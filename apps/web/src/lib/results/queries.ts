@@ -43,7 +43,7 @@ export async function getResults(db: Q, tenantId: string, scope: Scope, f: Resul
   const params: unknown[] = [tenantId];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   // Calls outside the member's branches never appear, even inside an agent/campaign they can open (effective branch = call, else its agent).
-  const scopeSql = (scope.campaignId ? `v.campaign_id = ${p(scope.campaignId)}` : `v.agent_id = ${p(scope.agentId)}`)
+  const scopeSql = (scope.campaignId ? `v.campaign_id = ${p(scope.campaignId)}` : `v.agent_id = ${p(scope.agentId)} and not exists (select 1 from campaigns t where t.id=v.campaign_id and t.is_test)`)
     + ` and ${branchCond(branchIds, "coalesce(v.branch_id, (select a2.branch_id from agents a2 where a2.id=v.agent_id))", params)}`;
   const scopeParamCount = params.length;
   const gkey = scope.campaignId ? "coalesce(v.campaign_contact_id::text, v.id::text)" : "coalesce(v.contact_id::text, v.id::text)";

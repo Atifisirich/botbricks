@@ -41,7 +41,7 @@ export default async function Home() {
   let session: Session, data: HomeData, agents: AgentCard[], waiting: Waiting[];
   try {
     session = await getSession();
-    if (session.isTeam && !session.hasTenant) redirect("/studio");
+    if (session.isTeam && !session.impersonation) redirect("/studio");
     [data, agents, waiting] = await Promise.all([loadHome(pool, session.tenantId), listAgentCards(pool, session.tenantId, session.branchIds), waitingForBusiness(pool, session.tenantId, session.branchIds)]);
   } catch (e) {
     unstable_rethrow(e);
@@ -67,8 +67,8 @@ export default async function Home() {
           <ul className="mt-2 divide-y divide-amber-200">
             {waiting.map(w => (
               <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <span className="text-sm text-slate-800"><b>{w.name}</b> is ready for you to approve.</span>
-                <Link href={`/${w.kind === "agent" ? "agents" : "workflows"}/${w.targetId}`} className="btn-primary">{w.kind === "agent" ? "Listen and approve" : "Review and approve"}</Link>
+                <span className="text-sm text-slate-800"><b>{w.name}</b> is ready for you to test.</span>
+                <Link href={`/${w.kind === "agent" ? "agents" : "workflows"}/${w.targetId}`} className="btn-primary">{w.kind === "agent" ? "Try it" : "Review and approve"}</Link>
               </li>
             ))}
             {low && data.wallet && (
@@ -85,7 +85,7 @@ export default async function Home() {
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="agents-h" className="card-title">{session.isTeam ? "Agents" : "My agents"}</h2><Link href={session.isTeam ? "/agents" : "/agents/request"} className="text-sm font-medium text-brand hover:underline">{session.isTeam ? "Build and manage" : "Ask for an agent"}</Link></div>
         {agents.length === 0 ? (
           <div className="empty mt-3"><p className="font-medium">We are getting your agent ready</p>
-            <p className="mt-1 text-sm text-slate-600">1. Tell us what the calls should achieve. 2. We build it and make a test call. 3. You approve it. 4. You start calling.</p>
+            <p className="mt-1 text-sm text-slate-600">1. Tell us what the calls should achieve. 2. We build it and give it to you to test, free. 3. You say okay. 4. We make it live and you start calling.</p>
             {!session.isTeam && <Link href="/agents/request" className="btn-primary mt-3">Tell us what you need</Link>}</div>
         ) : (
           <ul className="mt-3 divide-y divide-slate-100">{agents.map(a => (

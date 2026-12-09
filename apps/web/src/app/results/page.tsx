@@ -18,13 +18,14 @@ export default async function ResultsIndex({ searchParams }: { searchParams: Sea
   const [agents, campaigns, recent] = await Promise.all([
     db.query(`select a.id, a.name, a.status, count(v.id)::int as calls, count(v.id) filter (where v.status='completed')::int as answered, max(v.created_at) as last_call
       from agents a join products p on p.id=a.product_id and p.slug='calling' left join conversations v on v.agent_id=a.id and v.tenant_id=a.tenant_id
+        and not exists (select 1 from campaigns t where t.id=v.campaign_id and t.is_test)
       where a.tenant_id=$1 and ${bc} group by a.id order by max(v.created_at) desc nulls last, a.name`, bp).then(r => r.rows as { id: string; name: string; status: string; calls: number; answered: number; last_call: Date | null }[]),
     listCampaigns(db, ctx.tenantId, ctx.branchIds),
     db.query(`select v.id, v.status::text as status, v.outcome, v.sentiment, v.summary, coalesce(v.started_at, v.created_at) as at, ct.name, ct.phone, a.name as agent,
         coalesce(er.actioned,false) as actioned
       from conversations v join agents a on a.id=v.agent_id left join contacts ct on ct.id=v.contact_id and ct.tenant_id=v.tenant_id
       left join extracted_results er on er.conversation_id=v.id and er.tenant_id=v.tenant_id
-      where v.tenant_id=$1 and v.channel='voice' and ${rc} order by v.created_at desc limit 8`, rp).then(r => r.rows as { id: string; status: string; outcome: string | null; sentiment: string | null; summary: string | null; at: Date; name: string | null; phone: string | null; agent: string; actioned: boolean }[]),
+      where v.tenant_id=$1 and v.channel='voice' and not exists (select 1 from campaigns t where t.id=v.campaign_id and t.is_test) and ${rc} order by v.created_at desc limit 8`, rp).then(r => r.rows as { id: string; status: string; outcome: string | null; sentiment: string | null; summary: string | null; at: Date; name: string | null; phone: string | null; agent: string; actioned: boolean }[]),
   ]);
 
   return (

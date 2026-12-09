@@ -7,7 +7,7 @@ import { TEAM_ONLY } from "@/lib/studio";
 /** Tenant scope for pages and actions. Taken ONLY from the session, never from request input. */
 export async function requireCtx(): Promise<{ ctx: Ctx; db: Db }> {
   const s = await getSession();
-  return { ctx: { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds, readOnly: s.tenantStatus === "expired" || !s.hasTenant, team: s.isTeam, liveOnly: !s.isTeam }, db: pool };
+  return { ctx: { tenantId: s.tenantId, userId: s.userId, role: s.role, branchIds: s.branchIds, readOnly: s.tenantStatus === "expired" || !s.hasTenant, team: s.isTeam, liveOnly: !s.isPlatformAdmin }, db: pool };
 }
 
 /** For anything that builds or changes an agent, workflow or dashboard: the platform team only. */

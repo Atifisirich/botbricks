@@ -17,11 +17,13 @@ export interface Session {
   /** Every tenant this user belongs to (tenant switcher). */
   tenants: TenantRef[];
   impersonation?: Impersonation;
+  /** Someone on the team looking at a business exactly as it sees itself. Nothing can be changed. */
+  preview?: { owner: boolean };
 }
 
 export const parseAdminEmails = (v: string | undefined): string[] => (v ?? "").split(/[,\s;]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
 
-export interface LoadOpts { cookieTenant?: string | null; impersonateTenant?: string | null; adminEmails?: string[] }
+export interface LoadOpts { cookieTenant?: string | null; impersonateTenant?: string | null; preview?: boolean; adminEmails?: string[] }
 
 /**
  * Resolve everything about the signed-in user from the database. Returns null when the user has no tenant and is not
@@ -44,8 +46,12 @@ export async function loadSession(db: Q, user: AuthUser, opts: LoadOpts = {}): P
 
   if (isTeam && isUuid(opts.impersonateTenant)) {
     const t = (await db.query("select id,name,status from tenants where id=$1", [opts.impersonateTenant])).rows[0] as { id: string; name: string; status: string } | undefined;
-    if (t) return { ...base, tenantId: t.id, tenantName: t.name, tenantStatus: t.status, role: "tenant_admin", branchIds: [], hasTenant: true,
-      impersonation: { adminId: user.id, tenantId: t.id, tenantName: t.name } };
+    if (t) {
+      const inside = { ...base, tenantId: t.id, tenantName: t.name, tenantStatus: t.status, role: "tenant_admin" as Role, branchIds: [] as string[], hasTenant: true,
+        impersonation: { adminId: user.id, tenantId: t.id, tenantName: t.name } };
+      // Looking only: every team and owner right is dropped, and the role cannot write.
+      return opts.preview ? { ...inside, role: "viewer", isTeam: false, isPlatformAdmin: false, preview: { owner: isAdmin } } : inside;
+    }
   }
   if (rows.length) {
     const pick = rows.find(r => r.id === opts.cookieTenant) ?? rows[0]!;

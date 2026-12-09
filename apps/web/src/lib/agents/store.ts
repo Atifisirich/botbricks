@@ -74,8 +74,9 @@ async function keepsVersion(c: PoolClient, a: AgentLock): Promise<boolean> {
   if (a.status === "active" || a.status === "paused") return true;
   return !!(await c.query("select 1 from reviews where agent_id=$1 and version=$2 and status in ('waiting','approved','live') limit 1", [a.id, a.current_version])).rowCount;
 }
-/** A newer version exists, so the business must not approve the older one by mistake. */
-const dropWaitingReviews = (c: PoolClient, tenantId: string, agentId: string) => c.query("update reviews set status='replaced' where tenant_id=$1 and agent_id=$2 and status='waiting'", [tenantId, agentId]);
+/** The business keeps testing what is saved now; an "okay" given to the older wording no longer counts. */
+const followReviews = (c: PoolClient, tenantId: string, agentId: string, version: number) =>
+  c.query("update reviews set version=$3, status='waiting', decided_by=null, decided_at=null, by_team=false where tenant_id=$1 and agent_id=$2 and status in ('waiting','approved','changes')", [tenantId, agentId, version]);
 
 /**
  * Re-pin the knowledge snapshot after a document change. Draft agents are updated in place; active/paused agents get a NEW version
@@ -88,7 +89,7 @@ async function repinKnowledge(c: PoolClient, ctx: Ctx, a: AgentLock): Promise<nu
   const config = { ...(cur?.config ?? {}), knowledge };
   if (await keepsVersion(c, a)) {
     const version = a.current_version + 1;
-    await dropWaitingReviews(c, ctx.tenantId, a.id);
+    await followReviews(c, ctx.tenantId, a.id, version);
     await c.query("insert into agent_versions(tenant_id,agent_id,version,config,created_by) values ($1,$2,$3,$4,$5)", [ctx.tenantId, a.id, version, JSON.stringify(config), ctx.userId]);
     await c.query("update agents set current_version=$3 where id=$1 and tenant_id=$2", [a.id, ctx.tenantId, version]);
     return version;
@@ -220,8 +221,8 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
       if (kept) n.config.dashboard = kept;
     }
     const bump = await keepsVersion(c, a);
-    if (bump) await dropWaitingReviews(c, ctx.tenantId, agentId);
     const version = bump ? a.current_version + 1 : a.current_version;
+    await followReviews(c, ctx.tenantId, agentId, version);
     await c.query("delete from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed'", [agentId, ctx.tenantId]);
     if (n.knowledgeText) await c.query("insert into knowledge_docs(tenant_id,agent_id,title,content,source) values ($1,$2,'Knowledge base',$3,'typed')", [ctx.tenantId, agentId, n.knowledgeText]);
     // Pin the knowledge into THIS version's config so running campaigns never read it live.

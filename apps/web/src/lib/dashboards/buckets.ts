@@ -98,9 +98,11 @@ function facetsOf(people: Person[]): Facet[] {
     .map(([key, set]) => ({ key, label: titleCase(key), options: [...set].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) }));
 }
 
-export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent_id: string; status?: string }, branchIds?: BranchIds): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; charts: Chart[]; goal: string; board: Board; rules: Record<string, ResultRule> }> {
-  const row = (await db.query(`select v.config, a.board from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
-    where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId])).rows[0];
+/** `ids`: several campaigns read as one (the test dashboard). `draft`: use the dashboard design that is not live yet. */
+export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?: string[]; agent_id: string; status?: string }, branchIds?: BranchIds, opts: { draft?: boolean } = {}): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; charts: Chart[]; goal: string; board: Board; rules: Record<string, ResultRule> }> {
+  const campaigns = c.ids ?? [c.id];
+  const row = (await db.query(`select v.config, case when $3::boolean then coalesce(a.board_draft, a.board) else a.board end as board from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
+    where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId, !!opts.draft])).rows[0];
   const config = row?.config, board = readBoard(row?.board);
   // Nothing more will be dialled in a finished campaign, whatever its rows still say.
   const over = c.status === "stopped" || c.status === "completed";
@@ -109,14 +111,14 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent
   const queue = (await db.query(`select cc.id, cc.status, cc.marks, cc.contact_id, ct.name, ct.phone, ct.custom,
       exists (select 1 from dnc_entries d where d.tenant_id=$2 and d.phone=ct.phone) as on_dnc
     from campaign_contacts cc join contacts ct on ct.id=cc.contact_id and ct.tenant_id=$2
-    where cc.campaign_id=$1 and cc.tenant_id=$2 order by ct.name, cc.id`, [c.id, tenantId])).rows;
+    where cc.campaign_id = any($1::uuid[]) and cc.tenant_id=$2 order by ct.name, cc.id`, [campaigns, tenantId])).rows;
 
-  const params: unknown[] = [c.id, tenantId];
+  const params: unknown[] = [campaigns, tenantId];
   const scope = branchCond(branchIds, "coalesce(v.branch_id, (select a.branch_id from agents a where a.id=v.agent_id))", params);
   const rows = (await db.query(`select v.id, v.campaign_contact_id, v.status::text as status, v.outcome, v.summary, coalesce(v.started_at, v.created_at) as at,
       coalesce(er.actioned,false) as actioned, er.conversation_id is not null as tickable, coalesce(er."values",'{}'::jsonb) as values
     from conversations v left join extracted_results er on er.conversation_id=v.id and er.tenant_id=$2
-    where v.campaign_id=$1 and v.tenant_id=$2 and ${scope} order by v.created_at desc, v.id desc`, params)).rows;
+    where v.campaign_id = any($1::uuid[]) and v.tenant_id=$2 and ${scope} order by v.created_at desc, v.id desc`, params)).rows;
   const callsBy = new Map<string, PersonCall[]>();
   for (const r of rows) {
     // "Completed" only says the call happened, so it is not a result.

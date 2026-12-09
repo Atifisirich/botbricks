@@ -28,6 +28,7 @@ export async function completeCampaignIfDone(pool: Pool, tenantId: string, campa
     and exists (select 1 from campaign_contacts x where x.campaign_id=c.id)
     and not exists (select 1 from campaign_contacts x where x.campaign_id=c.id and x.status in ('pending','retry','dialing')) returning c.id`, [campaignId, tenantId]);
   if (!r.rowCount) return false;
+  if ((await pool.query("select 1 from campaigns where id=$1 and is_test", [campaignId])).rowCount) return true;
   await enqueueWebhookEvent(pool, tenantId, "campaign.completed", campaignId, await campaignEventData(pool, tenantId, campaignId), now);
   await safeEmit(() => emitCampaignCompleted(pool, tenantId, campaignId, { now })); // AI Workflows (no-op when off)
   return true;
@@ -55,9 +56,13 @@ export async function ingestVoiceEvent(pool: Pool, e: VoiceEventInput, now = new
   if (e.doNotContact && conv.contact_id) await addToDnc(pool, tenantId, conv.contact_id, conv.campaign_contact_id, "opted out on call", conv.id);
   if (!out.processed) return { status: "duplicate", tenantId };
 
-  const data = await conversationEventData(pool, tenantId, conv.id);
-  if (data) await enqueueWebhookEvent(pool, tenantId, "conversation.completed", conv.id, data, now);
-  await safeEmit(() => emitConversationCompleted(pool, tenantId, conv.id, { now })); // AI Workflows (no-op when off)
+  // A test call is practice: the business's own systems and follow-ups must not act on it.
+  const isTest = !!conv.campaign_id && !!(await pool.query("select 1 from campaigns where id=$1 and is_test", [conv.campaign_id])).rowCount;
+  if (!isTest) {
+    const data = await conversationEventData(pool, tenantId, conv.id);
+    if (data) await enqueueWebhookEvent(pool, tenantId, "conversation.completed", conv.id, data, now);
+    await safeEmit(() => emitConversationCompleted(pool, tenantId, conv.id, { now })); // AI Workflows (no-op when off)
+  }
   if (conv.campaign_id) await completeCampaignIfDone(pool, tenantId, conv.campaign_id, now);
   return { status: "processed", tenantId, chargedPaise: out.chargedPaise };
 }

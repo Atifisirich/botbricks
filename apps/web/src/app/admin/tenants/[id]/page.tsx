@@ -6,6 +6,9 @@ import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
 import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantConcurrencyAction, setTenantStatusAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import Tabs from "@/components/Tabs";
+import Link from "next/link";
+import { businessTabs } from "@/app/studio/businesses/business-tabs";
 
 export const dynamic = "force-dynamic";
 const inr = (p: number | string) => formatInr(p);
@@ -32,24 +35,30 @@ export default async function TenantDetail({ params, searchParams }: { params: P
   const taken = plivo.numbers.filter(n => allotted.has(n.e164));
   // The plan override is only asked for when a free number's type has no allowance left.
   const needsOverride = free.some(n => used(n.numberType) >= Number((n.numberType === "mobile" ? calling?.max_mobiles : calling?.max_landlines) ?? 0));
+  // Arriving from the business's tabs shows one part; without a tab (after saving) everything is shown.
+  const tab = one(sp.tab), wallet = tab !== "setup", setup = tab !== "wallet";
   const label = (n: PlivoNumber) => `${n.e164} (${n.numberType}${n.region ? `, ${n.region}` : ""}${n.alias ? `, ${n.alias}` : ""})`;
   return (
     <Page nav={false} title={t.name} subtitle={`${t.category_name ?? "No category"} · state ${t.state_code ?? "?"} · GSTIN ${t.gstin ?? "none"} · status ${t.status}`} flash={{ error: one(sp.error), ok: one(sp.ok) }}>
+      <div className="mb-4">
+        <Link href={`/studio/businesses/${id}`} className="text-sm text-brand">← Back to {t.name}</Link>
+        <div className="mt-2"><Tabs label="About this business" tabs={businessTabs(id, true)} current={tab ? `/admin/tenants/${id}?tab=${tab}` : ""} /></div>
+      </div>
       <div className="grid gap-4 md:grid-cols-2">
-        <section className={cardCls}><h2 className="mb-2 font-medium">Status</h2>
+        {setup && <section className={cardCls}><h2 className="mb-2 font-medium">Status</h2>
           <div className="flex flex-wrap gap-2">{(["active", "suspended", "expired"] as const).filter(s => s !== t.status).map(s => (
             <form key={s} action={setTenantStatusAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="status" value={s} /><button className={s === "active" ? btn : btnDanger}>Set {s}</button></form>))}</div>
-          <form action={startImpersonationAction} className="mt-3"><input type="hidden" name="tenantId" value={id} /><button className={btnGhost}>Impersonate this tenant</button></form>
-          <p className="mt-1 text-xs text-slate-500">You will act as a tenant admin. A banner stays on every page and each change is audited.</p></section>
+          <form action={startImpersonationAction} className="mt-3"><input type="hidden" name="tenantId" value={id} /><button className={btnGhost}>Work inside this business</button></form>
+          <p className="mt-1 text-xs text-slate-500">A bar stays on every page while you are inside, and each change is recorded.</p></section>}
 
-        <section className={cardCls}><h2 className="mb-2 font-medium">Wallet: {d.wallet ? inr(d.wallet.balance_paise) : "none"}</h2>
+        {wallet && <section className={cardCls}><h2 className="mb-2 font-medium">Wallet: {d.wallet ? inr(d.wallet.balance_paise) : "none"}</h2>
           <form action={adjustWalletAction} className="space-y-2"><input type="hidden" name="tenantId" value={id} />
             <div className="flex gap-2"><select name="direction" className={`${inputCls} !w-28`}><option value="credit">Credit</option><option value="debit">Debit</option></select><Field label="Amount (Rs)" name="amount" required placeholder="500.00" /></div>
             <Field label="Reason (audited)" name="reason" required />
-            <button className={btn}>Apply adjustment</button></form></section>
+            <button className={btn}>Apply adjustment</button></form></section>}
       </div>
 
-      <section className={`${cardCls} mt-4`}><h2 className="mb-2 font-medium">Subscriptions and entitlements</h2>
+      {wallet && <section className={`${cardCls} mt-4`}><h2 className="mb-2 font-medium">Subscriptions and entitlements</h2>
         <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={th}>Product</th><th className={th}>Pack</th><th className={th}>Extra agents</th><th className={th}>Numbers bought</th><th className={th}>Term</th><th className={th}>Status</th></tr></thead>
           <tbody>{d.subscriptions.map(s => <tr key={s.id} className="border-t"><td className="py-1">{s.product}</td><td>{s.pack}</td><td>{s.extra_agents}</td><td>{numbersBought(s)}</td><td>{day(s.starts_at)} to {day(s.ends_at)}</td><td>{s.status}</td></tr>)}
             {d.subscriptions.length === 0 && <tr><td colSpan={6} className="py-2 text-slate-500">No subscriptions.</td></tr>}</tbody></table></div>
@@ -63,7 +72,8 @@ export default async function TenantDetail({ params, searchParams }: { params: P
             </select></div>
           <Field label="Reason (audited)" name="reason" required placeholder="Owner testing" />
           <button className={btn}>Grant pack</button>
-        </form></section>
+        </form></section>}
+      {setup && <>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Calls at the same time: {d.concurrency ?? calling?.max_concurrent ?? 1}</h2>
         <p className="mb-2 text-xs text-slate-500">The most calls this business can have in progress at once, across all its campaigns. It chooses a number up to this for each campaign. Leave empty to use its pack&apos;s limit ({calling?.max_concurrent ?? "no pack"}). All businesses together are also limited by the platform total (20 unless GLOBAL_CALL_LIMIT is set).</p>
@@ -109,11 +119,11 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         </form>}
         {taken.length > 0 && <p className="mt-2 text-xs text-slate-500">Already allotted: {taken.map(n => `${n.e164} to ${allotted.get(n.e164)}`).join("; ")}.</p>}</section>
 
+      </>}
       <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <section className={cardCls}><h2 className="mb-2 font-medium">Members</h2><ul className="text-sm">{d.members.map(m => <li key={m.user_id} className="border-t py-1">{m.full_name || m.email || m.user_id} <span className="text-slate-500">({m.role})</span></li>)}</ul></section>
-        <section className={cardCls}><h2 className="mb-2 font-medium">Recent wallet activity</h2><ul className="text-sm">{d.transactions.map(x => <li key={x.id} className="border-t py-1">{day(x.created_at)} {x.kind} <b>{inr(x.amount_paise)}</b> <span className="text-slate-500">balance {x.balance_after_paise == null ? "" : inr(x.balance_after_paise)}</span></li>)}</ul></section>
+        {setup && <section className={cardCls}><h2 className="mb-2 font-medium">Members</h2><ul className="text-sm">{d.members.map(m => <li key={m.user_id} className="border-t py-1">{m.full_name || m.email || m.user_id} <span className="text-slate-500">({m.role})</span></li>)}</ul></section>}
+        {wallet && <section className={cardCls}><h2 className="mb-2 font-medium">Recent wallet activity</h2><ul className="text-sm">{d.transactions.map(x => <li key={x.id} className="border-t py-1">{day(x.created_at)} {x.kind} <b>{inr(x.amount_paise)}</b> <span className="text-slate-500">balance {x.balance_after_paise == null ? "" : inr(x.balance_after_paise)}</span></li>)}</ul></section>}
       </div>
-      <label className="hidden"><span className={labelCls}>.</span></label>
     </Page>
   );
 }

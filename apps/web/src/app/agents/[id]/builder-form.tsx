@@ -123,7 +123,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   return (
     <form data-no-pending onSubmit={e => { e.preventDefault(); if (!readOnly) save(); }} className="space-y-6">
       <fieldset disabled={readOnly || pending} className="space-y-6">
-        <section className={card}>
+        <section className={card} data-pane="script">
           <h2 className="text-lg font-medium">Basics</h2>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             <div><label className={label} htmlFor="name">Agent name</label><input id="name" className={input} value={v.name} onChange={e => set("name", e.target.value)} maxLength={120} required /></div>
@@ -132,7 +132,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <div className="mt-4"><label className={label} htmlFor="desc">Description</label><textarea id="desc" className={input} rows={2} value={v.description} onChange={e => set("description", e.target.value)} maxLength={1000} /></div>
         </section>
 
-        <section className={card}>
+        <section className={card} data-pane="script">
           <h2 className="text-lg font-medium">Voice and languages</h2>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             {voiceOptions ? (
@@ -223,7 +223,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           </div>
         </section>
 
-        <section className={card}>
+        <section className={card} data-pane="script">
           <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-medium">How the voice sounds</h2>
             <button type="button" className="text-sm text-brand hover:underline" onClick={() => set("voiceTuning", {})}>Reset to normal</button></div>
           <p className="mt-1 text-sm text-slate-600">Move a setting, then press Hear it above.</p>
@@ -236,7 +236,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           {!sarvamVoice && <p className="mt-3 text-xs text-slate-500">This voice can change speed and loudness only.</p>}
         </section>
 
-        <section className={card} id="details">
+        <section className={card} id="details" data-pane="details">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-medium">Details this agent needs</h2>
             <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50" onClick={() => set("details", [...v.details, { key: "", label: "", example: "" }])}>Add a detail</button></div>
           <p className="mt-1 text-sm text-slate-600">What you know about each person that the agent should say, for example student name or class. The person&apos;s name and your business name are always filled in.</p>
@@ -253,7 +253,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <p className="mt-3 text-sm"><a className="text-brand" href={`/agents/${agentId}/sample-sheet`}>Download a sample contact sheet</a> <span className="text-slate-500">(save the agent first, so the sheet has your latest details)</span></p>
         </section>
 
-        <section className={card} id="script">
+        <section className={card} id="script" data-pane="script">
           <h2 className="text-lg font-medium">What the agent says</h2>
           <div className="mt-3">
             <label className={label} htmlFor="open">Opening line</label>
@@ -293,15 +293,15 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           )}
         </section>
 
-        <section className={card}>
+        <section className={card} data-pane="script">
           <h2 className="text-lg font-medium">Knowledge base</h2>
           <p className="mt-1 text-sm text-slate-600">Paste facts the agent may use (fees, timings, FAQs). To upload a PDF or Word file, use the upload box under the form.</p>
           <textarea className={input + " mt-3"} rows={6} value={v.knowledgeText} onChange={e => set("knowledgeText", e.target.value)} aria-label="Knowledge base text" maxLength={200000} />
           <p className={`mt-1 text-xs ${v.knowledgeText.length > 12000 ? "text-amber-800" : "text-slate-500"}`}>{v.knowledgeText.length.toLocaleString()} / 12,000 characters the agent can use{v.knowledgeText.length > 12000 ? ". The rest of this text will be ignored." : "."} Uploaded documents share the same limit.</p>
         </section>
 
-        <section className={card}>
-          <div className="flex items-center justify-between"><h2 className="text-lg font-medium">Data to collect</h2>
+        <section className={card} data-pane="details">
+          <div className="flex items-center justify-between"><h2 className="text-lg font-medium">Answers to note on each call</h2>
             <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50" onClick={() => set("fields", [...v.fields, { key: "", label: "", type: "text", required: false }])}>Add field</button></div>
           <p className="mt-1 text-sm text-slate-600">After each call the agent fills these in. They appear in your dashboards and exports.</p>
           {v.fields.length === 0 && <p className="mt-3 text-sm text-slate-500">No fields yet.</p>}
@@ -324,7 +324,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <p className="mt-2 text-xs text-slate-500">Keys use lowercase letters, numbers and underscores, and must start with a letter or underscore.</p>
         </section>
 
-        <section className={card} id="results">
+        <section className={card} id="results" data-pane="results">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-medium">Call results and their rules</h2>
             <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50" onClick={() => set("outcomes", [...v.outcomes, ""])}>Add a result</button></div>
           <p className="mt-1 text-sm text-slate-600">Each call gets one result, and only when its rule is met. Otherwise it shows as &ldquo;Unclear&rdquo; for you to check. Rule changes apply from the next call.</p>
@@ -354,7 +354,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           </ul>
         </section>
 
-        <section className={card}>
+        <section className={card} data-pane="script">
           <h2 className="text-lg font-medium">Call handling</h2>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
             <div><label className={label} htmlFor="xfer">Transfer to a human</label><input id="xfer" className={input} inputMode="tel" value={v.transferNumber} onChange={e => set("transferNumber", e.target.value)} placeholder="+91 98765 43210" />
@@ -366,7 +366,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
         </section>
       </fieldset>
 
-      <div className="sticky bottom-0 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+      <div data-pane="script details results" className="sticky bottom-0 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
         {res && !res.ok && <div role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{res.message}{res.details && res.details.length > 1 && <ul className="mt-1 list-disc pl-5">{res.details.slice(1).map((d, i) => <li key={i}>{d}</li>)}</ul>}</div>}
         {res?.ok && <div role="status" className="mb-2 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{res.message}</div>}
         {readOnly ? <p className="text-sm text-slate-600">You have read-only access to this agent.</p> : (

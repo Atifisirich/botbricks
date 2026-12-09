@@ -1,103 +1,87 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
 import { pool } from "@/lib/db";
 import { requireTeamSession } from "@/lib/session";
+import { today } from "@/lib/owner";
+import { REQUEST_KINDS } from "@/lib/studio";
+import { dateTimeIst, formatInr } from "@/lib/billing/format";
 import { Banner } from "../agents/ui";
-import { REQUEST_KINDS, REQUEST_STATUS, listTeam, studioOverview, type ReviewStatus } from "@/lib/studio";
-import { dateTimeIst } from "@/lib/billing/format";
-import { addTeammateAction, removeTeammateAction, requestStatusAction, workForAction } from "./actions";
+import { newAgentAction, requestStatusAction } from "./actions";
+import { Open } from "./parts";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Studio" };
+export const metadata = { title: "Today" };
 
-const STAGE: Record<ReviewStatus, [string, string]> = {
-  changes: ["Changes asked", "badge-red"], approved: ["Approved: switch it on", "badge-green"], waiting: ["Waiting for the business", "badge-amber"],
-  live: ["Live", "badge-green"], replaced: ["Replaced", "badge-slate"],
-};
-const ORDER: ReviewStatus[] = ["changes", "approved", "waiting"];
-
-function Open({ tenantId, to, label, primary }: { tenantId: string; to: string; label: string; primary?: boolean }) {
-  return <form action={workForAction}><input type="hidden" name="tenantId" value={tenantId} /><input type="hidden" name="to" value={to} /><button className={primary ? "btn-primary" : "btn-secondary"}>{label}</button></form>;
+function Block({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  if (!count) return null;
+  return (
+    <section aria-label={title}>
+      <h2 className="card-title">{title} <span className="font-normal text-slate-500">({count})</span></h2>
+      <ul className="mt-2 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">{children}</ul>
+    </section>
+  );
+}
+function Row({ title, sub, children }: { title: string; sub?: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <div className="min-w-0 flex-1 basis-60"><p className="font-semibold text-slate-900">{title}</p>{sub}</div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </li>
+  );
 }
 
-export default async function Studio({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+export default async function Today({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sp = await searchParams, s = await requireTeamSession();
-  const [{ requests, reviews, businesses }, team] = await Promise.all([studioOverview(pool), s.isPlatformAdmin ? listTeam(pool) : Promise.resolve([])]);
-  reviews.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
-
+  const t = await today(pool, s.isPlatformAdmin);
+  const waiting = t.requests.length + t.okay.length + t.changes.length + t.nearLimit.length + t.lowWallet.length;
   return (
-    <main className="page space-y-8">
+    <main className="page max-w-4xl space-y-7">
       <header>
-        <h1 className="page-title">Studio</h1>
-        <p className="page-sub max-w-2xl">Build for a business, make a test call, send it for approval, then switch it on.</p>
+        <h1 className="page-title">Today</h1>
+        <p className="page-sub">{waiting ? "These are waiting for you." : "Nothing is waiting for you."}</p>
         <Banner msg={sp.ok} error={sp.error} />
       </header>
 
-      <section aria-labelledby="asked">
-        <h2 id="asked" className="card-title">Requests to build</h2>
-        {requests.length === 0 ? <p className="mt-2 text-sm text-slate-600">No open requests.</p> : (
-          <ul className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
-            {requests.map(r => (
-              <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 p-4">
-                <div className="min-w-0 flex-1 basis-64">
-                  <p className="font-semibold text-slate-900">{r.tenantName}: {REQUEST_KINDS[r.kind].toLowerCase()}</p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{r.goal}</p>
-                  <p className="mt-1 text-xs text-slate-500">{dateTimeIst(r.createdAt)}{r.phone ? ` · call ${r.phone}` : ""} · {REQUEST_STATUS[r.status]}</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <form action={requestStatusAction}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="status" value={r.status === "new" ? "building" : "done"} />
-                    <button className="btn-secondary">{r.status === "new" ? "Start building" : "Mark done"}</button></form>
-                  <Open tenantId={r.tenantId} to="/agents" label="Open business" primary />
-                </div>
-              </li>
-            ))}
-          </ul>)}
-      </section>
+      <Block title="They said okay" count={t.okay.length}>
+        {t.okay.map(a => <Row key={a.id} title={`${a.tenantName}: ${a.name}`} sub={<p className="text-sm text-slate-600">Ready to go live.</p>}>
+          <Open primary tenantId={a.tenantId} to={`/agents/${a.id}?tab=test`} label={s.isPlatformAdmin ? "Check and go live" : "Open"} /></Row>)}
+      </Block>
 
-      <section aria-labelledby="approvals">
-        <h2 id="approvals" className="card-title">Approvals</h2>
-        {reviews.length === 0 ? <p className="mt-2 text-sm text-slate-600">Nothing is waiting.</p> : (
-          <ul className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
-            {reviews.map(r => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="min-w-0 flex-1 basis-64">
-                  <p className="font-semibold text-slate-900">{r.tenantName}: {r.name}</p>
-                  <p className="mt-1 text-sm"><span className={STAGE[r.status][1]}>{STAGE[r.status][0]}</span> <span className="text-slate-500">{r.kind === "agent" ? "Agent" : "Workflow"} · sent {dateTimeIst(r.sentAt)}</span></p>
-                  {r.status === "changes" && r.note && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{r.note}</p>}
-                </div>
-                <Open tenantId={r.tenantId} to={`/${r.kind === "agent" ? "agents" : "workflows"}/${r.targetId}`} label="Open" />
-              </li>
-            ))}
-          </ul>)}
-      </section>
+      <Block title="New requests" count={t.requests.length}>
+        {t.requests.map(r => <Row key={r.id} title={`${r.tenantName}: ${REQUEST_KINDS[r.kind].toLowerCase()}`}
+          sub={<><p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-slate-700">{r.goal}</p>
+            <p className="mt-1 text-xs text-slate-500">{dateTimeIst(r.createdAt)}{r.phone ? `, call back on ${r.phone}` : ""}{r.script ? ", script attached" : ""}</p></>}>
+          {r.kind === "calls" ? <form action={newAgentAction}><input type="hidden" name="requestId" value={r.id} /><button className="btn-primary">Build it</button></form>
+            : <Open primary tenantId={r.tenantId} to={r.kind === "workflow" ? "/workflows" : r.kind === "dashboard" ? "/dashboards" : "/agents"} label="Open business" />}
+          <form action={requestStatusAction}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="status" value="done" /><button className="btn-secondary">Mark done</button></form>
+        </Row>)}
+      </Block>
 
-      <section aria-labelledby="biz">
-        <h2 id="biz" className="card-title">Businesses</h2>
-        <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-slate-600"><tr><th className="p-3">Business</th><th className="p-3 text-right">Live agents</th><th className="hidden p-3 text-right sm:table-cell">Being built</th><th className="hidden p-3 text-right sm:table-cell">Open requests</th><th className="p-3"><span className="sr-only">Open</span></th></tr></thead>
-            <tbody>{businesses.map(b => (
-              <tr key={b.id} className="border-t border-slate-100">
-                <td className="p-3 font-medium text-slate-900">{b.name}{b.status !== "active" && <span className="badge-slate ml-2">{b.status}</span>}</td>
-                <td className="p-3 text-right tabular-nums">{b.live}</td><td className="hidden p-3 text-right tabular-nums sm:table-cell">{b.building}</td><td className="hidden p-3 text-right tabular-nums sm:table-cell">{b.requests}</td>
-                <td className="p-3"><div className="flex justify-end"><Open tenantId={b.id} to="/agents" label="Open" /></div></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-      </section>
+      <Block title="They asked for changes" count={t.changes.length}>
+        {t.changes.map(a => <Row key={a.id} title={`${a.tenantName}: ${a.name}`} sub={a.note && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{a.note}</p>}>
+          <Open primary tenantId={a.tenantId} to={`/agents/${a.id}`} label="Make the changes" /></Row>)}
+      </Block>
 
-      {s.isPlatformAdmin && (
-        <section aria-labelledby="team" className="card">
-          <h2 id="team" className="card-title">Your team</h2>
-          <p className="mt-1 text-sm text-slate-600">Teammates can build, test, send for approval and switch on. They cannot see revenue, costs, prices, wallets or keys.</p>
-          {team.length > 0 && <ul className="mt-3 divide-y divide-slate-100 text-sm">{team.map(m => (
-            <li key={m.email} className="flex items-center justify-between gap-3 py-2"><span>{m.email}</span>
-              <form action={removeTeammateAction}><input type="hidden" name="email" value={m.email} /><button className="text-red-700 hover:underline">Remove</button></form></li>))}</ul>}
-          <form action={addTeammateAction} className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="min-w-[16rem] flex-1"><span className="label">Teammate&apos;s email</span><input name="email" type="email" required className="input" placeholder="name@example.com" /></label>
-            <button className="btn-primary">Add teammate</button>
-          </form>
-        </section>
-      )}
+      <Block title="Free test calls nearly used" count={t.nearLimit.length}>
+        {t.nearLimit.map(a => <Row key={a.id} title={`${a.tenantName}: ${a.name}`} sub={<p className="text-sm text-slate-600">{a.testsByClient} of {a.testLimit} used.</p>}>
+          <Open tenantId={a.tenantId} to={`/agents/${a.id}?tab=test`} label="Open" /></Row>)}
+      </Block>
+
+      <Block title="Live businesses with a low wallet" count={t.lowWallet.length}>
+        {t.lowWallet.map(b => <Row key={b.id} title={b.name} sub={<p className="text-sm text-slate-600">{formatInr(b.walletPaise)} left.</p>}>
+          <Link className="btn-secondary" href={`/admin/tenants/${b.id}?tab=wallet`}>Open wallet</Link></Row>)}
+      </Block>
+
+      <Block title="With clients for testing" count={t.testing.length}>
+        {t.testing.map(a => <Row key={a.id} title={`${a.tenantName}: ${a.name}`} sub={<p className="text-sm text-slate-600">{a.testsByClient} of {a.testLimit} free test calls used.</p>}>
+          <Open tenantId={a.tenantId} to={`/agents/${a.id}?tab=test`} label="Open" /></Row>)}
+      </Block>
+
+      <p className="flex flex-wrap gap-x-6 gap-y-2 border-t border-slate-200 pt-4 text-sm text-slate-600">
+        <Link className="hover:text-brand" href="/studio/businesses"><b className="tabular-nums text-slate-900">{t.counts.businesses}</b> businesses</Link>
+        <Link className="hover:text-brand" href="/studio/agents"><b className="tabular-nums text-slate-900">{t.counts.live}</b> live agents</Link>
+        <Link className="hover:text-brand" href="/studio/agents"><b className="tabular-nums text-slate-900">{t.counts.building}</b> being built</Link>
+      </p>
     </main>
   );
 }

@@ -214,7 +214,7 @@ export async function listCampaigns(db: Q, tenantId: string, branchIds?: BranchI
   return (await db.query(`select c.id, c.name, c.status, a.name as agent_name, l.name as list_name, c.created_at,
       count(cc.id)::int as total, count(cc.id) filter (where cc.status='done')::int as done, count(cc.id) filter (where cc.status='skipped_dnc')::int as skipped
     from campaigns c join agents a on a.id=c.agent_id join contact_lists l on l.id=c.list_id left join campaign_contacts cc on cc.campaign_id=c.id
-    where c.tenant_id=$1 and ${bc} group by c.id, a.name, l.name order by c.created_at desc`, params)).rows;
+    where c.tenant_id=$1 and not c.is_test and ${bc} group by c.id, a.name, l.name order by c.created_at desc`, params)).rows;
 }
 
 export async function getCampaign(db: Q, tenantId: string, id: string, branchIds?: BranchIds) {
@@ -256,7 +256,7 @@ export async function getProgress(db: Q, tenantId: string, campaignId: string, b
  * Place one call to one number. Implemented as a one-contact campaign so it goes through exactly the same
  * dispatcher, window, DNC and billing rules as any other call.
  */
-export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string; name: string; phone: string; branchId?: string | null; vars?: Record<string, string>; test?: boolean }, now = new Date()): Promise<{ campaignId: string; startsNow: boolean }> {
+export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string; name: string; phone: string; branchId?: string | null; vars?: Record<string, string>; test?: boolean; testBy?: "team" | "client"; guard?: (c: Q) => Promise<void> }, now = new Date()): Promise<{ campaignId: string; startsNow: boolean }> {
   assertWrite(ctx);
   const phone = toE164IN(o.phone);
   if (!phone) throw new UserError("That is not a valid Indian mobile number. Use 10 digits starting with 6-9, or +91 followed by 10 digits.");
@@ -267,11 +267,14 @@ export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string;
     .slice(0, 20).map(([k, v]) => [k, v.trim().slice(0, 200)]));
   const dnc = await loadDncSets(db, ctx.tenantId);
   if (dnc.tenant.has(phone) || dnc.global.has(phone)) throw new UserError("This number is on a do-not-contact list, so we cannot call it.");
-  if (!(await callingEntitled(db, ctx.tenantId, now))) throw new UserError("Your calling plan has expired. Renew it to place calls.");
-  const wallet = await getWallet(db, ctx.tenantId);
-  if (!canPlaceCall(wallet)) throw new UserError("Your wallet balance is too low to place a call (minimum ₹5). Top up your wallet and try again.");
+  // Test calls are paid by the platform, so neither the plan nor the wallet is asked.
+  if (!o.test) {
+    if (!(await callingEntitled(db, ctx.tenantId, now))) throw new UserError("Your calling plan has expired. Renew it to place calls.");
+    if (!canPlaceCall(await getWallet(db, ctx.tenantId))) throw new UserError("Your wallet balance is too low to place a call (minimum ₹5). Top up your wallet and try again.");
+  }
 
   const out = await tx(db, async c => {
+    await o.guard?.(c);
     // A test call tries the latest saved version; every other call uses the one that was approved.
     const agent = (await c.query("select id, status, case when $3::boolean then current_version else coalesce(live_version, current_version) end as current_version, branch_id from agents where id=$1 and tenant_id=$2 and product_id=(select id from products where slug='calling')", [o.agentId, ctx.tenantId, !!o.test])).rows[0];
     if (!agent || !branchAllowed(ctx.branchIds, agent.branch_id)) throw new UserError("That agent was not found.");
@@ -293,8 +296,8 @@ export async function createOnDemandCall(db: Db, ctx: Ctx, o: { agentId: string;
     else if (!["active", "draft"].includes(agent.status)) throw new UserError("This agent is paused or archived.");
     else if (ctx.liveOnly && agent.status !== "active") throw new UserError("This agent is not switched on yet. It can be used once it is approved and live.");
     if (!(await c.query("select 1 from agent_versions where agent_id=$1 and version=$2", [agent.id, agent.current_version])).rowCount) throw new UserError("This agent has no saved version yet.");
-    const camp = (await c.query(`insert into campaigns(tenant_id,agent_id,agent_version,list_id,branch_id,name,status,days,max_attempts,concurrency)
-      values ($1,$2,$3,$4,$5,$6,'running','{0,1,2,3,4,5,6}',1,1) returning id`, [ctx.tenantId, agent.id, agent.current_version, list.id, branchId, `${o.test ? "Test call" : "On-demand call"} to ${name}`.slice(0, 120)])).rows[0].id as string;
+    const camp = (await c.query(`insert into campaigns(tenant_id,agent_id,agent_version,list_id,branch_id,name,status,days,max_attempts,concurrency,is_test,test_by)
+      values ($1,$2,$3,$4,$5,$6,'running','{0,1,2,3,4,5,6}',1,1,$7,$8) returning id`, [ctx.tenantId, agent.id, agent.current_version, list.id, branchId, `${o.test ? "Test call" : "On-demand call"} to ${name}`.slice(0, 120), !!o.test, o.test ? o.testBy ?? "team" : null])).rows[0].id as string;
     await c.query("insert into campaign_contacts(tenant_id,campaign_id,contact_id) values ($1,$2,$3)", [ctx.tenantId, camp, contact.id]);
     await audit(c, ctx, o.test ? "campaign.test_call" : "campaign.on_demand_call", "campaign", camp, { agentVersion: agent.current_version });
     return camp;

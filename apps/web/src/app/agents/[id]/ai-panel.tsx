@@ -30,7 +30,7 @@ const memory = (m: Item): ChatMessage => ({
 });
 
 /** Say what you want; answer its questions; look at the suggested change; apply it. */
-export default function AiPanel({ agentId, isLive, isNew, tested, focus, place }: { agentId: string; isLive: boolean; isNew: boolean; tested: boolean; focus: boolean; place?: "dashboard" }) {
+export default function AiPanel({ agentId, isLive, isNew, tested, focus, place, seed }: { agentId: string; isLive: boolean; isNew: boolean; tested: boolean; focus: boolean; place?: "dashboard"; seed?: string }) {
   const [items, setItems] = useState<Item[]>([]);
   const [file, setFile] = useState<Attached | null>(null);
   const [reading, setReading] = useState(false);
@@ -59,7 +59,7 @@ export default function AiPanel({ agentId, isLive, isNew, tested, focus, place }
       setReading(false);
     });
   };
-  const [text, setText] = useState("");
+  const [text, setText] = useState(seed ?? "");
   const [busy, setBusy] = useState<"" | "thinking" | "saving">("");
   const [, start] = useTransition();
   const router = useRouter();
