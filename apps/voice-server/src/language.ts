@@ -19,9 +19,19 @@ export function requestedLanguage(text: string): string | undefined {
 }
 
 /** The new language, or undefined to stay as we are. `detected` is the recogniser's code, e.g. "te-IN". */
-export function nextLanguage(allowed: string[], text: string, detected: string | undefined): string | undefined {
+export function nextLanguage(allowed: string[], text: string, detected: string | undefined, known: string[] = []): string | undefined {
   const asked = requestedLanguage(text);
-  const code = asked ?? (text.trim().split(/\s+/).length >= MIN_WORDS ? detected?.slice(0, 2).toLowerCase() : undefined);
+  // The agent's own words (a campus like "Manneguda", the school's name) say nothing about the language: the recogniser takes a
+  // Telugu-sounding name inside an English sentence for Telugu. Judge the rest of the sentence only.
+  let rest = text;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const k of known.filter((x) => x && x.length > 2).sort((a, b) => b.length - a.length)) rest = rest.replace(new RegExp(esc(k), "gi"), " ");
+  const words = rest.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w));
+  // Romanised speech needs a longer sentence: "I will take Manneguda" is not Telugu.
+  const latin = !/[^\u0000-ɏ\s]/.test(rest);
+  // English letters with one of our own words in them: far more likely an English sentence with a name than a change of language.
+  const named = rest !== text;
+  const code = asked ?? (!(latin && named) && words.length >= (latin ? MIN_WORDS + 1 : MIN_WORDS) ? detected?.slice(0, 2).toLowerCase() : undefined);
   return code && allowed.includes(code) ? code : undefined;
 }
 

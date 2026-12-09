@@ -253,7 +253,7 @@ export class CallEngine {
         await this.sayAgain(ctl); return;
       }
       this.pushTurn("user", text); this.userTurns++;
-      if (this.multilingual) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language) ?? this.lang;
+      if (this.multilingual) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language, [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? []), ...Object.values(this.d.ctx.vars)]) ?? this.lang;
       if (this.userTurns <= 6 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
       await this.respond(ctl, timing);

@@ -53,3 +53,20 @@ describe("in a call", () => {
     expect(r.last).not.toContain("Reply in");
   });
 });
+
+describe("a place name is not a change of language", () => {
+  const all = ["en", "hi", "te"], known = ["Manneguda", "Tukkuguda", "Vikarabad", "Sloka International School"];
+  it("stays in English when the caller only names a campus", () => {
+    expect(nextLanguage(all, "Manneguda", "te-IN", known)).toBeUndefined();
+    expect(nextLanguage(all, "Manneguda campus", "te-IN", known)).toBeUndefined();
+    expect(nextLanguage(all, "I will take Manneguda please", "te-IN", known)).toBeUndefined();
+    expect(nextLanguage(all, "మన్నెగూడ", "te-IN", known)).toBeUndefined();
+  });
+  it("still follows a real Telugu sentence, with or without a campus name in it", () => {
+    expect(nextLanguage(all, "నేను రేపు మన్నెగూడ వస్తాను", "te-IN", known)).toBe("te");
+    expect(nextLanguage(all, "nenu repu vastanu andi", "te-IN", known)).toBe("te");
+  });
+  it("an explicit request always works", () => {
+    expect(nextLanguage(all, "Telugu please", "en-IN", known)).toBe("te");
+  });
+});
