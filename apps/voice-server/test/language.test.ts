@@ -81,3 +81,21 @@ describe("answering a which-one question", () => {
     expect(nextLanguage(all, "నాకు మన్నెగూడ క్యాంపస్ అయితే బాగుంటుంది అండి", "te-IN", known, asked)).toBe("te");
   });
 });
+
+describe("the last Plivo test call (9 Dec)", () => {
+  const all = ["en", "hi", "te"];
+  it("hears a request for a language with the ending joined on", () => {
+    expect(requestedLanguage("Telugulo matladandi madam.")).toBe("te");
+    expect(requestedLanguage("Nai Ma'am, samajh mein nahi aa raha. Telugu, Telugu, Telugu-లో చెప్పండి Ma'am")).toBe("te");
+    expect(requestedLanguage("Aap Hindi mein baat kar sakte hain kya?")).toBe("hi");
+    expect(requestedLanguage("Hindi Hindi mein bataiye Madam.")).toBe("hi");
+    expect(requestedLanguage("English lo cheppandi")).toBe("en");
+    expect(requestedLanguage("My son studies Hindi in school")).toBeUndefined();
+  });
+  it("does not take Hindi or Telugu in English letters for English", () => {
+    expect(nextLanguage(all, "Kya hai Madam, bataiye?", "en-IN")).toBe("hi");
+    expect(nextLanguage(all, "Sare pampeyandi andi, naaku cheppandi", "en-IN")).toBe("te");
+    expect(nextLanguage(all, "Yes I am interested madam haan", "en-IN")).toBeUndefined();
+    expect(nextLanguage(all, "Yes I am interested in the test", "en-IN")).toBe("en");
+  });
+});

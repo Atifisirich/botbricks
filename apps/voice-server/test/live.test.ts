@@ -192,3 +192,14 @@ describe("live listening", () => {
     expect(a.t.clears).toBeGreaterThanOrEqual(1); // stopped before they had even finished the sentence
   });
 });
+
+describe("a language the person asked for", () => {
+  it("stays after an English answer, until they ask for another", async () => {
+    const { f, engine } = make({ texts: ["Telugulo matladandi madam.", "They are second class.", "Okay, speak in English please."], replies: ["సరేనండి."] }, { languages: ["en", "hi", "te"] });
+    void engine.start(); await tick(800);
+    const last = () => f.chatCalls.at(-1)!.at(-1)!.content;
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in Telugu.)");
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in Telugu.)");
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in English.)");
+  });
+});

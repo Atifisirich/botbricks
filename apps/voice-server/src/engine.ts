@@ -13,7 +13,7 @@ import {
   type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
-import { nextLanguage, preferredLanguage } from "./language";
+import { nextLanguage, preferredLanguage, requestedLanguage } from "./language";
 import { Player, type LiveAudio } from "./player";
 import { CHARS_PER_SECOND, cutSpoken, isBackchannel, looksUnfinished } from "./turns";
 import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
@@ -133,6 +133,8 @@ export class CallEngine {
   private llm: TokenUsage[] = [];
   private turn: ActiveTurn | null = null;
   private lang: string; private opening: string; private system: string;
+  /** The person asked for a language: only another request changes it. */
+  private langChosen = false;
   private startedAtMs = 0;
   private ended = false; private wrapping = false; private started = false;
   /** While the opening line is being made and spoken, the caller cannot cut it off. */
@@ -339,7 +341,11 @@ export class CallEngine {
         await this.sayAgain(ctl); return;
       }
       this.pushTurn("user", text); this.userTurns++;
-      if (this.multilingual) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language, [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? []), ...Object.values(this.d.ctx.vars)], [...this.transcript].reverse().find((x) => x.role === "agent")?.text) ?? this.lang;
+      // A language the person asked for stays until they ask for another: an English answer ("They are second class")
+      // after "speak Telugu" must not switch the call back to English.
+      const asked = this.multilingual ? requestedLanguage(text) : undefined;
+      if (asked && this.d.ctx.agent.languages.includes(asked)) { this.lang = asked; this.langChosen = true; }
+      else if (this.multilingual && !this.langChosen) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language, [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? []), ...Object.values(this.d.ctx.vars)], [...this.transcript].reverse().find((x) => x.role === "agent")?.text) ?? this.lang;
       if (this.userTurns <= 6 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
       // Something that sounds unfinished ("my son is in..."): give the person a moment to carry on before answering.
