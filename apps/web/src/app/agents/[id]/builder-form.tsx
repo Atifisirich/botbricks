@@ -171,6 +171,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                       ))}
                     </select>
                     <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than the standard voices. If ElevenLabs cannot be reached on a call, a standard voice of the same gender takes over.</p>
+                    {!elevenPicked && <p className="mt-1 text-xs text-amber-700">Choose a voice. Until you do, saving keeps the standard voices.</p>}
                     {elevenMissing.length > 0 && <p className="mt-1 text-xs text-amber-700">Not set for {elevenMissing.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}: choose the voice again.</p>}
                     {elevenPicked && (
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -326,7 +327,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           </div>
           <div className="mt-4">
             <label className={label} htmlFor="style">How it should sound</label>
-            <textarea id="style" className={input} rows={3} value={v.style} onChange={e => set("style", e.target.value)} maxLength={1500} placeholder="e.g. Warm and cheerful, call parents sir or madam, keep it brief." />
+            <textarea id="style" className={input} rows={3} value={v.style} onChange={e => set("style", e.target.value)} maxLength={2500} placeholder="e.g. Warm and cheerful, call parents sir or madam, keep it brief." />
             <p className="mt-1 text-xs text-slate-500">This shapes the words the agent chooses, not the speed or pitch of the voice. In Hindi or Telugu it already mixes in everyday English such as "free scholarship test".</p>
           </div>
           <div className="mt-4">

@@ -190,7 +190,7 @@ export function toAgentInput(raw: Record<string, unknown>, languages: LanguageCo
   if (!instructions) throw new AppError(UNAVAILABLE);
   return {
     name: str(raw.name, 120) || "New agent", job: str(raw.job, 200), description: str(raw.description, 1000), languages,
-    openingLine: str(raw.openingLine, 400), instructions, overview: str(raw.overview, 2000), style: str(raw.style, 1500), rules: lines(raw.rules).slice(0, 3000), knowledgeText: str(raw.knowledge, 8000), fields, details, resultRules,
+    openingLine: str(raw.openingLine, 400), instructions, overview: str(raw.overview, 2000), style: str(raw.style, 2500), rules: lines(raw.rules).slice(0, 3000), knowledgeText: str(raw.knowledge, 8000), fields, details, resultRules,
     outcomes: outcomes.length ? outcomes : ["Interested", "Not interested", "Call back later", "Wrong number"],
     voicemail: "hangup", maxDurationSec: 300,
   };

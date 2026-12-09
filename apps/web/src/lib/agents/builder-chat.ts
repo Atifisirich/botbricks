@@ -36,7 +36,7 @@ export interface Turn { reply: string; questions: string[]; proposal: Proposal |
 
 const MAX_MESSAGES = 20, MAX_MESSAGE_CHARS = 12_000, EDITABLE_KNOWLEDGE = 8000, LONG_REQUEST = 800, MAX_FILE_CHARS = 40_000;
 const MIN_SPEED = 0.7, MAX_SPEED = 1.4;
-const TEXT = { name: 120, job: 200, description: 1000, openingLine: 500, overview: 2000, instructions: 8000, style: 1500, rules: 3000, knowledgeText: EDITABLE_KNOWLEDGE } as const;
+const TEXT = { name: 120, job: 200, description: 1000, openingLine: 500, overview: 2000, instructions: 8000, style: 2500, rules: 3000, knowledgeText: EDITABLE_KNOWLEDGE } as const;
 type TextPart = keyof typeof TEXT;
 const TITLES: Record<keyof Patch, string> = {
   name: "Agent name", job: "Job", description: "Description", languages: "Languages", openingLine: "Opening line", overview: "About this call",

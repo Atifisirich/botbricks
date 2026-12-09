@@ -43,7 +43,7 @@ export const agentInputSchema = z.object({
   openingLine: optionalText(500, "Opening line"),
   instructions: optionalText(8000, "Instructions"),
   overview: optionalText(2000, "About this call"),
-  style: optionalText(1500, "How it should sound"),
+  style: optionalText(2500, "How it should sound"),
   rules: optionalText(3000, "Always and never"),
   knowledgeText: optionalText(200_000, "Knowledge base text"),
   languageVoices: z.record(z.string(), z.string().max(120)).default({}),
