@@ -70,3 +70,14 @@ describe("a place name is not a change of language", () => {
     expect(nextLanguage(all, "Telugu please", "en-IN", known)).toBe("te");
   });
 });
+
+describe("answering a which-one question", () => {
+  const all = ["en", "hi", "te"], known = ["Manneguda", "Tukkuguda", "Vikarabad"];
+  const asked = "Which campus is easier for you: Manneguda, Tukkuguda or Vikarabad?";
+  it("an English speaker's campus, written by the recogniser in Telugu, does not switch", () => {
+    expect(nextLanguage(all, "ఆ మొన్నే కూడా.", "te-IN", known, asked)).toBeUndefined();
+  });
+  it("a full Telugu sentence still switches", () => {
+    expect(nextLanguage(all, "నాకు మన్నెగూడ క్యాంపస్ అయితే బాగుంటుంది అండి", "te-IN", known, asked)).toBe("te");
+  });
+});
