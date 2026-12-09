@@ -107,6 +107,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         </section>
 
         <div data-pane="dashboard">
+          <p className="mb-3 text-sm"><Link className="font-medium text-brand hover:underline" href={`/agents/${agent.id}/dashboard`}>Open this agent&apos;s dashboard</Link> <span className="text-slate-500">(all its campaigns in one place; the same dashboards are reached from each campaign)</span></p>
           <DashboardDesigner agentId={agent.id} initial={design.draft} suggestion={suggestBoard(c.outcomes, o => ruleFor(o, c.resultRules).group === "closed", answers, c.dashboard?.goal)}
             outcomes={c.outcomes} closed={closed} answers={answers} owner={s.isPlatformAdmin} live={!!live} changed={design.changed} readOnly={readOnly} />
         </div>

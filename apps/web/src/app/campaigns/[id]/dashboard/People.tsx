@@ -231,6 +231,7 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
                     {p.onDncList && p.bucket !== "dnc" && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">On do-not-call list</span>}
                   </p>
                   {board.splits.length > 0 && b?.group === "act" && <p className="mt-1 break-words text-sm text-slate-600">{board.splits.map(s => `${s.label}: ${p.values[s.key] ?? "Not known"}`).join(", ")}</p>}
+                  {board.row.length > 0 && (() => { const shown = p.answers.filter(a => a.key && board.row.includes(a.key)); return shown.length ? <p className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-slate-800">{shown.map(a => <span key={a.key}><span className="text-slate-500">{a.label}:</span> {a.value}</span>)}</p> : null; })()}
                   {p.why && <p className="mt-1 break-words text-sm font-medium text-slate-700">Why here: {p.why}</p>}
                   {p.said ? <p className="mt-1 break-words text-sm text-slate-800">They said: &ldquo;{p.said}&rdquo;</p>
                     : p.summary ? <p className="mt-1 break-words text-sm text-slate-700">{p.summary}</p> : null}
@@ -245,6 +246,7 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
                     </details>)}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 md:justify-end">
+                  {board.whatsapp && board.yes && p.bucket === `o:${board.yes}` && !p.onDncList && (() => { const d = (p.values[board.whatsapp!] ?? p.phone).replace(/\D/g, "").slice(-10); return d.length === 10 ? <a className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700" href={`https://wa.me/91${d}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${p.name}`}>WhatsApp</a> : null; })()}
                   {b?.group !== "no" && !p.onDncList && <a className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700" href={`tel:${p.phone}`} aria-label={`Call ${p.name} on ${p.phone}`}>Call</a>}
                   {p.callId && p.tickable && canWrite && b?.group === "act" && (
                     <form action={followUpAction}>

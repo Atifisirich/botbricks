@@ -70,7 +70,7 @@ export function placePerson(queueStatus: string, calls: PersonCall[], closedByTi
 export interface Person {
   contactId: string; name: string; phone: string; details: Record<string, string>; bucket: string;
   calls: number; lastCallAt: Date | null; callId: string | null; summary: string | null;
-  answers: { label: string; value: string }[]; actioned: boolean; tickable: boolean; onDncList: boolean;
+  answers: { key?: string; label: string; value: string }[]; actioned: boolean; tickable: boolean; onDncList: boolean;
   /** Their own words behind the result, and the time they asked to be called back. */
   said: string | null; callbackTime: string | null;
   /** The plain reason they are in this list, for example "Rating 3 out of 5: homework is not checked". */
@@ -144,7 +144,7 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
       contactId: q.contact_id, name: q.name, phone: q.phone,
       details: Object.fromEntries(Object.entries(q.custom ?? {}).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v)),
       bucket, calls: calls.length, lastCallAt: calls[0]?.at ?? null, callId: call?.id ?? null, summary: call?.summary ?? null,
-      answers: fields.filter(f => f.key in values).map(f => ({ label: f.label, value: show(values[f.key]) })),
+      answers: fields.filter(f => f.key in values).map(f => ({ key: f.key, label: f.label, value: show(values[f.key]) })),
       values: Object.fromEntries(fields.filter(f => f.key in values).map(f => [f.key, show(values[f.key])])),
       actioned: call?.actioned ?? false, tickable: call?.tickable ?? false, onDncList: q.on_dnc,
       said: typeof call?.values?._said === "string" ? call.values._said : null,

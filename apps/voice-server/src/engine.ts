@@ -104,7 +104,7 @@ export interface EngineDeps {
 }
 
 interface ActiveTurn { ctl: AbortController }
-interface Timing { quietSince: number; heardMs: number }
+interface Timing { quietSince: number; heardMs: number; /** Listening alone, including a second listen. */ sttMs?: number; /** From asking the model to its first words. */ llmMs?: number }
 
 export class CallEngine {
   readonly transcript: Turn[] = [];
@@ -236,7 +236,7 @@ export class CallEngine {
       // Not tied to this turn: if the person carries on talking, these words must still be heard.
       const { text, language } = await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2));
       if (this.ended) return;
-      const timing = { quietSince, heardMs: this.now() - quietSince };
+      const timing: Timing = { quietSince, heardMs: this.now() - quietSince, sttMs: this.now() - quietSince };
       if (ctl.signal.aborted) {
         if (!text) return;
         this.pushTurn("user", text); this.userTurns++;
@@ -339,7 +339,7 @@ export class CallEngine {
   private enqueueSpoken(audio: Uint8Array, text: string, spoken: { turn?: Turn; timing?: Timing }): void {
     this.player.enqueue(audio, () => {
       // How long the person waited after falling silent, to find what is slow.
-      if (!spoken.turn && spoken.timing) this.d.log?.("reply timing ms", { silenceWait: this.cfg.endSilenceMs, hearing: spoken.timing.heardMs, replying: this.now() - spoken.timing.quietSince - spoken.timing.heardMs });
+      if (!spoken.turn && spoken.timing) this.d.log?.("reply timing ms", { silenceWait: this.cfg.endSilenceMs, hearing: spoken.timing.heardMs, lang: this.lang, llm: spoken.timing.llmMs, replying: this.now() - spoken.timing.quietSince - spoken.timing.heardMs });
       if (!spoken.turn) { spoken.turn = this.pushTurn("agent", text); } else spoken.turn.text += " " + text;
     });
   }
@@ -405,10 +405,11 @@ export class CallEngine {
         if (this.transcript.some((t) => t.role === "agent" && mentionsRecording(t.text))) this.owesNotice = false;
         else say(pick(RECORDED, this.lang));
       }
+      const asked0 = this.now();
       for await (const delta of this.d.providers.chat.stream(messages, signal)) {
         if (signal.aborted) break;
         if (delta.usage) { this.llm.push(delta.usage); continue; }
-        if (delta.text) { buffer += delta.text; flush(false); }
+        if (delta.text) { if (timing && timing.llmMs === undefined) timing.llmMs = this.now() - asked0; buffer += delta.text; flush(false); }
       }
       if (!signal.aborted) { flush(true); await chain; }
     } catch (e) {

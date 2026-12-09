@@ -10,6 +10,8 @@ export interface Board {
   kind?: "feedback";
   /** The answer (a rating field) averaged on top of a feedback board. */
   ratingKey?: string;
+  /** The answer holding the number to send the link to on WhatsApp. When set, the people who said yes get a WhatsApp button. */
+  whatsapp?: string;
   /** YYYY-MM-DD, India time. */
   eventDate?: string;
   /** The result that counts as "said yes". */
@@ -38,7 +40,7 @@ export function readBoard(raw: unknown): Board {
   const r = record(raw);
   const marks = strings(r.marks).slice(0, 4), closeMark = text(r.closeMark);
   return {
-    kind: r.kind === "feedback" ? "feedback" : undefined, ratingKey: text(r.ratingKey), goal: text(r.goal), row: strings(r.row).slice(0, 8), eventName: text(r.eventName), eventDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.eventDate)) ? String(r.eventDate) : undefined, yes: text(r.yes),
+    kind: r.kind === "feedback" ? "feedback" : undefined, ratingKey: text(r.ratingKey), whatsapp: text(r.whatsapp), goal: text(r.goal), row: strings(r.row).slice(0, 8), eventName: text(r.eventName), eventDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.eventDate)) ? String(r.eventDate) : undefined, yes: text(r.yes),
     marks, closeMark: closeMark && marks.includes(closeMark) ? closeMark : undefined, order: strings(r.order),
     labels: Object.fromEntries(Object.entries(record(r.labels)).flatMap(([k, v]) => (text(v) ? [[k, text(v)!]] : []))),
     notes: Object.fromEntries(Object.entries(record(r.notes)).map(([k, v]) => [k, { when: text(record(v).when), todo: text(record(v).todo) }])),

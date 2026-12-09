@@ -98,3 +98,23 @@ describe("late follow-ups", () => {
     expect(overdueBy(at, 2, new Date("2026-12-13T05:00:00Z"))).toBe(2);
   });
 });
+
+describe("Priya: interested only when the parent said yes to the link", () => {
+  const PRIYA: ResultLogic = {
+    keep: ["Callback", "Wants a person", "Not interested", "No eligible child", "Already registered", "Do Not Call", "Wrong number"],
+    rules: [{ result: "Interested - send WhatsApp link", all: [{ field: "whatsapp_confirmed", yes: true }], why: "Said yes to the link on WhatsApp: {whatsapp_number}" }],
+  };
+  it("a confirmed WhatsApp number is interested, with the number in the reason", () => {
+    expect(applyResultLogic(PRIYA, { whatsapp_confirmed: true, whatsapp_number: "6305655342", child_class: 4 }))
+      .toEqual({ outcome: "Interested - send WhatsApp link", why: "Said yes to the link on WhatsApp: 6305655342" });
+  });
+  it("a parent who only listened or said yes to 'a minute?' is not interested", () => {
+    expect(applyResultLogic(PRIYA, { eligible_child: true }).outcome).toBe(UNCLEAR);
+    expect(applyResultLogic(PRIYA, { whatsapp_confirmed: false }).outcome).toBe(UNCLEAR);
+    expect(applyResultLogic(PRIYA, {}, { outcome: "Interested - send WhatsApp link", said: "yes" }).outcome).toBe(UNCLEAR);
+  });
+  it("a callback, a wrong number and a refusal stay as the parent's words decided", () => {
+    expect(applyResultLogic(PRIYA, { whatsapp_confirmed: true }, { outcome: "Do Not Call", said: "do not call me" }).outcome).toBe("Do Not Call");
+    expect(applyResultLogic(PRIYA, {}, { outcome: "Callback", said: "call after 5" }).outcome).toBe("Callback");
+  });
+});
