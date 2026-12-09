@@ -214,7 +214,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                         </select>
                         <button type="button" disabled={hearing !== ""} className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : "Hear it"}</button>
                       </div>
-                      {provider === "plivo" && l === "te" && opts.some(o => !isKoyal(o.id)) && <p className="mt-1 text-xs text-slate-500">Plivo has no female Telugu voice, so the female ones here (Kavitha, Pooja) come from Sarvam.</p>}
+                      {provider === "plivo" && l === "te" && opts.some(o => !isKoyal(o.id)) && <p className="mt-1 text-xs text-slate-500">Plivo has no female Telugu voice. Kavitha and Pooja are Sarvam's. Prerna and Nisha are Plivo's English voices reading Telugu: cheaper, but Plivo does not offer it, so listen first.</p>}
                       {picked?.style && (
                         <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">Style
                           <select aria-label={`${name} speaking style`} className={input} value={picked.id} disabled={styles.length < 2} onChange={e => pick(e.target.value)}>

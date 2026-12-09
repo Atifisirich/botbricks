@@ -55,3 +55,24 @@ describe("PlivoTtsStream", () => {
     expect(opened[1]).toMatch(/^sarvam:.*_en_/);
   });
 });
+
+describe("Prerna reading Telugu", () => {
+  it("is offered for Telugu and sent the Telugu text as English, which Plivo accepts", async () => {
+    const { languageVoiceOptions } = await import("@botbricks/channels");
+    const { plivoLanguage, routedTts } = await import("../src/tts");
+    const te = languageVoiceOptions("te", "sarvam");
+    expect(te.find((v) => v.id === "koyal:3gVUACYdS3ibtu8qPruB")).toMatchObject({ name: "Prerna (English voice)", gender: "female" });
+    expect(languageVoiceOptions("en", "sarvam").find((v) => v.id === "koyal:3gVUACYdS3ibtu8qPruB")?.name).toBe("Prerna");
+    expect(plivoLanguage("koyal:3gVUACYdS3ibtu8qPruB", "te-IN")).toBe("en-IN");
+    expect(plivoLanguage("koyal:cXEjlQTYG6DCOlWVjGe9", "te-IN")).toBe("te-IN");
+    expect(plivoLanguage("koyal:3gVUACYdS3ibtu8qPruB", "en-IN")).toBe("en-IN");
+    const asked: string[] = [];
+    const plivo = { synthesize: async (_t: string, o: { language: string; speaker: string }) => { asked.push(`${o.speaker}/${o.language}`); return new Int16Array(4); } };
+    await routedTts({ synthesize: async () => new Int16Array(4) }, plivo).synthesize("సరే అండి", { language: "te-IN", speaker: "koyal:3gVUACYdS3ibtu8qPruB", rate: 16000 });
+    expect(asked).toEqual(["3gVUACYdS3ibtu8qPruB/en-IN"]);
+    const opened: string[] = [];
+    const fake = { open: (o: { speaker: string; language: string }) => { opened.push(`${o.speaker}/${o.language}`); return { push() {}, flush() {}, finish() {}, close() {} }; } };
+    routedTtsStream(fake, undefined, fake).open({ language: "te-IN", speaker: "koyal:3gVUACYdS3ibtu8qPruB", rate: 16000 }, { audio() {}, done() {}, fail() {} });
+    expect(opened).toEqual(["3gVUACYdS3ibtu8qPruB/en-IN"]);
+  });
+});

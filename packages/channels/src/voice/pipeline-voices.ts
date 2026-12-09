@@ -257,6 +257,16 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
   ];
 }
 
+/** The one language a Plivo (Koyal) voice is made for ("en", "hi", "te"), or undefined for any other voice. */
+export function koyalLanguage(voiceId: string): string | undefined {
+  return KOYAL.find((k) => KOYAL_PREFIX + k[0] === voiceId)?.[3];
+}
+/**
+ * Plivo has no female Telugu voice. Its female Indian-English voices read Telugu text aloud (heard on a test call,
+ * 9 Dec 2026), though Plivo does not offer it: they are sent the text as English. Offered for Telugu, marked as such.
+ */
+const ENGLISH_READS_TELUGU = ["3gVUACYdS3ibtu8qPruB", "H25SvwivznBqsIx1R7hX"];
+
 /**
  * The voices that can speak one language on this business's calls, from all three companies: the agent chooses which
  * company speaks (Sarvam, Plivo or ElevenLabs). On the Plivo engine a female Telugu voice still needs the platform
@@ -266,7 +276,9 @@ export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTe
   const femaleTeOk = engine === "sarvam" || femaleTelugu;
   const ok = (gender: "female" | "male") => lang !== "te" || gender === "male" || femaleTeOk;
   const sarvam = SARVAM_VOICES.filter((v) => v.lang === lang && ok(v.gender)).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
-  const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
+  const koyal: LanguageVoice[] = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
+  if (lang === "te") koyal.push(...KOYAL.filter((k) => ENGLISH_READS_TELUGU.includes(k[0]) && ok(k[2]))
+    .map((k) => ({ id: KOYAL_PREFIX + k[0], name: `${k[1]} (English voice)`, gender: k[2], style: "Reads Telugu, not officially offered by Plivo" })));
   const premium = ELEVEN.filter(([, , g]) => ok(g))
     .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
   return engine === "sarvam" ? [...sarvam, ...koyal, ...premium] : [...koyal, ...sarvam, ...premium];
