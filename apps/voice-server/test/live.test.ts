@@ -203,3 +203,19 @@ describe("a language the person asked for", () => {
     await say(engine); await tick(1500); expect(last()).toContain("(Reply in English.)");
   });
 });
+
+describe("hearing a chosen language", () => {
+  it("listens in Telugu once the person has asked for it, and tells the AI how romanised Telugu reads", async () => {
+    const { f, engine } = make({ texts: ["Telugulo matladandi madam.", "Vinale madam, cheppandi."], replies: ["సరే అండి."] }, { languages: ["en", "hi", "te"] });
+    const asked: string[] = [];
+    const base = f.providers.stt.transcribe.bind(f.providers.stt);
+    f.providers.stt.transcribe = (pcm, rate, opts, signal) => { asked.push(opts.language); return base(pcm, rate, opts, signal); };
+    void engine.start(); await tick(800);
+    await say(engine); await tick(1500);
+    await say(engine); await tick(1500);
+    expect(asked).toEqual(["unknown", "te-IN"]);
+    const system = f.chatCalls[0]![0]!.content;
+    expect(system).toContain("vinale / vinaledu = I have not heard");
+    expect(system).toContain("never translate them word for word");
+  });
+});

@@ -22,13 +22,25 @@ const EXAMPLE: Record<string, string> = {
   hi: "आपके बच्चे के लिए हमारे school में free scholarship test है, क्या आप Sunday को आ सकते हैं?",
   te: "మీ బాబు కోసం మా school లో free scholarship test ఉంది, మీరు Sunday రాగలరా?",
 };
+/** A short English line translated word for word comes out bookish ("Noted" became "గమనిక తీసుకున్నాను"). */
+const PLAIN: Record<string, string> = {
+  hi: `"Noted" is "ठीक है" or "अच्छा", "Perfect" is "बढ़िया", never a word-for-word translation`,
+  te: `"Noted" is "సరే అండి", "Perfect" is "సరే, బాగుంది", "Got it" is "అర్థమైంది అండి", never "గమనిక తీసుకున్నాను" or another word-for-word translation`,
+};
+/** The recogniser often writes Hindi and Telugu in English letters ("Vinale madam, cheppandi" was taken as a yes). */
+const ROMAN_HINT: Record<string, string> = {
+  hi: "nahi / nahin = no, haan / ha = yes, bataiye / boliye = please tell me, samajh nahi aaya = I did not understand, theek hai = okay",
+  te: "vinale / vinaledu = I have not heard, ledu = no, avunu / aa / avnu = yes, cheppandi = please tell me, sare = okay, pampandi / pampeyandi = send it, undi = there is / yes it is, artham kaledu = I did not understand",
+};
 /** Left alone, the model translates everything into formal Hindi or Telugu, which nobody speaks. */
 function mixedSpeech(languages: string[]): string {
   const local = languages.filter((l) => l !== "en");
   if (!local.length) return "";
   const examples = local.map((l) => EXAMPLE[l]).filter(Boolean).map((e) => `"${e}"`).join(" ");
   return `
-When you speak ${local.map((l) => LANG_NAME[l] ?? l).join(" or ")}, talk the way people really talk on the phone in India, mixed with everyday English. Words such as free, scholarship, test, school, class, admission, fees, date, time, form, online, result, and the names of programmes and places, stay in English and in English letters: never translate them into formal words. Write only the other words in the local script.${examples ? ` Like this: ${examples}` : ""}`;
+When you speak ${local.map((l) => LANG_NAME[l] ?? l).join(" or ")}, talk the way people really talk on the phone in India, mixed with everyday English. Words such as free, scholarship, test, school, class, admission, fees, date, time, form, online, result, and the names of programmes and places, stay in English and in English letters: never translate them into formal words. Write only the other words in the local script.${examples ? ` Like this: ${examples}` : ""}
+The steps you were given are written in English. In ${local.map((l) => LANG_NAME[l] ?? l).join(" or ")}, never translate them word for word: say the same thing the way a parent in Hyderabad says it on a call. ${local.map((l) => PLAIN[l]).filter(Boolean).join(". ")}.
+The person's words often reach you in English letters even when they speak ${local.map((l) => LANG_NAME[l] ?? l).join(" or ")}. Read them in that language: ${local.map((l) => ROMAN_HINT[l]).filter(Boolean).join("; ")}. If you are not sure what they meant, do not guess yes: ask simply, in their language.`;
 }
 
 /** Same guardrails as docs/sarvam-app-instructions.md, plus what a self-run loop needs: spoken-style output and control tags. */

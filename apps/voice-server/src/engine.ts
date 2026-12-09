@@ -246,7 +246,7 @@ export class CallEngine {
     this.stopHearing();
     const names = Object.entries(this.d.ctx.vars).filter(([k]) => /name/i.test(k)).map(([, v]) => v);
     const hints = [...new Set([this.d.ctx.businessName, ...names])].filter((h) => h && h.length < 64).slice(0, 20);
-    const session = this.d.providers.sttStream!.open({ language: this.multilingual ? "auto" : langCode(this.lang), hints, rate: RATE }, {
+    const session = this.d.providers.sttStream!.open({ language: this.multilingual && !this.langChosen ? "auto" : langCode(this.lang), hints, rate: RATE }, {
       // While the agent's voice is held: real words from the person mean she should stop now, not when they finish.
       partial: (text) => { if (this.paused && this.hearing === session && /\p{L}/u.test(text) && !isBackchannel(text)) this.confirmInterrupt(); },
     });
@@ -407,11 +407,13 @@ export class CallEngine {
     try {
       // With several languages the recogniser works out which one it is hearing.
       const hear = (language: string, words = hints) => this.d.providers.stt.transcribe(pcm, RATE, { language, hints: words }, signal);
+      // Once the person has chosen a language, listen in it: Telugu then comes back in Telugu letters, which the AI reads
+      // far better than "Vinale madam, cheppandi". Until then the recogniser works out the language itself.
       // Live listening: the words are usually ready the moment the person stops. Anything else falls back to the ordinary way.
       const early = live ? await live.finish(1500).catch(() => undefined) : undefined;
       // Only a listener that never answered counts against it; "nothing heard" is an answer.
       if (live) { if (early) this.liveHearFailures = 0; else this.liveHearFailures++; live.close(); }
-      let r = early?.text ? early : await hear(this.multilingual ? "unknown" : langCode(this.lang));
+      let r = early?.text ? early : await hear(this.multilingual && !this.langChosen ? "unknown" : langCode(this.lang));
       // On a noisy line the recogniser may "hear" a language this agent does not speak, and write nonsense. Listen again in ours.
       const detected = r.language?.slice(0, 2).toLowerCase();
       if (this.multilingual && detected && detected !== "en" && detected !== "un" && !this.d.ctx.agent.languages.includes(detected)) {
