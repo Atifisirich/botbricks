@@ -53,6 +53,8 @@ describe("which voice speaks", () => {
     expect(languageVoiceOptions("hi", "sarvam").some((v) => v.id.startsWith("eleven:") && v.gender === "female")).toBe(true);
     expect(languageVoiceOptions("te", "plivo").filter((v) => v.id.startsWith("eleven:")).every((v) => v.gender === "male")).toBe(true);
     expect(languageVoiceOptions("te", "plivo", true).some((v) => v.id.startsWith("eleven:") && v.gender === "female")).toBe(true);
+    expect(languageVoiceOptions("te", "sarvam").some((v) => v.id === "eleven:ZUrEGyu8GFMwnHbvLhv2")).toBe(true);
+    expect(allowedLanguageVoices({ te: "eleven:ZUrEGyu8GFMwnHbvLhv2" }, ["te"], "sarvam")).toEqual({ te: "eleven:ZUrEGyu8GFMwnHbvLhv2" });
     expect(voiceForLanguage("eleven:ZUrEGyu8GFMwnHbvLhv2", "te", ["en", "te"])).toBe("eleven:ZUrEGyu8GFMwnHbvLhv2");
     expect(needsFemaleTelugu("eleven:ZUrEGyu8GFMwnHbvLhv2", ["te"])).toBe(true);
     // Every style of a voice is offered, call styles first.

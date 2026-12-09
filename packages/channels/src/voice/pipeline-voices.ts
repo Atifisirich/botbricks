@@ -259,8 +259,9 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
 
 /** The voices that can speak one language on this business's calls. */
 export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
-  // Premium voices speak every language. A female one in Telugu still needs the platform admin's permission.
-  const premium = ELEVEN.filter(([, , g]) => lang !== "te" || g === "male" || femaleTelugu)
+  // Premium voices speak every language. On Plivo a female one in Telugu still needs the platform admin's permission;
+  // on Sarvam it does not, as for Sarvam's own female Telugu voices.
+  const premium = ELEVEN.filter(([, , g]) => engine === "sarvam" || lang !== "te" || g === "male" || femaleTelugu)
     .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
   if (engine === "sarvam") return [...SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style })), ...premium];
   const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
