@@ -18,6 +18,8 @@ export interface RateCard {
   ttsMultiPer1kChars: number;
   /** Plivo Koyal, per 1,000 characters (Plivo console, Dec 2026; its blog says per minute, about the same). */
   ttsKoyalPer1kChars: number;
+  /** ElevenLabs Eleven v4 Turbo, per 1,000 characters: $0.04 pay-as-you-go (elevenlabs.io/pricing/api, Dec 2026). */
+  ttsElevenPer1kChars: number;
   llmInputPerM: number;
   llmCachedPerM: number;
   llmOutputPerM: number;
@@ -44,6 +46,7 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
     ttsPer1kChars: num(env.VOICE_TTS_INR_PER_1K, 2.0),
     ttsMultiPer1kChars: num(env.VOICE_TTS_MULTI_INR_PER_1K, 3.0),
     ttsKoyalPer1kChars: num(env.VOICE_TTS_KOYAL_INR_PER_1K, 0.65),
+    ttsElevenPer1kChars: num(env.VOICE_TTS_ELEVEN_INR_PER_1K, 0.04 * usdInr),
     // Sarvam 105B (introductory price, promised through the end of 2026): Rs 10 in, 0.25 cached, 25 out per million tokens.
     // Gemini 3.5 Flash-Lite: $0.30 in, $0.03 cached, $2.50 out per million tokens.
     llmInputPerM: num(env.VOICE_LLM_IN_INR_PER_M, sarvam ? 10 : 0.3 * usdInr),
@@ -58,8 +61,10 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
 export interface CostBreakdown {
   stt: number;
   tts: number;
-  /** The share of tts spoken by Plivo's Koyal voices; the rest is Sarvam's. */
+  /** The share of tts spoken by Plivo's Koyal voices. */
   ttsPlivo: number;
+  /** The share of tts spoken by ElevenLabs. The rest is Sarvam's. */
+  ttsEleven: number;
   llm: number;
   phone: number;
   total: number;
@@ -71,12 +76,14 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function costOf(usage: Usage, card: RateCard): CostBreakdown {
   const stt = (usage.sttSeconds / 60) * card.sttPerMinute;
-  const tts = (usage.ttsChars / 1000) * card.ttsPer1kChars + (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars + (usage.ttsMultiChars / 1000) * card.ttsMultiPer1kChars;
+  const tts = (usage.ttsChars / 1000) * card.ttsPer1kChars + (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars + (usage.ttsMultiChars / 1000) * card.ttsMultiPer1kChars
+    + ((usage.ttsElevenChars ?? 0) / 1000) * card.ttsElevenPer1kChars;
   const freshInput = Math.max(0, usage.llmInputTokens - usage.llmCachedTokens);
   const llm = (freshInput * card.llmInputPerM + usage.llmCachedTokens * card.llmCachedPerM + usage.llmOutputTokens * card.llmOutputPerM) / 1_000_000;
   const billedSeconds = usage.streamSeconds > 0 ? Math.ceil(usage.streamSeconds / card.telephonyStepSec) * card.telephonyStepSec : 0;
   const billedMinutes = billedSeconds / 60;
   const phone = billedMinutes * (card.telephonyPerMinute + card.streamingPerMinute);
   const ttsPlivo = (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars;
-  return { stt: r2(stt), tts: r2(tts), ttsPlivo: r2(ttsPlivo), llm: r2(llm), phone: r2(phone), total: r2(stt + tts + llm + phone), billedMinutes };
+  const ttsEleven = ((usage.ttsElevenChars ?? 0) / 1000) * card.ttsElevenPer1kChars;
+  return { stt: r2(stt), tts: r2(tts), ttsPlivo: r2(ttsPlivo), ttsEleven: r2(ttsEleven), llm: r2(llm), phone: r2(phone), total: r2(stt + tts + llm + phone), billedMinutes };
 }

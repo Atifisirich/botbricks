@@ -12,6 +12,19 @@ import { SARVAM_DEFAULT_VOICE_ID, SARVAM_LANGUAGES } from "./sarvam-agents";
 export const KOYAL_PREFIX = "koyal:";
 /** One speaker for every language (Sarvam bulbul:v3). */
 export const MULTI_PREFIX = "multi:";
+/** ElevenLabs voices ("eleven:<voice id>"), spoken by Eleven v4 Turbo. One voice speaks every language. */
+export const ELEVEN_PREFIX = "eleven:";
+/** Indian-accent ElevenLabs voices made for customer calls (ElevenLabs voice library, Dec 2026). */
+const ELEVEN: [id: string, name: string, gender: "female" | "male"][] = [
+  ["ZUrEGyu8GFMwnHbvLhv2", "Monika", "female"],
+  ["90ipbRoKi4CpHXvKVtl0", "Anika", "female"],
+  ["H8bdWZHK2OgZwTN7ponr", "Saavi", "female"],
+  ["MwUMLXurEzSN7bIfIdXF", "Tripti", "female"],
+  ["pzxut4zZz4GImZNlqQ3H", "Raju", "male"],
+  ["2iAXJEMO2o0PqUHzvZwQ", "Ranbir", "male"],
+  ["sXXU5CoXEMsIqocfPUh2", "Yash", "male"],
+];
+export const isElevenVoice = (voiceId: string | undefined): boolean => !!voiceId?.startsWith(ELEVEN_PREFIX);
 export const MULTI_MALE = `${MULTI_PREFIX}shubh`;
 export const MULTI_FEMALE = `${MULTI_PREFIX}ishita`;
 
@@ -149,6 +162,8 @@ export type Gender = "female" | "male";
 /** The gender an agent speaks with. Automatic is female, except with Telugu, where Koyal's voices are male. */
 export function voiceGender(chosen: string | undefined, languages: string[]): Gender {
   if (isFemaleTeluguVoice(chosen)) return "female";
+  const eleven = ELEVEN.find(([id]) => ELEVEN_PREFIX + id === chosen);
+  if (eleven) return eleven[2];
   const sarvam = SARVAM_VOICES.find((v) => v.id === chosen);
   if (sarvam) return sarvam.gender;
   const multi = multiGender(chosen);
@@ -168,6 +183,7 @@ const FEMALE_TELUGU_DEFAULT = "kavitha_te_conversation";
  * gender; Sarvam only where Koyal has none.
  */
 export function voiceForLanguage(chosen: string | undefined, lang: string, languages: string[]): string {
+  if (isElevenVoice(chosen)) return chosen!;
   if (chosen?.startsWith(MULTI_PREFIX)) return flashVoiceFor(chosen, lang);
   const set = chosen ? SETS[chosen] : undefined;
   if (set) return set.voices[lang] ?? flashVoiceFor(set.gender === "female" ? MULTI_FEMALE : MULTI_MALE, lang);
@@ -188,6 +204,8 @@ export const backupVoiceFor = (voiceId: string): string => (voiceGender(voiceId,
 export function voiceLabel(voiceId: string): { name: string } {
   const k = KOYAL.find((v) => KOYAL_PREFIX + v[0] === voiceId);
   if (k) return { name: k[1] };
+  const e = ELEVEN.find(([id]) => ELEVEN_PREFIX + id === voiceId);
+  if (e) return { name: e[1] };
   const female = FEMALE_TELUGU.find(([id]) => id === voiceId);
   const name = female ? female[1].split(",")[0]! : voiceId.startsWith(MULTI_PREFIX) ? title(voiceId.slice(MULTI_PREFIX.length)) : /^[a-z]+_[a-z]{2,4}_/.test(voiceId) ? title(voiceId.split("_")[0]!) : voiceId;
   return { name };
@@ -241,10 +259,13 @@ export function pipelineVoices(opts: { femaleTelugu?: boolean } = {}): VoiceInfo
 
 /** The voices that can speak one language on this business's calls. */
 export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
-  if (engine === "sarvam") return SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
+  // Premium voices speak every language. A female one in Telugu still needs the platform admin's permission.
+  const premium = ELEVEN.filter(([, , g]) => lang !== "te" || g === "male" || femaleTelugu)
+    .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
+  if (engine === "sarvam") return [...SARVAM_VOICES.filter((v) => v.lang === lang).map(({ id, name, gender, style }) => ({ id, name, gender, style })), ...premium];
   const koyal = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
   const te = lang === "te" && femaleTelugu ? FEMALE_TELUGU.map(([id, name]) => ({ id, name, gender: "female" as const })) : [];
-  return [...koyal, ...te];
+  return [...koyal, ...te, ...premium];
 }
 /** Keeps only the voices picked per language that can really speak it on this business's calls. */
 export function allowedLanguageVoices(picks: Record<string, string> | undefined, languages: string[], engine: VoiceEngine, femaleTelugu = false): Record<string, string> {
@@ -252,6 +273,6 @@ export function allowedLanguageVoices(picks: Record<string, string> | undefined,
 }
 /** The agent's main voice, which sets the gender for languages without a voice of their own, from its first language's pick. */
 export function mainVoiceFor(picked: string, languages: string[]): string {
-  if (picked.startsWith(KOYAL_PREFIX) || isFemaleTeluguVoice(picked)) return picked;
+  if (picked.startsWith(KOYAL_PREFIX) || isFemaleTeluguVoice(picked) || isElevenVoice(picked)) return picked;
   return voiceGender(picked, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
 }

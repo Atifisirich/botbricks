@@ -105,7 +105,7 @@ export async function costSummary(r: CostRange): Promise<{ all: CostTotals; busi
 export async function callLog(r: CostRange, limit: number, offset = 0): Promise<CallCost[]> {
   const rows = (await pool.query(`select u.created_at, t.name as business, ct.phone, c.status, u.raw_seconds, u.provider_cost_paise::float as cost, u.amount_paise::float as charged,
       u.cost_parts->>'voices' as voices, u.cost_parts is not null as split, ${part("stt")}::float as stt,
-      (${part("sarvamVoice")} + ${part("plivoVoice")})::float as voice, ${part("ai")}::float as ai, ${part("phone")}::float as line,
+      (${part("sarvamVoice")} + ${part("plivoVoice")} + ${part("elevenVoice")})::float as voice, ${part("ai")}::float as ai, ${part("phone")}::float as line,
       ${SARVAM}::float as sarvam, ${PLIVO}::float as plivo
     ${CALLS.replace("join tenants t on t.id = u.tenant_id", "join tenants t on t.id = u.tenant_id left join contacts ct on ct.id = c.contact_id")}
     order by u.created_at desc, u.id limit $4 offset $5`, [r.from, r.to, r.tenantId, limit, offset])).rows;

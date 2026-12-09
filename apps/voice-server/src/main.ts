@@ -4,7 +4,8 @@ import { PlivoTts, SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-eng
 import { createVoiceServer } from "./server";
 import { SarvamSttStream } from "./sarvam-stt-stream";
 import { SarvamTtsStream } from "./sarvam-stream";
-import { routedTts } from "./tts";
+import { ElevenLabsTts, ElevenLabsTtsStream } from "./elevenlabs";
+import { routedTts, routedTtsStream } from "./tts";
 
 // One call's stray failure must never take down the server and every other call on it.
 process.on("unhandledRejection", (e) => console.error("unhandled rejection", e instanceof Error ? e.stack : e));
@@ -26,6 +27,8 @@ if (missing.length) {
   const pace = Number(env.VOICE_TTS_PACE) || undefined;
   // Plivo speaks (cheaper); VOICE_TTS_PROVIDER=sarvam turns that off.
   const koyal = plivo && env.VOICE_TTS_PROVIDER !== "sarvam" ? new PlivoTts({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace }) : undefined;
+  // ElevenLabs voices are offered to agents; without this key they are spoken by a Sarvam voice of the same gender.
+  const eleven = env.ELEVENLABS_API_KEY ? { apiKey: env.ELEVENLABS_API_KEY, model: env.ELEVENLABS_MODEL || undefined } : undefined;
   const srv = createVoiceServer({
     secret: env.WEBHOOK_SIGNING_SECRET!, publicUrl: env.VOICE_SERVER_PUBLIC_URL!,
     resultWebhookUrl: env.RESULT_WEBHOOK_URL!, // https://<app>/api/webhooks/voice/engine
@@ -33,10 +36,10 @@ if (missing.length) {
     log: (m, x) => console.log(m, x ?? ""),
     providersFor: () => ({
       stt: new SarvamStt({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE, timeoutMs: 20_000 }),
-      tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? "")),
+      tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? ""), eleven ? new ElevenLabsTts({ ...eleven, timeoutMs: 15_000 }) : undefined),
       // Live voice: only used by agents that have it switched on; the rest never open this connection.
       sttStream: new SarvamSttStream({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE }),
-      ttsStream: new SarvamTtsStream({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, connectTimeoutMs: 2500 }),
+      ttsStream: routedTtsStream(new SarvamTtsStream({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, connectTimeoutMs: 2500 }), eleven ? new ElevenLabsTtsStream(eleven) : undefined),
       chat: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
       // The answers to a long questionnaire were cut off at the spoken-reply limit, and the whole call was lost.
       notes: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 }),

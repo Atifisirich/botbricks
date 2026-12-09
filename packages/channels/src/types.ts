@@ -3,7 +3,7 @@ export type ChannelKind = "voice" | "whatsapp" | "gbp" | "web_chat" | "instagram
 export interface Turn { role: "agent" | "user" | "system"; text: string; at: string }
 export interface UsageReport { unit: "minute" | "conversation" | "message"; rawSeconds: number; connected: boolean; providerCostPaise: number; costParts?: CostParts }
 /** What a call cost the platform, in paise, by item. stt, sarvamVoice and ai are paid to Sarvam; plivoVoice and phone to Plivo. */
-export interface CostParts { stt: number; sarvamVoice: number; plivoVoice: number; ai: number; phone: number; voices: "sarvam" | "plivo" }
+export interface CostParts { stt: number; sarvamVoice: number; plivoVoice: number; /** Paid to ElevenLabs. */ elevenVoice?: number; ai: number; phone: number; voices: "sarvam" | "plivo" | "eleven" }
 export interface ConversationResult {
   providerRef: string; status: "completed" | "failed" | "no_answer" | "busy" | "voicemail";
   turns: Turn[]; extracted: Record<string, unknown>; outcome?: string; sentiment?: number; summary?: string;

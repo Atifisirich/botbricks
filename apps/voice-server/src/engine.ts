@@ -5,7 +5,7 @@
  */
 import { englishNumbers, sayNames } from "./numbers";
 import {
-  flashVoiceFor, isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, UNCLEAR, voiceForLanguage,
+  ELEVEN_PREFIX, flashVoiceFor, isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, UNCLEAR, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
@@ -434,6 +434,7 @@ export class CallEngine {
   }
   private count(speaker: string, text: string): void {
     if (speaker.startsWith(KOYAL_PREFIX)) this.usage.ttsKoyalChars += text.length;
+    else if (speaker.startsWith(ELEVEN_PREFIX)) this.usage.ttsElevenChars += text.length;
     // "multi:" voices are spoken by bulbul:v4-flash now, at its price.
     else this.usage.ttsChars += text.length;
   }
@@ -686,9 +687,11 @@ export class CallEngine {
       ...(ext?.summary ? { summary: ext.summary } : notesFailed ? { summary: "The notes for this call could not be written. Please listen to the call." } : {}),
       usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round(cost.total * 100),
         // Rupees to paise. Female Telugu and "automatic" calls can mix suppliers, so the voices label follows what spoke most.
-        costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),
+        costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo - cost.ttsEleven) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),
+          ...(this.usage.ttsElevenChars ? { elevenVoice: Math.round(cost.ttsEleven * 100) } : {}),
           ai: Math.round(cost.llm * 100), phone: Math.round(cost.phone * 100),
-          voices: this.usage.ttsKoyalChars >= this.usage.ttsChars + this.usage.ttsMultiChars ? "plivo" : "sarvam" } },
+          voices: this.usage.ttsElevenChars > this.usage.ttsChars + this.usage.ttsMultiChars && this.usage.ttsElevenChars >= this.usage.ttsKoyalChars ? "eleven"
+            : this.usage.ttsKoyalChars >= this.usage.ttsChars + this.usage.ttsMultiChars ? "plivo" : "sarvam" } },
       startedAt: new Date(startedAtMs).toISOString(), endedAt: new Date(endedAtMs).toISOString(),
     };
     const end: CallEnd = { result, doNotContact: this.doNotContact, reason };
