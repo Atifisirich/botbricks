@@ -110,7 +110,8 @@ export async function applyProposalAction(agentId: string, patch: Proposal["patc
   try {
     const r = await applyProposal(await ctx(), agentId, patch);
     revalidatePath(`/agents/${agentId}`); revalidatePath("/agents");
-    return { ok: true, message: r.newVersion ? `Saved as version ${r.version}. Running campaigns keep their current version.` : "Saved. Now make a test call before switching it on." };
+    const note = r.dashboard ? " The dashboard design is updated as a draft: check it on the Dashboard tab." : "";
+    return { ok: true, message: (r.newVersion ? `Saved as version ${r.version}. Running campaigns keep their current version.` : "Saved. Now make a test call before switching it on.") + note };
   } catch (e) { return { ok: false, message: plain(e) }; }
 }
 

@@ -58,7 +58,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const tried = (await query<{ n: number }>("select count(*)::int n from conversations where tenant_id=$1 and agent_id=$2", [s.tenantId, agent.id]))[0]?.n ?? 0;
   const tab: AgentTab = AGENT_TABS.some(t => t[0] === sp.tab) ? sp.tab as AgentTab : "script";
   const closed = c.outcomes.filter(o => ruleFor(o, c.resultRules).group === "closed");
-  const answers = [...agent.fields.map(f => ({ key: f.key, label: f.label, type: f.type })), ...initial.details.map(d => ({ key: d.key, label: d.label, type: "text" }))]
+  const answers = [...agent.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.options })), ...initial.details.map(d => ({ key: d.key, label: d.label, type: "text" }))]
     .filter((x, i, all) => x.key && all.findIndex(y => y.key === x.key) === i);
   const badge = agent.status === "active" ? "bg-green-100 text-green-800" : agent.status === "paused" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
   return (

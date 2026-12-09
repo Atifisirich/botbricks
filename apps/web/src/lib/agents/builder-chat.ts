@@ -8,7 +8,8 @@ import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
 import { getWallet } from "../campaigns/service";
 import { pool } from "../db";
 import { context, countUse, data, lines, list, parseJson, racingAsk, str, type Ask } from "./assistant";
-import { actRank, chartsFor, sampleSheet, type DashboardPlan } from "./constants";
+import { actRank, chartsFor, sampleSheet, shortLabel, type DashboardPlan } from "./constants";
+import { syncPlan } from "../dashboards/design";
 import { AppError, assertCanWrite, FIELD_KEY_RE, FIELD_TYPES, LANGUAGES, VOICEMAIL_LABELS, VOICEMAIL_MODES, MAX_DURATION_MAX, MAX_DURATION_MIN, normalizeAgentInput, slugifyKey,
   type AgentInput, type FieldType, type LanguageCode, type VoicemailMode } from "./schema";
 import { getAgent, listVoices, providerLanguages, saveAgent, type AgentDetail, type Ctx } from "./store";
@@ -316,7 +317,7 @@ export async function chatTurn(ctx: Ctx, agentId: string, messages: ChatMessage[
 }
 
 /** Save what the person accepted. */
-export async function applyProposal(ctx: Ctx, agentId: string, patch: Patch): Promise<{ version: number; newVersion: boolean }> {
+export async function applyProposal(ctx: Ctx, agentId: string, patch: Patch): Promise<{ version: number; newVersion: boolean; dashboard: boolean }> {
   assertCanWrite(ctx.role);
   const agent = await load(ctx, agentId);
   const clean = cleanPatch(patch, editable(agent), await voiceChoices(ctx.tenantId));
@@ -324,8 +325,13 @@ export async function applyProposal(ctx: Ctx, agentId: string, patch: Patch): Pr
   // A new agent has no voice yet and cannot be switched on without one.
   const voiceId = agent.config.voiceId || (await listVoices(ctx.tenantId))[0]?.id;
   const saved = await saveAgent(ctx, agentId, merged(agent, clean, voiceId));
+  if (clean.dashboard) {
+    const after = await load(ctx, agentId);
+    const names = Object.fromEntries([...after.fields.map(f => [f.key, shortLabel(f.label)]), ...(after.config.details ?? []).map(d => [d.key, shortLabel(d.label)])]);
+    await syncPlan(pool, ctx.tenantId, agentId, clean.dashboard, names);
+  }
   // The page counts these, so the form below reloads with the new values.
   await pool.query("insert into audit_logs(tenant_id,actor_id,action,target_type,target_id,meta) values ($1,$2,'agent.ai_apply','agent',$3,$4)",
     [ctx.tenantId, ctx.userId, agentId, JSON.stringify({ parts: Object.keys(clean), version: saved.version })]);
-  return saved;
+  return { ...saved, dashboard: !!clean.dashboard };
 }
