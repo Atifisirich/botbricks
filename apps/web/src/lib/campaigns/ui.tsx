@@ -15,7 +15,6 @@ const NAV = [
   { href: "/contacts", label: "Contacts" },
   { href: "/contacts/dnc", label: "Do not contact" },
   { href: "/campaigns", label: "Campaigns" },
-  { href: "/results", label: "Results" },
   { href: "/settings/integrations", label: "Integrations" },
 ];
 

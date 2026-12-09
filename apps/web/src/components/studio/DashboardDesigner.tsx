@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import type { Board } from "@/lib/dashboards/board";
+import { boardProblems, samplePeople, splitCounts, type Board } from "@/lib/dashboards/board";
 import { saveDashboardAction, publishDashboardAction } from "@/app/studio/actions";
 
-interface Pick { key: string; label: string }
+interface Pick { key: string; label: string; type?: string; options?: string[] }
 const field = "input";
 
 /** Design what the business sees after the calls: lists, ticks, charts and what each row shows. Saved as a draft. */
@@ -25,8 +25,17 @@ export default function DashboardDesigner({ agentId, initial, suggestion, outcom
   const setSplit = (i: number, patch: Partial<Board["splits"][number]>) => set("splits", b.splits.map((s, j) => j === i ? { ...s, ...patch } : s));
   const clean: Board = { ...b, order, marks: b.marks.filter(m => m.trim()), splits: b.splits.filter(s => s.key && s.label.trim()) };
 
+  const problems = boardProblems(b, outcomes, answers.map(a => a.key));
+  const sample = samplePeople([...order, ...closed], answers);
+  const sampleBy = (o: string) => sample.filter(p => p.result === o);
   return (
     <div className="space-y-5">
+      {problems.length > 0 && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">This dashboard no longer matches the agent</p>
+          <ul className="mt-1 list-disc pl-5">{problems.map(t => <li key={t}>{t}</li>)}</ul>
+          <p className="mt-1">Change or remove these below, then save.</p>
+        </div>)}
       <section className="card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="card-title">What is this dashboard for?</h2>
@@ -52,7 +61,14 @@ export default function DashboardDesigner({ agentId, initial, suggestion, outcom
               <div className="flex flex-wrap items-center gap-2">
                 <span className="w-6 text-sm tabular-nums text-slate-500">{i + 1}.</span>
                 <input className={field + " min-w-[10rem] flex-1"} aria-label={`Name of the list for ${o}`} value={b.labels[o] ?? ""} maxLength={60} placeholder={o}
-                  onChange={e => set("labels", { ...b.labels, ...(e.target.value ? { [o]: e.target.value } : {}) } as Record<string, string>)} />
+                  onChange={e => {
+                    const was = shown(o), next = e.target.value || o, labels = { ...b.labels } as Record<string, string>;
+                    if (e.target.value) labels[o] = e.target.value; else delete labels[o];
+                    const notes = { ...b.notes };
+                    // The notes belong to the list, so they follow it when it is renamed.
+                    if (notes[was] && was !== next) { notes[next] = { ...notes[next], ...notes[was] }; delete notes[was]; }
+                    setB(p => ({ ...p, labels, notes }));
+                  }} />
                 <button type="button" className="rounded border border-slate-300 px-2 py-1 text-sm disabled:opacity-40" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${shown(o)} up`}>Up</button>
                 <button type="button" className="rounded border border-slate-300 px-2 py-1 text-sm disabled:opacity-40" disabled={i === order.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${shown(o)} down`}>Down</button>
               </div>
@@ -116,6 +132,25 @@ export default function DashboardDesigner({ agentId, initial, suggestion, outcom
         {clean.splits.length > 0 && <p className="text-sm"><b>Charts:</b> {clean.splits.map(s => s.label).join(", ")}.</p>}
         {clean.eventName && clean.eventDate && <p className="text-sm"><b>Key date:</b> {clean.eventName}, {clean.eventDate}.</p>}
         <p className="mt-2 text-sm text-slate-600">After saving, open the test dashboard to see it with real test calls.</p>
+      </section>
+
+      <section className="card" aria-labelledby="sample-h">
+        <h2 id="sample-h" className="card-title">Preview with made-up people</h2>
+        <p className="mt-1 text-sm text-slate-600">The numbers and answers below are invented, only to show the layout. Nothing here is saved or called.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {order.map(o => { const who = sampleBy(o), p = who[0]; return (
+            <div key={o} className="rounded-xl border border-slate-200 p-3">
+              <p className="flex items-center justify-between gap-2 font-semibold">{shown(o)}<span className="rounded-full bg-slate-100 px-2 text-sm tabular-nums">{who.length}</span></p>
+              {b.notes[shown(o)]?.todo && <p className="text-xs text-slate-500">{b.notes[shown(o)]!.todo}</p>}
+              {p && <p className="mt-2 text-sm"><b>{p.name}</b>{(rowAll ? answers : answers.filter(a => b.row.includes(a.key))).slice(0, 4).map(a => <span key={a.key} className="block text-slate-600">{a.label}: {p.values[a.key]}</span>)}</p>}
+              {marks.some(m => m.trim()) && <p className="mt-2 flex flex-wrap gap-1">{b.marks.map(m => <span key={m} className="rounded border border-slate-300 px-1.5 text-xs">{m}</span>)}</p>}
+            </div>); })}
+        </div>
+        {closed.length > 0 && <p className="mt-2 text-sm text-slate-600">Closed: {closed.map(o => `${o} (${sampleBy(o).length})`).join(", ")}</p>}
+        {clean.splits.map(s => (
+          <div key={s.key + s.label} className="mt-3"><p className="text-sm font-semibold">{s.label}</p>
+            <ul className="mt-1 space-y-1">{splitCounts(s, sample.map(p => p.values[s.key])).map(r => (
+              <li key={r.value} className="flex items-center gap-2 text-sm"><span className="w-32 truncate">{r.value}</span><span className="h-2 rounded bg-brand" style={{ width: `${r.count * 24}px` }} /><span className="tabular-nums text-slate-500">{r.count}</span></li>))}</ul></div>))}
       </section>
 
       {!readOnly && (

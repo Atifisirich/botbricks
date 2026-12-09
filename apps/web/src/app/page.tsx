@@ -100,7 +100,7 @@ export default async function Home() {
           <h2 className="stat-label">Wallet balance</h2>
           <p className="stat-value" data-testid="wallet-balance">{data.wallet ? formatInr(data.wallet.balancePaise) : "Not set up"}</p>
         </Link>}
-        <Link href="/results" className="card card-hover block"><h2 className="stat-label">Calls so far</h2><p className="stat-value">{data.counts.calls.toLocaleString("en-IN")}</p></Link>
+        <Link href="/campaigns" className="card card-hover block"><h2 className="stat-label">Calls so far</h2><p className="stat-value">{data.counts.calls.toLocaleString("en-IN")}</p></Link>
         <Link href="/contacts" className="card card-hover block"><h2 className="stat-label">Contacts</h2><p className="stat-value">{data.counts.contacts.toLocaleString("en-IN")}</p></Link>
       </section>
 
@@ -130,7 +130,7 @@ export default async function Home() {
         </section>
 
         <section aria-labelledby="recent" className="card">
-          <div className="flex items-center justify-between"><h2 id="recent" className="card-title">Recent calls</h2><Link href="/results" className="text-sm text-brand hover:underline">All results</Link></div>
+          <div className="flex items-center justify-between"><h2 id="recent" className="card-title">Recent calls</h2><Link href="/campaigns" className="text-sm text-brand hover:underline">All campaigns</Link></div>
           {data.recentResults.length === 0 ? (
             <div className="empty mt-3"><p className="font-medium">No calls yet</p><p className="mt-1 text-sm text-slate-600">Results appear here as soon as a call finishes, including test calls.</p></div>
           ) : (

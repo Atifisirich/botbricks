@@ -28,7 +28,6 @@ export default async function CampaignPage({ params, searchParams }: { params: P
       subtitle={<><StatusBadge status={status} /> <span className="ml-2">Agent {c.agent_name} (v{c.agent_version}) · List {c.list_name}</span></>}
       actions={<>
         <Link className={btn} href={`/campaigns/${id}/dashboard`}>Dashboard</Link>
-        <Link className={btnGhost} href={`/results/campaign/${id}`}>View results</Link>
         {canWrite && (status === "draft" || status === "scheduled") && <Ctl action="start" label="Start" cls={btn} />}
         {canWrite && status === "running" && <Ctl action="pause" label="Pause" cls={btnGhost} />}
         {canWrite && status === "paused" && <Ctl action="resume" label="Resume" cls={btn} />}

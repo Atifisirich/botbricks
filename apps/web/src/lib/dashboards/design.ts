@@ -27,6 +27,19 @@ export async function publishDesign(db: Db, ctx: Ctx, agentId: string): Promise<
   await audit(db, ctx, "agent.dashboard_publish", "agent", agentId, {});
 }
 
+/**
+ * The AI writes a goal and a few answers to chart. The designer is what the dashboard really follows, so carry them across:
+ * the goal, and the charts (keeping the title and ranges of a chart that stays).
+ */
+export async function syncPlan(q: Q, tenantId: string, agentId: string, plan: { goal: string; breakdowns: string[] }, names: Record<string, string>): Promise<void> {
+  const r = (await q.query("select board, board_draft from agents where id=$1 and tenant_id=$2", [agentId, tenantId])).rows[0];
+  if (!r) return;
+  const board = readBoard(r.board_draft ?? r.board);
+  const kept = new Map(board.splits.map(s => [s.key, s]));
+  const splits = plan.breakdowns.filter(k => names[k]).slice(0, 4).map(k => kept.get(k) ?? { key: k, label: names[k]! });
+  await q.query("update agents set board_draft=$3 where id=$1 and tenant_id=$2", [agentId, tenantId, JSON.stringify({ ...board, goal: plan.goal || board.goal, splits })]);
+}
+
 /** A sensible first dashboard from what the agent already notes, for the designer's "Suggest" button. */
 export function suggestBoard(outcomes: string[], isClosed: (o: string) => boolean, fields: { key: string; label: string; type: string }[], goal?: string): Board {
   const open = outcomes.filter(o => !isClosed(o));

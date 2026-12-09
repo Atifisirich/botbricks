@@ -78,3 +78,25 @@ export function splitCounts(split: Split, answers: (string | undefined)[]): Coun
   const rows = [...counts].map(([value, count]) => ({ value, count }));
   return [...rows.filter(r => r.value !== "Not known"), ...rows.filter(r => r.value === "Not known")];
 }
+
+/** What is wrong between a dashboard design and the agent it belongs to, in plain words. Empty when they match. */
+export function boardProblems(b: Board, outcomes: string[], answerKeys: string[]): string[] {
+  const out: string[] = [], keys = new Set(answerKeys), has = new Set(outcomes);
+  for (const o of b.order) if (!has.has(o)) out.push(`The list "${b.labels[o] || o}" is for a result the agent no longer has.`);
+  if (b.yes && !has.has(b.yes)) out.push(`"Said yes" points to "${b.yes}", which the agent no longer has.`);
+  for (const s of b.splits) if (s.key && !keys.has(s.key)) out.push(`The chart "${s.label}" needs an answer the agent no longer notes.`);
+  for (const k of b.row) if (!keys.has(k)) out.push("A person's row shows an answer the agent no longer notes.");
+  return [...new Set(out)];
+}
+
+export interface SampleAnswer { key: string; label: string; type?: string; options?: string[] }
+export interface SamplePerson { name: string; result: string; values: Record<string, string> }
+/** Made-up people so a dashboard can be judged before any call: every list gets at least one. */
+export function samplePeople(lists: string[], answers: SampleAnswer[]): SamplePerson[] {
+  const n = Math.max(8, lists.length);
+  return Array.from({ length: n }, (_, i) => ({
+    name: `Sample person ${i + 1}`, result: lists.length ? lists[i % lists.length]! : "",
+    values: Object.fromEntries(answers.map(a => [a.key,
+      a.type === "choice" && a.options?.length ? a.options[(i * 2 + 1) % a.options.length]! : a.type === "yes_no" ? (i % 3 ? "Yes" : "No") : a.type === "rating" ? String(1 + ((i * 2) % 5)) : a.type === "number" ? String(2 + i) : "A short sample answer"])),
+  }));
+}
