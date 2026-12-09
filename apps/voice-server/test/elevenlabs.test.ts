@@ -4,24 +4,6 @@ import { ELEVEN_MODEL, ElevenLabsTts, ElevenLabsTtsStream } from "../src/elevenl
 import { backupVoiceFor, flashVoiceFor } from "@botbricks/channels";
 import { routedTts, routedTtsStream } from "../src/tts";
 
-describe("ElevenLabsTts", () => {
-  it("asks v4 Turbo for bare 16 kHz samples in the call's language", async () => {
-    const calls: { url: string; init: RequestInit }[] = [];
-    const fetchImpl = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return new Response(new Uint8Array([1, 0, 2, 0, 3, 0])); }) as unknown as typeof fetch;
-    const pcm = await new ElevenLabsTts({ apiKey: "k", fetchImpl }).synthesize("Hello there.", { language: "hi-IN", speaker: "voice1", rate: 16000, tune: { expressiveness: 0.7 } });
-    expect([...pcm]).toEqual([1, 2, 3]);
-    expect(calls[0]!.url).toBe("https://api.elevenlabs.io/v1/text-to-dialogue?output_format=pcm_16000");
-    expect((calls[0]!.init.headers as Record<string, string>)["xi-api-key"]).toBe("k");
-    const body = JSON.parse(String(calls[0]!.init.body));
-    expect(body).toMatchObject({ inputs: [{ text: "Hello there.", voice_id: "voice1" }], model_id: ELEVEN_MODEL, language_code: "hi" });
-    expect(body.settings.stability).toBeCloseTo(0.3);
-  });
-  it("throws on a refusal so the call can use another voice", async () => {
-    const fetchImpl = (async () => new Response("bad voice", { status: 422 })) as unknown as typeof fetch;
-    await expect(new ElevenLabsTts({ apiKey: "k", fetchImpl }).synthesize("Hi", { language: "en-IN", speaker: "x", rate: 16000 })).rejects.toThrow(/422/);
-  });
-});
-
 class FakeSocket extends EventEmitter {
   static last: FakeSocket; readyState = 0; sent: Record<string, unknown>[] = []; url: string; headers: Record<string, string>; closed = false;
   constructor(url: string, o: { headers: Record<string, string> }) { super(); this.url = url; this.headers = o.headers; FakeSocket.last = this; }
@@ -64,6 +46,29 @@ describe("ElevenLabsTtsStream", () => {
     const { s, got } = make(); s.push("Hi");
     await vi.advanceTimersByTimeAsync(2600);
     expect(got.fail).toHaveLength(1);
+  });
+});
+
+describe("ElevenLabsTts (one line over the live connection)", () => {
+  it("sends the line, closes the turn, and returns the samples", async () => {
+    const p = new ElevenLabsTts({ apiKey: "k", socketImpl: FakeSocket as never }).synthesize("Hello there.", { language: "hi-IN", speaker: "voice1", rate: 16000, tune: { expressiveness: 0.7 } });
+    const sock = FakeSocket.last;
+    expect(sock.url).toContain(`model_id=${ELEVEN_MODEL}`);
+    expect(sock.url).toContain("language_code=hi");
+    sock.open();
+    expect(sock.sent[0]).toMatchObject({ voices: ["voice1"] });
+    expect((sock.sent[0] as { voice_settings: { stability: number } }).voice_settings.stability).toBeCloseTo(0.3);
+    expect(sock.sent.slice(1)).toEqual([{ inputs: [{ text: "Hello there. ", voice_id: "voice1" }] }, { close_socket: true }]);
+    sock.say({ audio: Buffer.from([1, 0, 2, 0]).toString("base64") });
+    sock.say({ audio: Buffer.from([3, 0]).toString("base64") });
+    sock.say({ is_final: true });
+    expect([...(await p)]).toEqual([1, 2, 3]);
+  });
+  it("throws on a refusal so the call can use another voice", async () => {
+    const p = new ElevenLabsTts({ apiKey: "k", socketImpl: FakeSocket as never }).synthesize("Hi", { language: "en-IN", speaker: "x", rate: 16000 });
+    const sock = FakeSocket.last; sock.open();
+    sock.say({ error: "voice_not_found", message: "no such voice", code: 1008 });
+    await expect(p).rejects.toThrow(/voice_not_found/);
   });
 });
 

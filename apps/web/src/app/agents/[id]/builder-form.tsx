@@ -79,6 +79,18 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(""), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
   const mixed = new Set(v.languages.map(l => voiceOptions?.[l]?.find(o => o.id === v.languageVoices[l])?.gender).filter(Boolean)).size > 1;
+  // ElevenLabs is its own choice of provider: one premium voice speaks every language, never mixed with the standard voices.
+  const isEleven = (id?: string) => !!id?.startsWith("eleven:");
+  const [provider, setProvider] = useState<"standard" | "eleven">(Object.values(initial.languageVoices).some(isEleven) ? "eleven" : "standard");
+  const elevenChoices = (voiceOptions?.[v.languages[0] ?? "en"] ?? []).filter(o => isEleven(o.id) && v.languages.every(l => voiceOptions?.[l]?.some(x => x.id === o.id)));
+  const elevenPicked = v.languages.map(l => v.languageVoices[l]).find(isEleven);
+  const elevenMissing = provider === "eleven" && elevenPicked ? v.languages.filter(l => v.languageVoices[l] !== elevenPicked) : [];
+  const chooseProvider = (p: "standard" | "eleven") => {
+    setProvider(p);
+    // Leaving ElevenLabs drops its voices, so the standard ones (or Automatic) speak again.
+    if (p === "standard") set("languageVoices", Object.fromEntries(Object.entries(v.languageVoices).filter(([, id]) => !isEleven(id))));
+  };
+  const pickEleven = (id: string) => set("languageVoices", id ? Object.fromEntries(v.languages.map(l => [l, id])) : Object.fromEntries(Object.entries(v.languageVoices).filter(([, x]) => !isEleven(x))));
   const hear = async (heard: string) => {
     setHearing(heard); setHearError("");
     const text = heard === v.languages[0] && v.openingLine.trim() ? fillPlaceholders(v.openingLine, previewVars) : SAMPLE[heard] ?? SAMPLE.en!;
@@ -138,8 +150,36 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             {voiceOptions ? (
               <div className="space-y-3">
-                {v.languages.map(l => {
-                  const opts = voiceOptions[l] ?? [], name = LANGUAGES.find(x => x.code === l)?.label;
+                <fieldset>
+                  <legend className={label}>Voice provider</legend>
+                  <div className="mt-1 inline-flex rounded-md border border-slate-300 p-0.5" role="radiogroup">
+                    {([["standard", "Standard voices"], ["eleven", "ElevenLabs (premium)"]] as const).map(([k, t]) => (
+                      <button key={k} type="button" role="radio" aria-checked={provider === k} onClick={() => chooseProvider(k)}
+                        className={`rounded px-3 py-1.5 text-sm ${provider === k ? "bg-brand text-white" : "text-slate-700 hover:bg-slate-50"}`}>{t}</button>
+                    ))}
+                  </div>
+                </fieldset>
+                {provider === "eleven" ? (
+                  <div>
+                    <label className={label} htmlFor="voice-eleven">ElevenLabs voice</label>
+                    <select id="voice-eleven" className={input} value={elevenPicked ?? ""} onChange={e => pickEleven(e.target.value)}>
+                      <option value="">Choose a voice…</option>
+                      {(["female", "male"] as const).filter(g => elevenChoices.some(o => o.gender === g)).map(g => (
+                        <optgroup key={g} label={g === "female" ? "Female" : "Male"}>
+                          {elevenChoices.filter(o => o.gender === g).map(o => <option key={o.id} value={o.id}>{o.name.replace(" (premium)", "")}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than the standard voices. If ElevenLabs cannot be reached on a call, a standard voice of the same gender takes over.</p>
+                    {elevenMissing.length > 0 && <p className="mt-1 text-xs text-amber-700">Not set for {elevenMissing.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}: choose the voice again.</p>}
+                    {elevenPicked && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {v.languages.map(l => <button key={l} type="button" disabled={hearing !== ""} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : `Hear it in ${LANGUAGES.find(x => x.code === l)?.label}`}</button>)}
+                      </div>
+                    )}
+                  </div>
+                ) : v.languages.map(l => {
+                  const opts = (voiceOptions[l] ?? []).filter(o => !isEleven(o.id)), name = LANGUAGES.find(x => x.code === l)?.label;
                   const picked = opts.find(o => o.id === v.languageVoices[l]);
                   // One voice can have several speaking styles: choose the person first, then the style.
                   const styles = picked ? opts.filter(o => o.name === picked.name) : [];
