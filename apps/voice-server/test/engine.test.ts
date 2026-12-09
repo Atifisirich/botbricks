@@ -426,3 +426,10 @@ describe("a question is waited for", () => {
     await engine.end("remote_hangup");
   });
 });
+
+describe("names the voice must say as one word", () => {
+  it("writes WhatsApp as one plain word", async () => {
+    const { sayNames } = await import("../src/numbers");
+    expect(sayNames("I can send it on WhatsApp. Is this number on Whats App?")).toBe("I can send it on whatsapp. Is this number on whatsapp?");
+  });
+});

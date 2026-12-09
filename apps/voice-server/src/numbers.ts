@@ -33,3 +33,8 @@ export function englishNumbers(text: string, lang: string): string {
     return words(n);
   });
 }
+
+/** Brand and app names the voice reads in pieces ("whats" "app") when written in camel case: write them as one plain word. */
+export function sayNames(text: string): string {
+  return text.replace(/whats\s?app/gi, "whatsapp");
+}

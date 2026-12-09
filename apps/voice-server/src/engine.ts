@@ -3,7 +3,7 @@
  * sentence by sentence), but driven by raw 16 kHz 16-bit frames with VAD and barge-in instead of browser uploads, and
  * working for any tenant agent. Transport-agnostic: the WebSocket glue lives in server.ts.
  */
-import { englishNumbers } from "./numbers";
+import { englishNumbers, sayNames } from "./numbers";
 import {
   isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, UNCLEAR, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
@@ -85,7 +85,7 @@ export async function speakLine(providers: VoiceProviders, ctx: CallContext, tex
   const own = !chosen || chosen === SARVAM_DEFAULT_VOICE_ID ? undefined : chosen;
   // VOICE_TTS_SPEAKER_<LANG> overrides the automatic voice for a language, e.g. _HI.
   const speaker = ctx.agent.languageVoices?.[lang] || (!own && process.env[`VOICE_TTS_SPEAKER_${lang.toUpperCase()}`]) || voiceForLanguage(own, lang, ctx.agent.languages);
-  const said = englishNumbers(text, lang);
+  const said = sayNames(englishNumbers(text, lang));
   const speak = (s: string) => providers.tts.synthesize(said, { language: langCode(lang), speaker: s, rate: RATE, tune: ctx.agent.voiceTuning }, signal);
   const pcm = await speak(speaker).catch((e: unknown) => {
     // A voice the model does not know must not silence the call: use the model's own default.
