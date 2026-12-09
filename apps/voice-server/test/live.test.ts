@@ -44,7 +44,7 @@ describe("live voice", () => {
     await say(engine); t.frames.length = 0; await tick(3000);
     expect(stream.log.sessions).toBe(1);
     expect(stream.log.texts).toEqual(["Great!", "The test is on Sunday.", "Would that be okay?"]);
-    expect(stream.log.flushes).toBeGreaterThanOrEqual(1);
+    expect(stream.log.flushes).toBe(0); // continuous: no sentence is sent off on its own
     expect(f.spoken.length).toBe(opening); // no sentence-by-sentence voice for the reply
     expect(t.frames.length).toBeGreaterThan(100);
     const last = engine.transcript.filter((x) => x.role === "agent").pop()!;

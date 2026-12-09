@@ -570,9 +570,8 @@ export class CallEngine {
       texts.push(text);
       this.count(speaker, text);
       if (spoken.turn) spoken.turn.text += " " + text;
+      // One continuous stream: every sentence joins the same flow and Sarvam decides where to break, so the whole reply keeps one tone.
       session.push(sayNames(englishNumbers(text, lang)));
-      // The first sentence goes out on its own so she starts talking at once; the rest follow as one piece.
-      if (texts.length === 1) session.flush();
     };
     live.finish = () => session.finish();
     live.close = () => session.close();
