@@ -896,3 +896,12 @@ create index build_requests_tenant on build_requests (tenant_id, created_at desc
 alter table build_requests enable row level security;
 create policy member_read on build_requests for select using (is_member(tenant_id) or is_platform_admin());
 create policy platform_write on build_requests for all using (is_platform_admin()) with check (is_platform_admin());
+-- supabase/migrations/0039_follow_up_board.sql
+-- The campaign dashboard as a follow-up board. Unqualified names on purpose (see scripts/build-botbricks-schema.sh).
+
+-- How one agent's board reads (list names, plain explanations, staff ticks, splits). Presentation only: it never changes
+-- what the agent says, so it needs no new version and no approval.
+alter table agents add column board jsonb;
+
+-- Ticks staff put on a person, e.g. "Link sent".
+alter table campaign_contacts add column marks text[] not null default '{}';

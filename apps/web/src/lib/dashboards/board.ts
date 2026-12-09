@@ -1,0 +1,62 @@
+/** Per-agent settings of the follow-up board, kept in agents.board. Everything is optional; unknown shapes are ignored. */
+export interface Split { key: string; label: string; bands?: [label: string, from: number, to: number][] }
+export interface Board {
+  eventName?: string;
+  /** YYYY-MM-DD, India time. */
+  eventDate?: string;
+  /** The result that counts as "said yes". */
+  yes?: string;
+  /** Ticks staff can put on a person, in the order they happen. */
+  marks: string[];
+  /** A tick that finishes the person: they move to a closed list of the same name. */
+  closeMark?: string;
+  /** The order of the to-do lists, by result name. */
+  order: string[];
+  /** Plainer list names, by result name. */
+  labels: Record<string, string>;
+  /** Plain explanations, by list name as shown. */
+  notes: Record<string, { when?: string; todo?: string }>;
+  /** "Said yes" broken down by an answer. */
+  splits: Split[];
+}
+
+const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : []);
+const record = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+export function readBoard(raw: unknown): Board {
+  const r = record(raw);
+  const marks = strings(r.marks).slice(0, 4), closeMark = text(r.closeMark);
+  return {
+    eventName: text(r.eventName), eventDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.eventDate)) ? String(r.eventDate) : undefined, yes: text(r.yes),
+    marks, closeMark: closeMark && marks.includes(closeMark) ? closeMark : undefined, order: strings(r.order),
+    labels: Object.fromEntries(Object.entries(record(r.labels)).flatMap(([k, v]) => (text(v) ? [[k, text(v)!]] : []))),
+    notes: Object.fromEntries(Object.entries(record(r.notes)).map(([k, v]) => [k, { when: text(record(v).when), todo: text(record(v).todo) }])),
+    splits: (Array.isArray(r.splits) ? r.splits : []).flatMap((s): Split[] => {
+      const x = record(s), key = text(x.key), label = text(x.label);
+      if (!key || !label) return [];
+      const bands = (Array.isArray(x.bands) ? x.bands : []).flatMap((b): [string, number, number][] =>
+        Array.isArray(b) && text(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2]) ? [[text(b[0])!, b[1] as number, b[2] as number]] : []);
+      return [{ key, label, ...(bands.length ? { bands } : {}) }];
+    }).slice(0, 4),
+  };
+}
+
+/** Whole days from today (India) to the date; 0 on the day, negative after it. */
+export function daysLeft(date: string, now = new Date()): number {
+  const today = new Date(now.getTime() + 330 * 60000).toISOString().slice(0, 10);
+  return Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
+}
+
+export interface Counted { value: string; count: number }
+/** Counts one answer over the given people. Whoever has no answer is shown as "Not known", so the rows add up. */
+export function splitCounts(split: Split, answers: (string | undefined)[]): Counted[] {
+  const counts = new Map<string, number>((split.bands ?? []).map(b => [b[0], 0]));
+  for (const a of answers) {
+    const n = a === undefined ? NaN : Number.parseFloat(a);
+    const value = !a ? "Not known" : split.bands ? split.bands.find(b => n >= b[1] && n <= b[2])?.[0] ?? "Other" : a;
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  const rows = [...counts].map(([value, count]) => ({ value, count }));
+  return [...rows.filter(r => r.value !== "Not known"), ...rows.filter(r => r.value === "Not known")];
+}

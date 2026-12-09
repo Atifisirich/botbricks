@@ -2,8 +2,9 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { Empty, btn, btnGhost, input } from "@/lib/campaigns/ui";
 import type { Chart } from "@/lib/agents/constants";
-import { GROUPS, filterQuery, tokens, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
-import { correctResultAction, followUpAction } from "./actions";
+import { GROUPS, MAX_CALLS, RECALL_KEYS, canRecall, filterQuery, tokens, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
+import { callAgainAction, correctResultAction, followUpAction, markAction } from "./actions";
+import type { Board } from "@/lib/dashboards/board";
 
 const PAGE = 25;
 // Side by side on a wide screen, two to a row on a phone.
@@ -25,10 +26,13 @@ export function BucketBoard({ base, filter, buckets, people }: { base: string; f
   const sum = (group: GroupKey) => buckets.filter(b => b.group === group).reduce((n, b) => n + b.count, 0);
   const tabs: [string | undefined, string, number][] = [
     [undefined, "To do", waiting.length], ["done", "Done", sum("act") - waiting.length], ["group:no", "Closed", sum("no")],
-    ["group:open", "No answer yet", sum("open")], ["all", "Everyone", people.length],
+    ["group:open", "Still no answer", sum("open")], ["all", "Everyone", people.length],
   ];
   const open = filter.bucket?.startsWith("group:") ? filter.bucket.slice(6) : buckets.find(b => b.key === filter.bucket && b.group !== "act")?.group;
   const inside = buckets.filter(b => b.group === open && b.count > 0);
+  // The three lists that can be called again come first, in the order of how far the call got.
+  const place = (key: string) => { const at = RECALL_KEYS.indexOf(key); return at < 0 ? RECALL_KEYS.length : at; };
+  const unanswered = buckets.filter(b => b.group === "open" && (b.count > 0 || (RECALL_KEYS.includes(b.key) && people.some(p => p.calls > 0)))).sort((a, b) => place(a.key) - place(b.key));
   const chip = (on: boolean) => `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm ${on ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-slate-700 hover:border-brand"}`;
   return (
     <div className="mb-4">
@@ -45,6 +49,22 @@ export function BucketBoard({ base, filter, buckets, people }: { base: string; f
               </Link>);
           })}
         </div>)}
+      {unanswered.length > 0 && (
+        <section aria-label="Still no answer" className="mb-3">
+          <h2 className="mb-1 text-sm font-semibold text-slate-700">Still no answer</h2>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+            {unanswered.map(b => {
+              const callable = people.filter(p => p.bucket === b.key && canRecall(p)).length;
+              return (
+                <Link key={b.key} href={href(b.key)} aria-current={filter.bucket === b.key ? "true" : undefined} title={b.hint}
+                  className={`min-w-0 rounded-xl border-2 bg-white px-3 py-2 shadow-soft transition-colors hover:border-brand ${filter.bucket === b.key ? "border-brand" : "border-transparent"}`}>
+                  <span className="block text-2xl font-semibold tabular-nums">{b.count}</span>
+                  <span className="block text-sm font-medium leading-snug text-slate-700">{b.label}</span>
+                  {callable > 0 && <span className="block text-xs font-semibold text-brand">Call again</span>}
+                </Link>);
+            })}
+          </div>
+        </section>)}
       <nav aria-label="Lists" className="flex flex-wrap gap-2">
         {tabs.map(([key, label, n]) => <Link key={label} href={href(key)} className={chip(filter.bucket === key || (!!key?.startsWith("group:") && open === key.slice(6)))}>{label}<span className="tabular-nums opacity-70">{n}</span></Link>)}
       </nav>
@@ -128,9 +148,11 @@ export function Breakdown({ base, filter, facet, buckets, people }: { base: stri
   );
 }
 
-export function PeopleList({ base, filter, buckets, facets, outcomes, people, page, canWrite, canExport }: {
-  base: string; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean;
+export function PeopleList({ base, campaignId, board, filter, buckets, facets, outcomes, people, page, canWrite, canExport }: {
+  base: string; campaignId: string; board: Board; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean;
 }) {
+  const again = canWrite && !!filter.bucket && RECALL_KEYS.includes(filter.bucket);
+  const callable = again ? people.filter(canRecall).length : 0;
   const bucket = new Map(buckets.map(b => [b.key, b]));
   const searching = !!(filter.q || filter.follow || Object.keys(filter.answers ?? {}).length);
   const picked = filter.bucket === "all" ? "Everyone" : filter.bucket === "done" ? "Done"
@@ -170,6 +192,18 @@ export function PeopleList({ base, filter, buckets, facets, outcomes, people, pa
         {filtered && <Link className="mt-2 inline-block text-sm text-brand" href={`${base}#people`}>Back to my to-do list</Link>}
       </form>
 
+      {again && people.length > 0 && (
+        <form id="again" action={callAgainAction} className="mb-3 rounded-2xl border border-brand/40 bg-white p-4 shadow-soft">
+          <input type="hidden" name="campaign" value={campaignId} /><input type="hidden" name="back" value={self} /><input type="hidden" name="query" value={filterQuery(filter).slice(1)} />
+          <h3 className="font-semibold">Call again</h3>
+          <p className="mt-1 text-sm text-slate-600">{callable} of {people.length} can be called. Each person gets at most {MAX_CALLS} calls, between 9 am and 9 pm. Numbers on the do-not-call list are never called. Calls are charged to your wallet.</p>
+          {callable > 0 && <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" required className="mt-0.5 h-4 w-4" />Yes, make these calls now.</label>}
+          {callable > 0 && <div className="mt-3 flex flex-wrap gap-2">
+            <button name="scope" value="all" className={btn}>Call all {callable} now</button>
+            <button name="scope" value="ticked" className={btnGhost}>Call only the ticked ones</button>
+          </div>}
+        </form>)}
+
       {people.length === 0 ? (
         todo && !filtered ? <Empty title="Nothing to do right now">People who need a follow-up appear here as calls finish.</Empty>
           : <Empty title="No one in this list">{filtered && <Link className="text-brand" href={`${base}#people`}>Back to my to-do list</Link>}</Empty>) : (
@@ -182,14 +216,16 @@ export function PeopleList({ base, filter, buckets, facets, outcomes, people, pa
               <li key={p.contactId} className="grid gap-x-4 gap-y-2 p-4 md:grid-cols-[1fr_auto] md:items-start">
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="break-words font-medium">{p.name}</span>
+                    {again && canRecall(p) && <input type="checkbox" name="cc" value={p.ccId} form="again" aria-label={`Tick ${p.name} to call again`} className="h-4 w-4" />}
+                    <Link className="break-words font-medium text-brand hover:underline" href={`${base}/person/${p.ccId}`}>{p.name}</Link>
                     {b && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${TONE[b.group].pill}`}>{b.label}</span>}
                     {callback && <span className="text-sm font-semibold">{p.callbackTime ? `Time asked: ${p.callbackTime}` : "No time given"}</span>}
                     {p.onDncList && p.bucket !== "dnc" && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">On do-not-call list</span>}
                   </p>
+                  {board.splits.length > 0 && b?.group === "act" && <p className="mt-1 break-words text-sm text-slate-600">{board.splits.map(s => `${s.label}: ${p.values[s.key] ?? "Not known"}`).join(", ")}</p>}
                   {p.said ? <p className="mt-1 break-words text-sm text-slate-800">They said: &ldquo;{p.said}&rdquo;</p>
                     : p.summary ? <p className="mt-1 break-words text-sm text-slate-700">{p.summary}</p> : null}
-                  <p className="mt-1 text-xs text-slate-500">{p.calls ? `${p.calls} ${p.calls === 1 ? "call" : "calls"}, last ${when(p.lastCallAt!)}` : "No calls yet"}</p>
+                  <p className="mt-1 text-xs text-slate-500">{p.calls ? `${p.calls} ${p.calls === 1 ? "call" : "calls"}, last ${when(p.lastCallAt!)}` : "No calls yet"}{again && p.calls >= MAX_CALLS ? `. Already called ${MAX_CALLS} times` : ""}</p>
                   {(info.length > 0 || (p.said && p.summary)) && (
                     <details className="mt-1">
                       <summary className="cursor-pointer text-xs text-brand">More details</summary>
@@ -208,15 +244,16 @@ export function PeopleList({ base, filter, buckets, facets, outcomes, people, pa
                         {p.actioned ? "Done ✓" : "Mark done"}
                       </button>
                     </form>)}
-                  {p.callId && <Link className="px-1 text-sm text-brand" href={`/results/call/${p.callId}`} aria-label={`Open the call with ${p.name}`}>Open call</Link>}
-                  {p.callId && canWrite && outcomes.length > 0 && p.bucket !== "silent" && p.bucket !== "unreached" && p.bucket !== "waiting" && (
+                  {canWrite && (b?.group === "act" || p.marks.length > 0) && p.bucket !== "dnc" && <Ticks board={board} person={p} back={self} />}
+                  <Link className="px-1 text-sm text-brand" href={`${base}/person/${p.ccId}`} aria-label={`All details of ${p.name}`}>All details</Link>
+                  {p.callId && canWrite && outcomes.length > 0 && p.bucket !== "silent" && p.bucket !== "unreached" && p.bucket !== "waiting" && p.bucket !== "marked" && (
                     <details className="w-full md:text-right">
                       <summary className="cursor-pointer text-xs text-brand">Wrong result?</summary>
                       <form action={correctResultAction} className="mt-1 flex gap-2 md:justify-end">
                         <input type="hidden" name="id" value={p.callId} /><input type="hidden" name="back" value={self} />
                         <select name="outcome" required defaultValue="" className="min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm" aria-label={`Correct result for ${p.name}`}>
                           <option value="" disabled>Choose the right one</option>
-                          {outcomes.filter(o => o !== b?.label).map(o => <option key={o} value={o}>{o}</option>)}
+                          {outcomes.filter(o => `o:${o}` !== p.bucket).map(o => <option key={o} value={o}>{board.labels[o] ?? o}</option>)}
                         </select>
                         <button className={btnGhost}>Save</button>
                       </form>
@@ -233,5 +270,21 @@ export function PeopleList({ base, filter, buckets, facets, outcomes, people, pa
           {at < pages ? <Link className={btnGhost} href={`${base}${filterQuery(filter, { page: String(at + 1) })}#people`}>Next</Link> : <span />}
         </nav>)}
     </section>
+  );
+}
+
+/** The staff ticks, e.g. "Link sent". Pressing a ticked one takes it off. */
+export function Ticks({ board, person, back }: { board: Board; person: Person; back: string }) {
+  return (
+    <>
+      {board.marks.map(mark => {
+        const on = person.marks.includes(mark);
+        return (
+          <form key={mark} action={markAction}>
+            <input type="hidden" name="cc" value={person.ccId} /><input type="hidden" name="mark" value={mark} /><input type="hidden" name="on" value={String(!on)} /><input type="hidden" name="back" value={back} />
+            <button aria-pressed={on} className={`rounded-md px-3 py-1.5 text-sm font-medium ring-1 ring-inset ${on ? "bg-green-50 text-green-800 ring-green-200" : "bg-white text-slate-700 ring-slate-300 hover:ring-brand"}`}>{mark}{on ? " ✓" : ""}</button>
+          </form>);
+      })}
+    </>
   );
 }

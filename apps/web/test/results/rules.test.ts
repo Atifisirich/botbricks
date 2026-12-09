@@ -17,6 +17,11 @@ describe("result rules", () => {
     // Whole words only.
     expect(callerSaid("no", said("I know now"))).toBeUndefined();
   });
+  it("never takes a result from an answering machine", () => {
+    const machine = said("When you have finished recording you may hang up.");
+    expect(judgeResult("Do Not Call", undefined, machine, ["Do Not Call"])).toEqual({ outcome: UNCLEAR });
+    expect(judgeResult("Not interested", "you may hang up", machine, OUTCOMES)).toEqual({ outcome: UNCLEAR });
+  });
   it("can be told not to ask for proof", () => {
     expect(judgeResult("Not interested", undefined, [], OUTCOMES, { "Not interested": { group: "closed", when: "x", proof: false } })).toEqual({ outcome: "Not interested" });
   });

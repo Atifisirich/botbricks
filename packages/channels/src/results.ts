@@ -53,13 +53,16 @@ const PUT_OFF = /call|later|busy|after|tomorrow|evening|morning|afternoon|tonigh
 
 export interface Judged { outcome: string; said?: string }
 
+/** Words only an answering machine says. Nobody on such a call has answered anything. */
+const MACHINE = /finished recording|you may hang ?up|recording,? you may|record your message|after the (tone|beep)/i;
+
 /**
  * Check the model's choice. It must be one of the agent's results and, where the rule asks for proof, quote words the caller
  * really said. Anything else is Unclear rather than a guess.
  */
 export function judgeResult(chosen: unknown, quote: unknown, turns: Turn[], outcomes: string[], rules?: Record<string, ResultRule>): Judged {
   const outcome = typeof chosen === "string" ? outcomes.find(o => o.toLowerCase() === chosen.trim().toLowerCase()) : undefined;
-  if (!outcome) return { outcome: UNCLEAR };
+  if (!outcome || turns.some(t => t.role === "user" && MACHINE.test(t.text ?? ""))) return { outcome: UNCLEAR };
   const said = callerSaid(typeof quote === "string" ? quote : undefined, turns);
   if (!ruleFor(outcome, rules).proof) return { outcome, ...(said ? { said } : {}) };
   if (!said || (isCallbackResult(outcome) && !PUT_OFF.test(said))) return { outcome: UNCLEAR };

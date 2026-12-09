@@ -85,6 +85,10 @@ export async function analyzeConversation(pool: Pool, llm: LlmClient | null, con
           "values" = case when $6 then coalesce(extracted_results."values",'{}'::jsonb) || excluded."values" else excluded."values" || coalesce(extracted_results."values",'{}'::jsonb) end,
           next_step = case when $6 or extracted_results.next_step is null then coalesce(excluded.next_step, extracted_results.next_step) else extracted_results.next_step end`,
       [conv.tenant_id, conversationId, JSON.stringify(a.said ? { ...a.extracted, _said: a.said } : a.extracted), conv.agent_id, a.nextStep ?? null, f]);
+    // "Do not call" found while reading the call must stop future calls, just like one reported when the call ended.
+    if (a.outcome && /do[_ ]not[_ ](contact|call)|opt[_ -]?out/i.test(a.outcome)) await client.query(`insert into dnc_entries(tenant_id,phone,reason,branch_id)
+      select v.tenant_id, ct.phone, 'opted out on call', coalesce(v.branch_id, ag.branch_id) from conversations v join contacts ct on ct.id=v.contact_id left join agents ag on ag.id=v.agent_id
+      where v.id=$1 and v.outcome=$2 on conflict do nothing`, [conversationId, a.outcome]);
     // Reporting: the contact's last outcome shows the agent's outcome rather than just "completed".
     if (a.outcome && conv.campaign_contact_id) await client.query("update campaign_contacts set last_outcome=$2 where id=$1 and status='done' and last_outcome='completed'", [conv.campaign_contact_id, a.outcome]);
     await client.query("commit");

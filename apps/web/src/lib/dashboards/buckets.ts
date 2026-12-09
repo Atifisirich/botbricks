@@ -4,6 +4,7 @@ import { branchAllowed, branchCond, type BranchIds } from "../auth/branch";
 import { assertWrite, audit, isUuid, UserError, type Ctx, type Db, type Q } from "../campaigns/common";
 import { getFields } from "../results/queries";
 import { toCsv } from "../results/pivot";
+import { readBoard, type Board } from "./board";
 
 /**
  * A campaign's people, sorted into buckets. One person sits in exactly one bucket, whatever the number of calls,
@@ -14,17 +15,22 @@ export type GroupKey = "act" | "no" | "open";
 export const GROUPS: { key: GroupKey; title: string; hint: string }[] = [
   { key: "act", title: "Follow up", hint: "They answered and are waiting for you" },
   { key: "no", title: "Closed", hint: "No follow-up needed" },
-  { key: "open", title: "No answer yet", hint: "We have not heard from them" },
+  { key: "open", title: "Still no answer", hint: "We do not have an answer from them yet" },
 ];
 export interface Bucket { key: string; label: string; group: GroupKey; hint?: string; count: number }
 
 const DNC = /do.?not.?(call|contact)|opt(ed)?.?out/i;
-const UNCLEAR_BUCKET = { label: "Unclear, please check", group: "act" as GroupKey, hint: "We could not prove a result from what was said" };
+const UNCLEAR_BUCKET = { label: "Check", group: "open" as GroupKey, hint: "They talked, but the answer is not clear. Listen to the call." };
+/** Lists that can be called again: no clear answer yet. */
+export const RECALL_KEYS = ["unreached", "silent", `o:${UNCLEAR}`];
+/** Never more calls than this to one person in a campaign. */
+export const MAX_CALLS = 3;
+export const canRecall = (p: Person) => RECALL_KEYS.includes(p.bucket) && !p.onDncList && !p.queued && p.calls < MAX_CALLS;
 const FIXED: Record<string, Omit<Bucket, "count" | "key">> = {
   dnc: { label: "Do not call", group: "no", hint: "Asked us to stop" },
-  silent: { label: "Picked up, no result", group: "open", hint: "Hung up early or gave no clear answer" },
+  silent: { label: "Cut early", group: "open", hint: "Picked up, then cut the call without answering" },
   waiting: { label: "Will be called again", group: "open", hint: "Not reached, another try is due" },
-  unreached: { label: "Could not reach", group: "open", hint: "All tries used" },
+  unreached: { label: "Not reached", group: "open", hint: "No answer, busy, voicemail or the call failed" },
   new: { label: "Not called yet", group: "open" },
 };
 const outcomeKey = (outcome: string) => `o:${outcome}`;
@@ -44,11 +50,15 @@ export function currentName(outcome: string, current: string[]): string {
 export interface PersonCall { id: string; status: string; outcome: string | null; summary: string | null; at: Date; actioned: boolean; tickable: boolean; values: Record<string, unknown> }
 
 /** `calls` newest first. Returns the person's bucket and the call that explains it. */
-export function placePerson(queueStatus: string, calls: PersonCall[]): { bucket: string; call: PersonCall | null } {
+export function placePerson(queueStatus: string, calls: PersonCall[], closedByTick = false): { bucket: string; call: PersonCall | null } {
   const stop = calls.find(c => c.outcome && DNC.test(c.outcome));
   if (stop || queueStatus === "skipped_dnc") return { bucket: "dnc", call: stop ?? calls[0] ?? null };
   // The latest real answer counts: a later unanswered retry must not hide what they already told us.
   const said = calls.find(c => c.status === "completed" && c.outcome && c.outcome !== "voicemail");
+  if (closedByTick) return { bucket: "marked", call: said ?? calls[0] ?? null };
+  const queued = queueStatus === "pending" || queueStatus === "retry" || queueStatus === "dialing";
+  // Another call is on its way and we have nothing clear yet: say so, rather than leaving them in a list to call again.
+  if (queued && calls.length && (!said || said.outcome === UNCLEAR)) return { bucket: "waiting", call: said ?? calls[0]! };
   if (said) return { bucket: outcomeKey(said.outcome!), call: said };
   const picked = calls.find(c => c.status === "completed");
   if (picked) return { bucket: "silent", call: picked };
@@ -65,6 +75,8 @@ export interface Person {
   said: string | null; callbackTime: string | null;
   /** The same answers by their key, for charts and filtering. */
   values: Record<string, string>;
+  /** Their row in this campaign, the ticks staff put on it, and whether a call is already on its way. */
+  ccId: string; marks: string[]; queued: boolean;
 }
 /** A column from the uploaded sheet that is worth filtering by (a few repeating values, e.g. branch or class). */
 export interface Facet { key: string; label: string; options: string[] }
@@ -86,12 +98,15 @@ function facetsOf(people: Person[]): Facet[] {
     .map(([key, set]) => ({ key, label: titleCase(key), options: [...set].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) }));
 }
 
-export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent_id: string }, branchIds?: BranchIds): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; charts: Chart[]; goal: string }> {
-  const config = (await db.query(`select v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
-    where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId])).rows[0]?.config;
+export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent_id: string; status?: string }, branchIds?: BranchIds): Promise<{ people: Person[]; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; charts: Chart[]; goal: string; board: Board; rules: Record<string, ResultRule> }> {
+  const row = (await db.query(`select v.config, a.board from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version
+    where a.id=$1 and a.tenant_id=$2`, [c.agent_id, tenantId])).rows[0];
+  const config = row?.config, board = readBoard(row?.board);
+  // Nothing more will be dialled in a finished campaign, whatever its rows still say.
+  const over = c.status === "stopped" || c.status === "completed";
   const current = Array.isArray(config?.outcomes) ? (config.outcomes as string[]) : [];
   const rules = config?.resultRules as Record<string, ResultRule> | undefined;
-  const queue = (await db.query(`select cc.id, cc.status, cc.contact_id, ct.name, ct.phone, ct.custom,
+  const queue = (await db.query(`select cc.id, cc.status, cc.marks, cc.contact_id, ct.name, ct.phone, ct.custom,
       exists (select 1 from dnc_entries d where d.tenant_id=$2 and d.phone=ct.phone) as on_dnc
     from campaign_contacts cc join contacts ct on ct.id=cc.contact_id and ct.tenant_id=$2
     where cc.campaign_id=$1 and cc.tenant_id=$2 order by ct.name, cc.id`, [c.id, tenantId])).rows;
@@ -112,11 +127,14 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent
   const fields = await getFields(db, tenantId, c.agent_id);
   const people: Person[] = queue.map(q => {
     const calls = callsBy.get(q.id) ?? [];
-    const { bucket, call } = placePerson(q.status, calls);
+    const marks: string[] = q.marks ?? [];
+    const status = over && (q.status === "pending" || q.status === "retry") ? "done" : q.status;
+    const { bucket, call } = placePerson(status, calls, !!board.closeMark && marks.includes(board.closeMark));
     // Answers can come from different calls; the newest one wins.
     const values: Record<string, unknown> = {};
     for (const k of [...calls].reverse()) for (const [key, v] of Object.entries(k.values ?? {})) if (v !== null && v !== "") values[key] = v;
     return {
+      ccId: q.id, marks, queued: status === "pending" || status === "retry" || status === "dialing",
       contactId: q.contact_id, name: q.name, phone: q.phone,
       details: Object.fromEntries(Object.entries(q.custom ?? {}).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v)),
       bucket, calls: calls.length, lastCallAt: calls[0]?.at ?? null, callId: call?.id ?? null, summary: call?.summary ?? null,
@@ -130,15 +148,19 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; agent
 
   const outcomes = [...current, ...people.filter(p => p.bucket.startsWith("o:")).map(p => p.bucket.slice(2))];
   const defs = new Map<string, Omit<Bucket, "count">>();
-  for (const o of outcomes) if (!DNC.test(o)) defs.set(outcomeKey(o), outcomeBucket(o, rules));
+  for (const o of outcomes) if (!DNC.test(o)) { const b = outcomeBucket(o, rules); defs.set(b.key, { ...b, label: board.labels[o] ?? b.label }); }
   for (const [key, b] of Object.entries(FIXED)) defs.set(key, { key, ...b });
+  if (board.closeMark) defs.set("marked", { key: "marked", label: board.closeMark, group: "no", hint: "Ticked by your staff" });
   // Unclear ones are looked at last.
-  const rank = (label: string) => label === UNCLEAR_BUCKET.label ? 1000 : actRank(label, current, !!config?.dashboard);
+  const rank = (key: string) => {
+    const name = key.slice(2), at = board.order.indexOf(name);
+    return board.order.length ? (at < 0 ? board.order.length : at) : actRank(name, current, !!config?.dashboard);
+  };
   const buckets = [...defs.values()].map(b => ({ ...b, count: people.filter(p => p.bucket === b.key).length }))
     // To-act buckets first: comparing them only with each other, with others in between, does not sort reliably.
-    .sort((a, b) => Number(b.group === "act") - Number(a.group === "act") || (a.group === "act" ? rank(a.label) - rank(b.label) : 0));
+    .sort((a, b) => Number(b.group === "act") - Number(a.group === "act") || (a.group === "act" ? rank(a.key) - rank(b.key) : 0));
   const charts = chartsFor(config?.dashboard, fields, Array.isArray(config?.details) ? config.details : []);
-  return { people, buckets, facets: facetsOf(people), outcomes: current.length ? current : Object.keys(rules ?? {}), charts, goal: config?.dashboard?.goal ?? "" };
+  return { people, buckets, facets: facetsOf(people), outcomes: current.length ? current : Object.keys(rules ?? {}), charts, goal: config?.dashboard?.goal ?? "", board, rules: rules ?? {} };
 }
 
 /** "after 5", "5 pm", "Evening around 5" -> minutes from midnight, for putting callbacks in order. Unknown times go last. */
@@ -188,6 +210,18 @@ export async function correctResult(db: Db, ctx: Ctx, conversationId: string, ou
     select $1, c.phone, 'marked on the dashboard', $3::uuid from contacts c where c.id=$2 and c.tenant_id=$1
       and not exists (select 1 from dnc_entries d where d.tenant_id=$1 and d.phone=c.phone)`, [ctx.tenantId, v.contact_id, v.branch_id]);
   await audit(db, ctx, "results.corrected", "conversation", conversationId, { from: v.outcome, to: outcome });
+}
+
+/** A staff tick such as "Link sent". Only the ticks set up for this agent are accepted. */
+export async function setMark(db: Db, ctx: Ctx, ccId: string, mark: string, on: boolean): Promise<void> {
+  assertWrite(ctx);
+  if (!isUuid(ccId)) throw new UserError("That person was not found.");
+  const r = (await db.query(`select a.board, coalesce(c.branch_id, a.branch_id) as branch_id from campaign_contacts cc join campaigns c on c.id=cc.campaign_id join agents a on a.id=c.agent_id
+    where cc.id=$1 and cc.tenant_id=$2`, [ccId, ctx.tenantId])).rows[0];
+  if (!r || !branchAllowed(ctx.branchIds, r.branch_id)) throw new UserError("That person was not found.");
+  if (!readBoard(r.board).marks.includes(mark)) throw new UserError("That tick is not used here.");
+  await db.query("update campaign_contacts set marks = case when $3 then array_append(array_remove(marks,$4),$4) else array_remove(marks,$4) end where id=$1 and tenant_id=$2", [ccId, ctx.tenantId, on, mark]);
+  await audit(db, ctx, "results.mark", "campaign_contact", ccId, { mark, on });
 }
 
 export interface PeopleFilter { bucket?: string; q?: string; follow?: "open" | "done"; details: Record<string, string>; answers?: Record<string, string> }
