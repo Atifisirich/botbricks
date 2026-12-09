@@ -238,7 +238,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <div className="mt-5 border-t border-slate-200 pt-4">
             <h3 className="text-sm font-medium">Natural conversation (new, try on test calls first)</h3>
             <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!!v.voiceTuning.streaming} onChange={e => set("voiceTuning", { ...v.voiceTuning, streaming: e.target.checked })} />
-              <span>Speak each reply in one flowing voice<span className="block text-xs text-slate-500">The reply is spoken as one piece, not sentence by sentence, so the tone stays connected. Works with the voices that run on our own voice engine; others carry on as before.</span></span></label>
+              <span>Live conversation: listen while the person talks, speak in one flowing voice<span className="block text-xs text-slate-500">She hears the words as they are said, so she answers sooner, and each reply is spoken as one piece with a connected tone. If anything goes wrong on a call she carries on the normal way. Works with the voices on our own voice engine; others carry on as before.</span></span></label>
             <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={!!v.voiceTuning.smartTurns} onChange={e => set("voiceTuning", { ...v.voiceTuning, smartTurns: e.target.checked })} />
               <span>Wait for the person to finish<span className="block text-xs text-slate-500">Waits a moment longer when someone sounds mid-sentence, and keeps talking through a small &quot;hmm&quot; instead of stopping.</span></span></label>
           </div>

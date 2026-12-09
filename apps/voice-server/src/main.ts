@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { HttpPlivoApi, plivoEnv } from "@botbricks/channels";
 import { PlivoTts, SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-engine";
 import { createVoiceServer } from "./server";
+import { SarvamSttStream } from "./sarvam-stt-stream";
 import { SarvamTtsStream } from "./sarvam-stream";
 import { routedTts } from "./tts";
 
@@ -34,6 +35,7 @@ if (missing.length) {
       stt: new SarvamStt({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE, timeoutMs: 20_000 }),
       tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? "")),
       // Live voice: only used by agents that have it switched on; the rest never open this connection.
+      sttStream: new SarvamSttStream({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE }),
       ttsStream: new SarvamTtsStream({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, connectTimeoutMs: 2500 }),
       chat: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
       // The answers to a long questionnaire were cut off at the spoken-reply limit, and the whole call was lost.

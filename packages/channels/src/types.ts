@@ -43,7 +43,7 @@ export interface AgentSnapshot {
   overview?: string; style?: string; rules?: string;
   /** A voice chosen for one language, e.g. { hi: "sanchita_hi_interview" }. Others follow voiceId. */
   languageVoices?: Record<string, string>;
-  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; /** Live voice: the whole reply is spoken as one piece. */ streaming?: boolean; /** Waits through pauses and ignores "hmm" while the agent talks. */ smartTurns?: boolean };
+  voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; /** Live conversation: she listens while the person speaks, and each reply is spoken as one piece. */ streaming?: boolean; /** Waits through pauses and ignores "hmm" while the agent talks. */ smartTurns?: boolean };
   voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
   /** Rules the business wrote per outcome; missing ones come from defaultRule(). */
   resultRules?: Record<string, ResultRule>;

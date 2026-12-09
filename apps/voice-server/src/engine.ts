@@ -10,7 +10,7 @@ import {
 } from "@botbricks/channels";
 import {
   costOf, emptyUsage, pcmToBytes, rateCard, TurnDetector,
-  type ChatMessage, type RateCard, type TokenUsage, type Usage, type VoiceProviders,
+  type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
 import { nextLanguage, preferredLanguage } from "./language";
@@ -141,6 +141,12 @@ export class CallEngine {
   private early: { pcm: Int16Array; speechMs: number } | null = null;
   /** The last sound that counted as speech stopped the agent in the middle of a sentence. */
   private cutOff = false;
+  /** Live listening: the person's words are being sent while they speak. */
+  private hearing: SttStreamSession | null = null;
+  /** The last half second of the line, kept so a live listener also gets the start of the first word. */
+  private recent: Int16Array[] = []; private recentSamples = 0;
+  /** After two live listens in a row that gave nothing, the call goes back to the ordinary way for good. */
+  private liveHearFailures = 0;
   /** Smart turns: the agent's voice is held (not dropped) while we find out whether the person said words or just "hmm". */
   private paused = false;
   /** What the agent is saying now, so an interrupted reply is remembered as far as it got. */
@@ -211,14 +217,47 @@ export class CallEngine {
   onAudio(pcm: Int16Array): void {
     if (this.ended || !this.started) return;
     this.vad.startMsOverride = this.agentBusy && !this.greeting ? this.cfg.bargeInMs : null;
+    const live = this.liveListening;
+    if (live) this.remember(pcm);
     for (const ev of this.vad.push(pcm)) {
       if (this.wrapping) continue;
       // The opening cannot be cut off, but what is said over it still counts.
       if (this.greeting) { if (ev.type === "speech_end") this.early = ev; continue; }
-      if (ev.type === "speech_start") this.onSpeechStart();
-      else if (ev.type === "speech_end") void this.onUtterance(ev.pcm, ev.speechMs);
-      else { this.resumeIfPaused(); void this.onNoise(); }
+      if (ev.type === "speech_start") { this.startHearing(); this.onSpeechStart(); }
+      else if (ev.type === "speech_end") { const h = this.hearing; this.hearing = null; void this.onUtterance(ev.pcm, ev.speechMs, h ?? undefined); }
+      else { this.stopHearing(); this.resumeIfPaused(); void this.onNoise(); }
     }
+    // Every frame after the first goes up as it arrives (the first one went with the buffered start of the word).
+    if (this.hearing && !this.justStarted) this.hearing.send(pcm);
+    this.justStarted = false;
+  }
+
+  private justStarted = false;
+  private get liveListening() { return !!this.d.providers.sttStream && !!this.d.ctx.agent.voiceTuning?.streaming && this.liveHearFailures < 2; }
+  private remember(pcm: Int16Array): void {
+    this.recent.push(pcm); this.recentSamples += pcm.length;
+    while (this.recentSamples > RATE * 0.6 && this.recent.length > 1) this.recentSamples -= this.recent.shift()!.length;
+  }
+  /** The person has started speaking: open the live listener and give it the start of the word, then everything that follows. */
+  private startHearing(): void {
+    if (!this.liveListening) return;
+    this.stopHearing();
+    const names = Object.entries(this.d.ctx.vars).filter(([k]) => /name/i.test(k)).map(([, v]) => v);
+    const hints = [...new Set([this.d.ctx.businessName, ...names])].filter((h) => h && h.length < 64).slice(0, 20);
+    const session = this.d.providers.sttStream!.open({ language: this.multilingual ? "auto" : langCode(this.lang), hints, rate: RATE }, {
+      // While the agent's voice is held: real words from the person mean she should stop now, not when they finish.
+      partial: (text) => { if (this.paused && this.hearing === session && /\p{L}/u.test(text) && !isBackchannel(text)) this.confirmInterrupt(); },
+    });
+    this.hearing = session;
+    for (const f of this.recent) session.send(f);
+    this.justStarted = true;
+  }
+  private stopHearing(): void { this.hearing?.close(); this.hearing = null; }
+  /** Real words were heard over the agent: stop her for good. */
+  private confirmInterrupt(): void {
+    this.d.log?.("real words over the agent; stopping her");
+    this.paused = false; this.turn?.ctl.abort(); this.turn = null;
+    this.silenceAgent();
   }
 
   private resumeIfPaused(): void { if (this.paused) { this.paused = false; this.player.resume(); } }
@@ -261,13 +300,13 @@ export class CallEngine {
     await this.afterAgentAudio(ctl);
   }
 
-  private async onUtterance(pcm: Int16Array, speechMs: number): Promise<void> {
+  private async onUtterance(pcm: Int16Array, speechMs: number, live?: SttStreamSession): Promise<void> {
     let heard: { text: string; language?: string } | undefined;
     let quietSince = this.now();
     if (this.paused) {
       // The agent's voice is held. Hear what was said before deciding whether she should stop.
       this.usage.sttSeconds += pcm.length / RATE;
-      try { heard = await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2)); } catch { heard = { text: "" }; }
+      try { heard = await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2), live); } catch { heard = { text: "" }; }
       if (this.ended) return;
       if (!this.paused) return;
       if (isBackchannel(heard.text)) { this.d.log?.("a sound of listening; carrying on", heard.text); this.resumeIfPaused(); return; }
@@ -281,7 +320,7 @@ export class CallEngine {
     try {
       if (!heard) { this.usage.sttSeconds += pcm.length / RATE; quietSince = this.now(); }
       // Not tied to this turn: if the person carries on talking, these words must still be heard.
-      const { text, language } = heard ?? await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2));
+      const { text, language } = heard ?? await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2), live);
       if (this.ended) return;
       const timing: Timing = { quietSince, heardMs: this.now() - quietSince, sttMs: this.now() - quietSince };
       if (ctl.signal.aborted) {
@@ -318,6 +357,7 @@ export class CallEngine {
   async onKey(digit: string): Promise<void> {
     if (this.ended || !/^[1-5]$/.test(digit)) return;
     this.turn?.ctl.abort();
+    this.stopHearing();
     this.silenceAgent();
     this.clearSilence();
     const ctl = new AbortController();
@@ -354,14 +394,18 @@ export class CallEngine {
 
   private get multilingual() { return this.d.ctx.agent.languages.length > 1; }
 
-  private async transcribe(pcm: Int16Array, signal: AbortSignal): Promise<{ text: string; language?: string }> {
+  private async transcribe(pcm: Int16Array, signal: AbortSignal, live?: SttStreamSession): Promise<{ text: string; language?: string }> {
     // Only names. Other sheet columns (branch, class) made an unclear "hello" come out as the person's branch.
     const names = Object.entries(this.d.ctx.vars).filter(([k]) => /name/i.test(k)).map(([, v]) => v);
     const hints = [...new Set([this.d.ctx.businessName, ...names])].filter((h) => h && h.length < 64).slice(0, 20);
     try {
       // With several languages the recogniser works out which one it is hearing.
       const hear = (language: string, words = hints) => this.d.providers.stt.transcribe(pcm, RATE, { language, hints: words }, signal);
-      let r = await hear(this.multilingual ? "unknown" : langCode(this.lang));
+      // Live listening: the words are usually ready the moment the person stops. Anything else falls back to the ordinary way.
+      const early = live ? await live.finish(1500).catch(() => undefined) : undefined;
+      // Only a listener that never answered counts against it; "nothing heard" is an answer.
+      if (live) { if (early) this.liveHearFailures = 0; else this.liveHearFailures++; live.close(); }
+      let r = early?.text ? early : await hear(this.multilingual ? "unknown" : langCode(this.lang));
       // On a noisy line the recogniser may "hear" a language this agent does not speak, and write nonsense. Listen again in ours.
       const detected = r.language?.slice(0, 2).toLowerCase();
       if (this.multilingual && detected && detected !== "en" && detected !== "un" && !this.d.ctx.agent.languages.includes(detected)) {
@@ -619,7 +663,7 @@ export class CallEngine {
     if (this.ended) return this.done;
     this.ended = true;
     for (const t of [this.silenceTimer, this.maxTimer, this.graceTimer]) if (t) clearTimeout(t);
-    this.turn?.ctl.abort(); this.turn = null; this.trimSpoken(); this.player.clear();
+    this.turn?.ctl.abort(); this.turn = null; this.trimSpoken(); this.stopHearing(); this.player.clear();
     if (reason !== "remote_hangup") this.d.transport.hangup();
     const endedAtMs = this.now(), startedAtMs = this.startedAtMs || endedAtMs;
     this.usage.streamSeconds = (endedAtMs - startedAtMs) / 1000;

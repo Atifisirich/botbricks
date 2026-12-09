@@ -30,6 +30,18 @@ export interface SttProvider {
 /** How an agent wants its voice to sound. Plivo can change pace and volume only; Sarvam all four. */
 export interface VoiceTuning { pace?: number; volume?: number; pitch?: number; expressiveness?: number }
 
+/** Live listening: the person's words are sent as they are spoken, so the text is nearly ready when they stop. */
+export interface SttStreamSession {
+  /** Samples of the call audio, at the rate the session was opened for. */
+  send(pcm: Pcm): void;
+  /** The person has stopped. The final words, or undefined if the live connection failed or took too long. */
+  finish(timeoutMs: number): Promise<SttResult | undefined>;
+  close(): void;
+}
+export interface SttStreamProvider {
+  open(opts: { language: string; hints?: string[]; rate: number }, handlers: { /** Words heard so far, while the person is still speaking. */ partial?(text: string): void }, signal?: AbortSignal): SttStreamSession;
+}
+
 /** What a spoken reply sends back while it is being made. Audio is 16-bit little-endian PCM at the rate asked for. */
 export interface TtsStreamHandlers {
   audio(pcm: Uint8Array): void;
@@ -67,6 +79,8 @@ export interface ChatProvider {
 export interface VoiceProviders { stt: SttProvider; tts: TtsProvider; chat: ChatProvider;
   /** Live voice: one connection per reply. Used only for agents that have it switched on. */
   ttsStream?: TtsStreamProvider;
+  /** Live listening, for agents that have live conversation switched on. */
+  sttStream?: SttStreamProvider;
   /** Writes down the answers after the call. Needs far more room than a spoken reply. */
   notes?: ChatProvider }
 

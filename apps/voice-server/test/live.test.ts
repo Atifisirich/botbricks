@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TtsStreamHandlers, TtsStreamProvider } from "@botbricks/voice-engine";
+import type { SttStreamProvider, SttStreamSession, TtsStreamHandlers, TtsStreamProvider } from "@botbricks/voice-engine";
 import { CallEngine } from "../src/engine";
 import { ctx, fakes, feed, transport } from "./helpers";
 
@@ -123,5 +123,72 @@ describe("smart turns", () => {
     const { f, engine } = make({ texts: ["My son is in"], replies: ["Which class?"] }, {});
     void engine.start(); await tick(800); await say(engine); await tick(300);
     expect(f.chatCalls.length).toBe(1);
+  });
+});
+
+/** A live listener that returns a fixed answer (or nothing, as if the connection failed). */
+function fakeListener(answer: string | undefined | "silence") {
+  const log = { opens: 0, frames: 0, closed: 0, partial: undefined as ((t: string) => void) | undefined, hints: [] as string[][], lang: [] as string[] };
+  const provider: SttStreamProvider = {
+    open(o, h) {
+      log.opens++; log.hints.push(o.hints ?? []); log.lang.push(o.language); log.partial = h.partial;
+      const session: SttStreamSession = { send: (p) => { log.frames += p.length / 320; }, finish: async () => (answer === undefined ? undefined : { text: answer === "silence" ? "" : answer, language: "en-IN" }), close: () => { log.closed++; } };
+      return session;
+    },
+  };
+  return { provider, log };
+}
+const hear = { languageVoices: { en: "simran_en_conversation" }, voiceTuning: { streaming: true } };
+function makeHearing(answer: string | undefined, opts: Parameters<typeof fakes>[0] = {}, over: Parameters<typeof ctx>[0] = hear) {
+  const f = fakes(opts), t = transport(), listener = fakeListener(answer), stream = fakeStream();
+  f.providers.sttStream = listener.provider; f.providers.ttsStream = stream.provider;
+  const engine = new CallEngine({ ctx: ctx(over), providers: f.providers, transport: t });
+  return { f, t, engine, listener };
+}
+
+describe("live listening", () => {
+  it("uses the words from the live listener and never uploads the recording", async () => {
+    const { f, engine, listener } = makeHearing("I will pay on Monday", { replies: ["Thank you."] });
+    void engine.start(); await tick(800); await say(engine); await tick(300);
+    expect(listener.log.opens).toBe(1);
+    expect(listener.log.frames).toBeGreaterThanOrEqual(20); // the speech, from its very start
+    expect(f.heard).toBe(0);
+    expect(f.chatCalls.length).toBeGreaterThanOrEqual(1);
+    expect(engine.transcript.find((x) => x.role === "user")!.text).toBe("I will pay on Monday");
+  });
+  it("tells the listener the names to expect", async () => {
+    const { engine, listener } = makeHearing("yes");
+    void engine.start(); await tick(800); await say(engine);
+    expect(listener.log.hints[0]).toContain("Sunrise School");
+    expect(listener.log.lang[0]).toBe("en-IN");
+  });
+  it("falls back to the ordinary way when the live listener gives nothing", async () => {
+    const { f, engine } = makeHearing(undefined, { texts: ["I will pay on Monday"], replies: ["Thank you."] });
+    void engine.start(); await tick(800); await say(engine); await tick(300);
+    expect(f.heard).toBe(1);
+    expect(f.chatCalls.length).toBeGreaterThanOrEqual(1);
+  });
+  it("does not keep trying a live listener that has failed twice", async () => {
+    const { engine, listener } = makeHearing(undefined, { texts: ["one", "two", "three"] });
+    void engine.start(); await tick(800);
+    for (let i = 0; i < 3; i++) { await say(engine); await tick(2000); }
+    expect(listener.log.opens).toBe(2);
+  });
+  it("is not used unless the agent has it switched on", async () => {
+    const { f, engine, listener } = makeHearing("yes", {}, { languageVoices: { en: "simran_en_conversation" } });
+    void engine.start(); await tick(800); await say(engine); await tick(300);
+    expect(listener.log.opens).toBe(0);
+    expect(f.heard).toBe(1);
+  });
+  it("stops the agent as soon as real words are heard over her, and not for a hmm", async () => {
+    const reply = "The test is on Sunday at ten in the morning. I can send you the link on WhatsApp. Would that be okay with you?";
+    const both = { languageVoices: { en: "simran_en_conversation" }, voiceTuning: { streaming: true, smartTurns: true } };
+    const a = makeHearing("Yes", { replies: [reply] }, both);
+    void a.engine.start(); await tick(800); await say(a.engine); await tick(600);
+    feed(a.engine, "speech", 400); await tick(10);
+    a.listener.log.partial!("hmm");
+    expect(a.t.clears).toBe(0);
+    a.listener.log.partial!("wait which school is");
+    expect(a.t.clears).toBeGreaterThanOrEqual(1); // stopped before they had even finished the sentence
   });
 });
