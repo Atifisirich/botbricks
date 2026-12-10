@@ -14,6 +14,11 @@ describe("call prompt", () => {
     expect(p).toContain("free scholarship test");
     expect(buildSystemPrompt(ctx(["en"]), "Hello", 5)).not.toContain("When you speak");
   });
+  it("says Telugu dates the spoken way, without the written ending", () => {
+    const p = buildSystemPrompt(ctx(["en", "te"]), "Hello", 5);
+    expect(p).toContain("Sunday రోజు");
+    expect(p).toContain("never takes the written ending");
+  });
   it("asks for a natural, spoken manner", () => {
     expect(buildSystemPrompt(ctx(["en"]), "Hello", 5)).toContain("not a script being read");
   });
