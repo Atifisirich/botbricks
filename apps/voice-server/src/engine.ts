@@ -13,7 +13,7 @@ import {
   type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
-import { leavesChosen, nextLanguage, preferredLanguage, requestedLanguage, romanIndic } from "./language";
+import { leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic } from "./language";
 import { Player, type LiveAudio } from "./player";
 import { CHARS_PER_SECOND, cutSpoken, isBackchannel, looksUnfinished } from "./turns";
 import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
@@ -507,7 +507,7 @@ export class CallEngine {
     const held: string[] = [];
     const names = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? [])];
     const say = (raw: string) => {
-      const text = fixNames(raw, names);
+      const text = spokenTelugu(fixNames(raw, names));
       queued++;
       if (live) { live.say(text); return; }
       const audio = this.synth(text, signal); audio.catch(() => undefined);

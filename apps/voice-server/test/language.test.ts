@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallEngine } from "../src/engine";
-import { leavesChosen, nextLanguage, preferredLanguage, requestedLanguage } from "../src/language";
+import { leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage } from "../src/language";
 import { ctx, fakes, feed, transport } from "./helpers";
 
 describe("choosing the language", () => {
@@ -129,5 +129,20 @@ describe("leaving a language the person chose", () => {
     expect(leavesChosen("te", "hi", "Sare andi, cheppandi")).toBe(true);
     expect(leavesChosen("en", "te", "Sorry, actually my wife handles all the school things")).toBe(true);
     expect(leavesChosen("en", "te", "English lo cheppandi")).toBe(true);
+  });
+});
+
+describe("spoken Telugu (10 Dec calls)", () => {
+  it("asks between two campuses without 'leka'", () => {
+    expect(spokenTelugu("మీకు ఏ campus దగ్గరగా ఉంటుంది, Manneguda ఆ లేక Tukkuguda ఆ?")).toBe("మీకు ఏ campus దగ్గరగా ఉంటుంది, Manneguda ఆ, Tukkuguda ఆ?");
+    expect(spokenTelugu("ఈ రోజు లేక రేపు")).toBe("ఈ రోజు లేదంటే రేపు");
+  });
+  it("turns an English opener into 'sare'", () => {
+    expect(spokenTelugu("Noted అండి, Atif గారు.")).toBe("సరే అండి, Atif గారు.");
+    expect(spokenTelugu("Perfect. మీ పేరు చెప్తారా?")).toBe("సరే. మీ పేరు చెప్తారా?");
+  });
+  it("leaves English lines and other words alone", () => {
+    expect(spokenTelugu("Perfect. Which campus is easier?")).toBe("Perfect. Which campus is easier?");
+    expect(spokenTelugu("లేకపోతే పర్వాలేదు అండి")).toBe("లేకపోతే పర్వాలేదు అండి");
   });
 });
