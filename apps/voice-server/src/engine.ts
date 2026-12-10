@@ -13,7 +13,7 @@ import {
   type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
-import { nextLanguage, preferredLanguage, requestedLanguage } from "./language";
+import { leavesChosen, nextLanguage, preferredLanguage, requestedLanguage, romanIndic } from "./language";
 import { Player, type LiveAudio } from "./player";
 import { CHARS_PER_SECOND, cutSpoken, isBackchannel, looksUnfinished } from "./turns";
 import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
@@ -246,7 +246,7 @@ export class CallEngine {
     this.stopHearing();
     const names = Object.entries(this.d.ctx.vars).filter(([k]) => /name/i.test(k)).map(([, v]) => v);
     const hints = [...new Set([this.d.ctx.businessName, ...names])].filter((h) => h && h.length < 64).slice(0, 20);
-    const session = this.d.providers.sttStream!.open({ language: this.multilingual && !this.langChosen ? "auto" : langCode(this.lang), hints, rate: RATE }, {
+    const session = this.d.providers.sttStream!.open({ language: this.multilingual ? "auto" : langCode(this.lang), hints, rate: RATE }, {
       // While the agent's voice is held: real words from the person mean she should stop now, not when they finish.
       partial: (text) => { if (this.paused && this.hearing === session && /\p{L}/u.test(text) && !isBackchannel(text)) this.confirmInterrupt(); },
     });
@@ -343,9 +343,15 @@ export class CallEngine {
       this.pushTurn("user", text); this.userTurns++;
       // A language the person asked for stays until they ask for another: an English answer ("They are second class")
       // after "speak Telugu" must not switch the call back to English.
+      // A mixed reply keeps it, but a clear reply in another language (someone else takes the phone) moves the call.
       const asked = this.multilingual ? requestedLanguage(text) : undefined;
       if (asked && this.d.ctx.agent.languages.includes(asked)) { this.lang = asked; this.langChosen = true; }
-      else if (this.multilingual && !this.langChosen) this.lang = nextLanguage(this.d.ctx.agent.languages, text, language, [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? []), ...Object.values(this.d.ctx.vars)], [...this.transcript].reverse().find((x) => x.role === "agent")?.text) ?? this.lang;
+      else if (this.multilingual) {
+        const known = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? []), ...Object.values(this.d.ctx.vars)];
+        const next = nextLanguage(this.d.ctx.agent.languages, text, language, known, [...this.transcript].reverse().find((x) => x.role === "agent")?.text);
+        if (!this.langChosen) this.lang = next ?? this.lang;
+        else if (leavesChosen(next, this.lang, text, known)) { this.d.log?.("language changed", `${this.lang} -> ${next}`); this.lang = next!; }
+      }
       if (this.userTurns <= 6 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
       // Something that sounds unfinished ("my son is in..."): give the person a moment to carry on before answering.
@@ -407,13 +413,20 @@ export class CallEngine {
     try {
       // With several languages the recogniser works out which one it is hearing.
       const hear = (language: string, words = hints) => this.d.providers.stt.transcribe(pcm, RATE, { language, hints: words }, signal);
-      // Once the person has chosen a language, listen in it: Telugu then comes back in Telugu letters, which the AI reads
-      // far better than "Vinale madam, cheppandi". Until then the recogniser works out the language itself.
       // Live listening: the words are usually ready the moment the person stops. Anything else falls back to the ordinary way.
       const early = live ? await live.finish(1500).catch(() => undefined) : undefined;
       // Only a listener that never answered counts against it; "nothing heard" is an answer.
       if (live) { if (early) this.liveHearFailures = 0; else this.liveHearFailures++; live.close(); }
-      let r = early?.text ? early : await hear(this.multilingual && !this.langChosen ? "unknown" : langCode(this.lang));
+      // With several languages the recogniser always works out the language itself, so a change of language is heard.
+      let r = early?.text ? early : await hear(this.multilingual ? "unknown" : langCode(this.lang));
+      // The person chose Hindi or Telugu and the recogniser wrote it in English letters ("Vinale madam, cheppandi"): listen again
+      // in their language, so the AI gets it in its own letters, which it reads far better.
+      const roman = r.text && this.langChosen && this.lang !== "en" && !/[^\u0000-\u024f\s]/.test(r.text) ? romanIndic(r.text) : undefined;
+      if (roman?.lang === this.lang) {
+        this.usage.sttSeconds += pcm.length / RATE;
+        const again = await hear(langCode(this.lang));
+        if (again.text.trim()) r = { ...again, language: again.language ?? langCode(this.lang) };
+      }
       // On a noisy line the recogniser may "hear" a language this agent does not speak, and write nonsense. Listen again in ours.
       const detected = r.language?.slice(0, 2).toLowerCase();
       if (this.multilingual && detected && detected !== "en" && detected !== "un" && !this.d.ctx.agent.languages.includes(detected)) {

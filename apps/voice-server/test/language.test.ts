@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallEngine } from "../src/engine";
-import { nextLanguage, preferredLanguage, requestedLanguage } from "../src/language";
+import { leavesChosen, nextLanguage, preferredLanguage, requestedLanguage } from "../src/language";
 import { ctx, fakes, feed, transport } from "./helpers";
 
 describe("choosing the language", () => {
@@ -97,5 +97,37 @@ describe("the last Plivo test call (9 Dec)", () => {
     expect(nextLanguage(all, "Sare pampeyandi andi, naaku cheppandi", "en-IN")).toBe("te");
     expect(nextLanguage(all, "Yes I am interested madam haan", "en-IN")).toBeUndefined();
     expect(nextLanguage(all, "Yes I am interested in the test", "en-IN")).toBe("en");
+  });
+});
+
+describe("short replies (10 Dec calls)", () => {
+  const all = ["en", "hi", "te"];
+  it("two everyday Hindi or Telugu words switch, however short", () => {
+    expect(nextLanguage(all, "Haan boliye.", "en-IN")).toBe("hi");
+    expect(nextLanguage(all, "Avunu cheppandi", "en-IN")).toBe("te");
+    expect(nextLanguage(all, "ఆ అవును", "te-IN")).toBe("te");
+    expect(nextLanguage(all, "हाँ बोलिए", "hi-IN")).toBe("hi");
+  });
+  it("one word, or plain short English, does not", () => {
+    expect(nextLanguage(all, "Haan.", "en-IN")).toBeUndefined();
+    expect(nextLanguage(all, "Haan ji", "en-IN")).toBeUndefined();
+    expect(nextLanguage(all, "Yes.", "en-IN")).toBeUndefined();
+    expect(nextLanguage(all, "Phone number is.", "en-IN")).toBeUndefined();
+    expect(nextLanguage(all, "అవును", "te-IN")).toBeUndefined();
+  });
+});
+
+describe("leaving a language the person chose", () => {
+  it("stays for mixed or short English replies", () => {
+    expect(leavesChosen("en", "te", "They are second class.")).toBe(false);
+    expect(leavesChosen("en", "te", "Okay.")).toBe(false);
+    expect(leavesChosen("en", "te", "Okay send cheyandi, I am interested madam")).toBe(false);
+    expect(leavesChosen(undefined, "te", "third class")).toBe(false);
+  });
+  it("moves for another Indian language, a long plain-English reply, or a request", () => {
+    expect(leavesChosen("hi", "te", "मैं उसका पापा बोल रहा हूँ")).toBe(true);
+    expect(leavesChosen("te", "hi", "Sare andi, cheppandi")).toBe(true);
+    expect(leavesChosen("en", "te", "Sorry, actually my wife handles all the school things")).toBe(true);
+    expect(leavesChosen("en", "te", "English lo cheppandi")).toBe(true);
   });
 });

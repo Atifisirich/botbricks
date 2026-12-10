@@ -204,6 +204,31 @@ describe("a language the person asked for", () => {
   });
 });
 
+describe("a chosen language follows a clear change", () => {
+  const scripted = (f: ReturnType<typeof fakes>, lines: [string, string][]) => {
+    let i = 0;
+    f.providers.stt.transcribe = async () => { const [text, language] = lines[Math.min(i++, lines.length - 1)]!; return { text, language }; };
+  };
+  it("switches to Hindi when someone else takes the phone and speaks Hindi, but not for a mixed reply", async () => {
+    const { f, engine } = make({ replies: ["సరే అండి."] }, { languages: ["en", "hi", "te"] });
+    scripted(f, [["Telugulo matladandi madam.", "en-IN"], ["They are second class.", "en-IN"], ["Okay, send చేయండి.", "te-IN"], ["मैं उसका पापा बोल रहा हूँ, बताइए क्या बात है", "hi-IN"]]);
+    void engine.start(); await tick(800);
+    const last = () => f.chatCalls.at(-1)!.at(-1)!.content;
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in Telugu.)");
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in Telugu.)");
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in Telugu.)");
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in Hindi.)");
+  });
+  it("goes back to English for a long plain-English reply", async () => {
+    const { f, engine } = make({ replies: ["సరే అండి."] }, { languages: ["en", "hi", "te"] });
+    scripted(f, [["Telugulo matladandi madam.", "en-IN"], ["Sorry, actually my wife handles all the school things, I am not sure", "en-IN"]]);
+    void engine.start(); await tick(800);
+    const last = () => f.chatCalls.at(-1)!.at(-1)!.content;
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in Telugu.)");
+    await say(engine); await tick(1500); expect(last()).toContain("(Reply in English.)");
+  });
+});
+
 describe("hearing a chosen language", () => {
   it("listens in Telugu once the person has asked for it, and tells the AI how romanised Telugu reads", async () => {
     const { f, engine } = make({ texts: ["Telugulo matladandi madam.", "Vinale madam, cheppandi."], replies: ["సరే అండి."] }, { languages: ["en", "hi", "te"] });
@@ -213,7 +238,8 @@ describe("hearing a chosen language", () => {
     void engine.start(); await tick(800);
     await say(engine); await tick(1500);
     await say(engine); await tick(1500);
-    expect(asked).toEqual(["unknown", "te-IN"]);
+    // Still listens for any language; Telugu that came out in English letters is heard again in Telugu.
+    expect(asked).toEqual(["unknown", "unknown", "te-IN"]);
     const system = f.chatCalls[0]![0]!.content;
     expect(system).toContain("vinale / vinaledu = I have not heard");
     expect(system).toContain("never translate them word for word");

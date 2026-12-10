@@ -6,6 +6,10 @@ import { LANG_NAME } from "./prompt";
 
 /** Fewer words than this ("ok", "haan ji") says little about which language someone prefers. */
 const MIN_WORDS = 3;
+/** A reply in Hindi or Telugu letters this long is a reply in that language. */
+const SHORT_WORDS = 2;
+/** After the person chose Hindi or Telugu, plain English this long means they have moved to English. */
+const ENGLISH_WORDS = 6;
 /** After a "which of these?" question, only a real sentence counts as a change of language. */
 const PICK_WORDS = 6;
 const NATIVE: Record<string, string> = { hi: "हिंदी|हिन्दी", te: "తెలుగు", ta: "தமிழ்", kn: "ಕನ್ನಡ", en: "अंग्रेजी|अंग्रेज़ी|इंग्लिश|ఇంగ్లీష్" };
@@ -24,7 +28,7 @@ export function requestedLanguage(text: string): string | undefined {
 /** Everyday Hindi and Telugu words, as they come out when the recogniser writes them in English letters. */
 const ROMAN: Record<string, RegExp> = {
   hi: /\b(hai|hain|kya|kyun|kyon|nahi|nahin|haan|bataiye|batao|boliye|bolo|samajh|samjha|samjhi|aap|aapka|kar|karo|raha|rahe|rahi|mein|mera|meri|mere|accha|achha|acha|theek|thik|bilkul|chahiye|kitna|kaise|kaun|kab|matlab|lekin|abhi)\b/gi,
-  te: /\b(andi|unnaru|unnaaru|unnadu|undi|ledu|ledhu|avunu|avnu|sare|cheppandi|chepandi|matladandi|pampeyandi|pampandi|emi|enti|ela|naaku|naku|meeru|mee|nenu|telidu|kaadu|kavali|vaddu|ippudu|ekkada|enduku|baagundi)\b/gi,
+  te: /\b(andi|unnaru|unnaaru|unnadu|undi|ledu|ledhu|avunu|avnu|sare|cheppandi|chepandi|matladandi|pampeyandi|pampandi|emi|enti|ela|naaku|naku|meeru|mee|nenu|telidu|kaadu|kavali|vaddu|ippudu|ekkada|enduku|baagundi|cheyandi|cheyyandi|chestanu|chesthanu|vastanu|vasthanu|repu|ardham|telusu|pillalu|abbayi|ammayi|chaduvutunnadu|chaduvutundi)\b/gi,
 };
 /** Hindi or Telugu written in English letters: the language and how many of its everyday words the text has. */
 export function romanIndic(text: string): { lang: string; words: number } | undefined {
@@ -36,29 +40,52 @@ export function romanIndic(text: string): { lang: string; words: number } | unde
   return best;
 }
 
-/** The new language, or undefined to stay as we are. `detected` is the recogniser's code, e.g. "te-IN". */
-export function nextLanguage(allowed: string[], text: string, detected: string | undefined, known: string[] = [], asked?: string): string | undefined {
-  const requested = requestedLanguage(text);
-  // The agent's own words (a campus like "Manneguda", the school's name) say nothing about the language: the recogniser takes a
-  // Telugu-sounding name inside an English sentence for Telugu. Judge the rest of the sentence only.
+/** The text without the agent's own words (campus names, the school's name), which say nothing about the language. */
+function withoutKnown(text: string, known: string[]): string {
   let rest = text;
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const k of known.filter((x) => x && x.length > 2).sort((a, b) => b.length - a.length)) rest = rest.replace(new RegExp(esc(k), "gi"), " ");
-  const words = rest.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w));
-  // Romanised speech needs a longer sentence: "I will take Manneguda" is not Telugu.
-  const latin = !/[^\u0000-ɏ\s]/.test(rest);
+  return rest;
+}
+const wordsOf = (t: string) => t.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w));
+const isLatin = (t: string) => !/[^\u0000-\u024f\s]/.test(t);
+
+/** The new language, or undefined to stay as we are. `detected` is the recogniser's code, e.g. "te-IN". */
+export function nextLanguage(allowed: string[], text: string, detected: string | undefined, known: string[] = [], asked?: string): string | undefined {
+  const requested = requestedLanguage(text);
+  if (requested) return allowed.includes(requested) ? requested : undefined;
+  // The agent's own words (a campus like "Manneguda", the school's name) say nothing about the language: the recogniser takes a
+  // Telugu-sounding name inside an English sentence for Telugu. Judge the rest of the sentence only.
+  const rest = withoutKnown(text, known);
+  const words = wordsOf(rest);
+  const latin = isLatin(rest);
   // English letters with one of our own words in them: far more likely an English sentence with a name than a change of language.
   const named = rest !== text;
   // Right after the agent offered a choice of names (campuses), a short reply is the person saying one of them, in any accent.
   const picking = !!asked && known.filter((k) => k.length > 2 && asked.toLowerCase().includes(k.toLowerCase())).length >= 2;
-  let code = requested ?? (!(latin && named) && words.length >= (picking ? PICK_WORDS : latin ? MIN_WORDS + 1 : MIN_WORDS) ? detected?.slice(0, 2).toLowerCase() : undefined);
-  // "Kya hai Madam, bataiye?" is Hindi, not English: the recogniser calls Hindi or Telugu in English letters English.
-  // One everyday word is enough not to switch to English; two or more mean the person is speaking that language.
-  if (!requested && code === "en" && latin) {
+  // "Haan boliye", "Avunu cheppandi": two everyday Hindi or Telugu words are enough, however short the reply.
+  // The recogniser writes these in English letters and calls them English. One such word alone ("haan") says nothing.
+  if (latin && !picking) {
     const indic = romanIndic(rest);
-    if (indic) code = indic.words >= 2 ? indic.lang : undefined;
+    if (indic && indic.words >= 2) return allowed.includes(indic.lang) ? indic.lang : undefined;
+    if (indic && detected?.slice(0, 2).toLowerCase() === "en") return undefined;
   }
+  // Hindi or Telugu letters: two words are a reply in that language ("ఆ అవును", "हाँ बोलिए"). English letters need a real sentence.
+  const need = picking ? PICK_WORDS : latin ? MIN_WORDS + 1 : SHORT_WORDS;
+  const code = !(latin && named) && words.length >= need ? detected?.slice(0, 2).toLowerCase() : undefined;
   return code && allowed.includes(code) ? code : undefined;
+}
+
+/**
+ * Once the person has asked for a language, a mixed reply ("third class", "okay send cheyandi") keeps it. Only a clear change
+ * moves the call: a reply in another Indian language, or a long reply in plain English with no Hindi or Telugu in it.
+ */
+export function leavesChosen(next: string | undefined, current: string, text: string, known: string[] = []): boolean {
+  if (!next || next === current) return false;
+  if (requestedLanguage(text) === next) return true;
+  if (next !== "en") return true;
+  const rest = withoutKnown(text, known);
+  return isLatin(rest) && !romanIndic(rest) && wordsOf(rest).length >= ENGLISH_WORDS;
 }
 
 /** A contact-list column called "language" ("Telugu" or "te") picks the language used after the opening line. */
