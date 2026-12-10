@@ -4,6 +4,18 @@ export const LANG_NAME: Record<string, string> = { en: "English", hi: "Hindi", t
 /** Sarvam language code for an agent language ("hi" -> "hi-IN"). */
 export const langCode = (l: string | undefined) => `${l ?? "en"}-IN`;
 
+/**
+ * Names typed in capitals ("SHRISHA REDDY") are read by the voice as letters, S-H-R-I-S-H-A. Name columns written entirely in
+ * capitals become "Shrisha Reddy"; a name already in mixed case is kept exactly as the business wrote it.
+ */
+export function speakableNames(vars: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(vars)) {
+    const caps = /name/i.test(k) && /\p{Lu}.*\p{Lu}/u.test(v) && !/\p{Ll}/u.test(v);
+    out[k] = caps ? v.toLowerCase().replace(/(^|[\s.'-])(\p{L})/gu, (_, sep: string, c: string) => sep + c.toUpperCase()) : v;
+  }
+  return out;
+}
 export const fill = (t: string, vars: Record<string, string>) => t.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "");
 
 /** The first thing the agent says, with the recording notice added when the call is recorded and the script does not give it later. */

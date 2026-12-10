@@ -1,3 +1,4 @@
+import { speakableNames } from "./prompt";
 import { z } from "zod";
 import type { CallContext } from "@botbricks/channels";
 
@@ -9,7 +10,7 @@ const tuning = z.object({ pace: z.number().optional(), volume: z.number().option
 export const previewSchema = z.object({ text: z.string().min(1).max(300), language: z.string().min(2).max(3), speaker: z.string().max(120), tune: tuning, phone: z.boolean().optional() });
 export const callContextSchema = z.object({
   tenantId: z.string().min(1), conversationId: z.string().min(1).max(128), to: z.string(), fromNumber: z.string().optional(),
-  vars: z.record(z.string()), businessName: z.string(), recording: z.boolean(),
+  vars: z.record(z.string()).transform(speakableNames), businessName: z.string(), recording: z.boolean(),
   agent: z.object({
     agentId: z.string(), version: z.number(), name: z.string(), openingLine: z.string(), instructions: z.string(), overview: z.string().optional(), style: z.string().optional(), rules: z.string().optional(),
     voiceTuning: tuning, languageVoices: z.record(z.string(), z.string()).optional(), languages: z.array(z.string()).min(1),

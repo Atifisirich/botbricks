@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CallContext } from "@botbricks/channels";
-import { buildSystemPrompt } from "../src/prompt";
+import { buildSystemPrompt, speakableNames } from "../src/prompt";
 
 const ctx = (languages: string[], extra: Record<string, string> = {}) => ({
   businessName: "Sloka", vars: { contact_name: "Ravi" },
@@ -28,5 +28,14 @@ describe("call prompt", () => {
     expect(p).toContain("Cheerful with Ravi.");
     expect(p).toContain("Never promise.");
     expect(buildSystemPrompt(ctx(["en"]), "Hello", 5)).not.toContain("About this call");
+  });
+});
+
+describe("names in capitals", () => {
+  it("become ordinary names, so the voice does not spell them", () => {
+    expect(speakableNames({ contact_name: "SHRISHA REDDY", parent_name: "K. SRINIVAS" })).toEqual({ contact_name: "Shrisha Reddy", parent_name: "K. Srinivas" });
+  });
+  it("leaves mixed case and other columns alone", () => {
+    expect(speakableNames({ contact_name: "McDonald D'Souza", branch: "MANNEGUDA", contact_name2: "A" })).toEqual({ contact_name: "McDonald D'Souza", branch: "MANNEGUDA", contact_name2: "A" });
   });
 });
