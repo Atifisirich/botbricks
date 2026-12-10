@@ -278,7 +278,7 @@ export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTe
   const sarvam = SARVAM_VOICES.filter((v) => v.lang === lang && ok(v.gender)).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
   const koyal: LanguageVoice[] = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
   if (lang === "te") koyal.push(...KOYAL.filter((k) => ENGLISH_READS_TELUGU.includes(k[0]) && ok(k[2]))
-    .map((k) => ({ id: KOYAL_PREFIX + k[0], name: `${k[1]} (English voice)`, gender: k[2], style: "Reads Telugu, not officially offered by Plivo" })));
+    .map((k) => ({ id: KOYAL_PREFIX + k[0], name: `${k[1]} (English voice)`, gender: k[2], style: "Reads Telugu text" })));
   const premium = ELEVEN.filter(([, , g]) => ok(g))
     .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
   return engine === "sarvam" ? [...sarvam, ...koyal, ...premium] : [...koyal, ...sarvam, ...premium];

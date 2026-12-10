@@ -166,9 +166,9 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             {voiceOptions ? (
               <div className="space-y-3">
                 <fieldset>
-                  <legend className={label}>Voice provider</legend>
+                  <legend className={label}>Voice range</legend>
                   <div className="mt-1 inline-flex rounded-md border border-slate-300 p-0.5" role="radiogroup">
-                    {([["sarvam", "Sarvam"], ["plivo", "Plivo"], ["eleven", "ElevenLabs (premium)"]] as const).map(([k, t]) => (
+                    {([["plivo", "Standard"], ["sarvam", "Plus"], ["eleven", "Premium"]] as const).map(([k, t]) => (
                       <button key={k} type="button" role="radio" aria-checked={provider === k} onClick={() => chooseProvider(k)}
                         className={`rounded px-3 py-1.5 text-sm ${provider === k ? "bg-brand text-white" : "text-slate-700 hover:bg-slate-50"}`}>{t}</button>
                     ))}
@@ -176,7 +176,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 </fieldset>
                 {provider === "eleven" ? (
                   <div>
-                    <label className={label} htmlFor="voice-eleven">ElevenLabs voice</label>
+                    <label className={label} htmlFor="voice-eleven">Premium voice</label>
                     <select id="voice-eleven" className={input} value={elevenPicked ?? ""} onChange={e => pickEleven(e.target.value)}>
                       <option value="">Choose a voice…</option>
                       {(["female", "male"] as const).filter(g => elevenChoices.some(o => o.gender === g)).map(g => (
@@ -185,7 +185,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                         </optgroup>
                       ))}
                     </select>
-                    <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than Sarvam and Plivo. If ElevenLabs cannot be reached on a call, a Sarvam voice of the same gender takes over.</p>
+                    <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than Standard and Plus. If it cannot be reached on a call, a Plus voice of the same gender takes over.</p>
                     {!elevenPicked && <p className="mt-1 text-xs text-amber-700">Choose a voice. Until you do, saving keeps the voices chosen before.</p>}
                     {elevenMissing.length > 0 && <p className="mt-1 text-xs text-amber-700">Not set for {elevenMissing.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}: choose the voice again.</p>}
                     {elevenPicked && (
@@ -214,7 +214,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                         </select>
                         <button type="button" disabled={hearing !== ""} className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : "Hear it"}</button>
                       </div>
-                      {provider === "plivo" && l === "te" && opts.some(o => !isKoyal(o.id)) && <p className="mt-1 text-xs text-slate-500">Plivo has no female Telugu voice. Kavitha and Pooja are Sarvam's. Prerna and Nisha are Plivo's English voices reading Telugu: cheaper, but Plivo does not offer it, so listen first.</p>}
+                      {provider === "plivo" && l === "te" && opts.some(o => !isKoyal(o.id)) && <p className="mt-1 text-xs text-slate-500">Standard has no female Telugu voice of its own. Kavitha and Pooja come from Plus. Prerna and Nisha are English voices reading Telugu: cheaper, so listen first.</p>}
                       {picked?.style && (
                         <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">Style
                           <select aria-label={`${name} speaking style`} className={input} value={picked.id} disabled={styles.length < 2} onChange={e => pick(e.target.value)}>
