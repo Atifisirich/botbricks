@@ -349,8 +349,10 @@ export class CallEngine {
       else if (this.multilingual) {
         const known = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? []), ...Object.values(this.d.ctx.vars)];
         const next = nextLanguage(this.d.ctx.agent.languages, text, language, known, [...this.transcript].reverse().find((x) => x.role === "agent")?.text);
-        if (!this.langChosen) this.lang = next ?? this.lang;
-        else if (leavesChosen(next, this.lang, text, known)) { this.d.log?.("language changed", `${this.lang} -> ${next}`); this.lang = next!; }
+        // Once the call is in Hindi or Telugu, a short English-looking reply ("And vaallu 4th class", "Aa okay andi") is the same
+        // person mixing in English words, not a move to English: flipping back gave the Telugu replies the English voice.
+        const settled = this.langChosen || this.lang !== (this.d.ctx.agent.languages[0] ?? "en");
+        if (settled ? leavesChosen(next, this.lang, text, known) : next && next !== this.lang) { this.d.log?.("language changed", `${this.lang} -> ${next}`); this.lang = next!; }
       }
       if (this.userTurns <= 6 && VOICEMAIL.test(text)) { this.turn = null; await this.voicemailDetected(); return; }
       if (isOptOut(text)) { await this.optOut(ctl); return; }
