@@ -13,7 +13,7 @@ import {
   type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
-import { greetingLanguage, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic } from "./language";
+import { dropAcknowledgement, greetingLanguage, isGoAhead, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic } from "./language";
 import { Player, type LiveAudio } from "./player";
 import { CHARS_PER_SECOND, cutSpoken, INTERRUPT_WORDS, isBackchannel, looksUnfinished, realWords } from "./turns";
 import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
@@ -508,8 +508,11 @@ export class CallEngine {
     /** Statements that follow a question wait until we know whether the model also tried to end the call. */
     const held: string[] = [];
     const names = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? [])];
+    // After a mere "Cheppandi" or "Hello" there is nothing to acknowledge: her reply starts straight in, never with "Sare andi".
+    let opener = isGoAhead([...this.transcript].reverse().find((t) => t.role === "user")?.text ?? "");
     const say = (raw: string) => {
-      const text = spokenTelugu(fixNames(raw, names));
+      let text = spokenTelugu(fixNames(raw, names));
+      if (opener) { opener = false; text = dropAcknowledgement(text); if (!text.trim()) return; }
       queued++;
       if (live) { live.say(text); return; }
       const audio = this.synth(text, signal); audio.catch(() => undefined);

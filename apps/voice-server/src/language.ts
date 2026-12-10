@@ -125,3 +125,18 @@ export function greetingLanguage(allowed: string[], text: string): string | unde
   for (const [lang, re] of Object.entries(GREETING_WORDS)) if (re.test(t) && allowed.includes(lang)) return lang;
   return undefined;
 }
+
+/** Words that only mean "go ahead, I'm listening": greetings and "tell me". */
+const GO_AHEAD_WORDS = new Set(["namaskaram", "namaskaaram", "namaste", "namaskar", "hello", "helo", "hi", "haa", "ha", "aa", "ji", "cheppandi", "chepandi", "cheppu", "cheppamma",
+  "boliye", "bolie", "bolo", "bataiye", "batao", "tell", "me", "go", "ahead", "madam", "sir", "maam", "ma'am", "andi", "please",
+  "నమస్కారం", "హలో", "హా", "ఆ", "చెప్పండి", "చెప్పు", "అండి", "नमस्ते", "नमस्कार", "हेलो", "हैलो", "जी", "बोलिए", "बोलो", "बताइए"]);
+const GO_AHEAD_CORE = /cheppandi|chepandi|cheppu|boliye|bolie|bolo|bataiye|batao|tell me|go ahead|namask|namaste|hello|helo|చెప్పండి|చెప్పు|నమస్కారం|హలో|बोलिए|बोलो|बताइए|नमस्|हेलो|हैलो/i;
+/** "Cheppandi", "Namaskaram, cheppandi", "Boliye ji", "Hello": the person is only letting her go on. ("Yes" alone is an answer.) */
+export function isGoAhead(text: string): boolean {
+  const words = text.toLowerCase().replace(/[.,!?।…"]+/g, " ").split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.length <= 5 && GO_AHEAD_CORE.test(text) && words.every((w) => GO_AHEAD_WORDS.has(w));
+}
+/** The acknowledgement a reply opens with ("సరే అండి,", "Okay.", "Ji,"), dropped when there was nothing to acknowledge. */
+export function dropAcknowledgement(text: string): string {
+  return text.replace(/^(?:సరే|అలాగే|ఓకే|sare|alage|okay|ok|sure|got it|ji|जी|ठीक है|अच्छा)(?:\s*(?:అండి|andi|जी))?\s*[,.!।]?\s*/i, "").replace(/^[,.!]\s*/, "");
+}

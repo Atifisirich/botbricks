@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallEngine } from "../src/engine";
-import { greetingLanguage, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage } from "../src/language";
+import { dropAcknowledgement, greetingLanguage, isGoAhead, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage } from "../src/language";
 import { ctx, fakes, feed, transport } from "./helpers";
 
 describe("choosing the language", () => {
@@ -156,5 +156,18 @@ describe("the first word says the language (Tukkuguda campaign, 10 Dec)", () => 
   });
   it("leaves English and ordinary replies alone", () => {
     for (const t of ["Hello.", "Yes.", "Okay.", "Who is this?", "Tell me", "Boliye what is this about"]) expect(greetingLanguage(all, t)).toBeUndefined();
+  });
+});
+
+describe("no 'sare andi' after a mere 'cheppandi' (10 Dec)", () => {
+  it("knows a go-ahead from an answer", () => {
+    for (const t of ["Cheppandi.", "Namaskaram, cheppandi.", "Boliye ji", "Hello.", "Haa cheppandi madam", "చెప్పండి"]) expect(isGoAhead(t)).toBe(true);
+    for (const t of ["Yes.", "Levu.", "4th class", "Cheppandi, maa abbayi 4th class"]) expect(isGoAhead(t)).toBe(false);
+  });
+  it("drops the opening acknowledgement only", () => {
+    expect(dropAcknowledgement("సరే అండి, నేను Sloka School నుంచి Priya ని.")).toBe("నేను Sloka School నుంచి Priya ని.");
+    expect(dropAcknowledgement("సరే అండి. Nenu Sloka School nunchi Priya.")).toBe("Nenu Sloka School nunchi Priya.");
+    expect(dropAcknowledgement("Okay, I'm Priya from Sloka School.")).toBe("I'm Priya from Sloka School.");
+    expect(dropAcknowledgement("నేను Priya ని.")).toBe("నేను Priya ని.");
   });
 });
