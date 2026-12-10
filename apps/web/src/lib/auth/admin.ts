@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { concurrencyKey, toE164IN } from "@botbricks/core";
+import { PLATFORM } from "@botbricks/config";
 import { femaleTeluguKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
@@ -50,7 +51,36 @@ export async function getTenantDetail(q: Q, id: string) {
     q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
   return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id), concurrency: await concurrencySetting(q, id),
-    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo" };
+    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id) };
+}
+
+/** This business's own per-minute call rate (paise, before GST), and what applies without one. */
+export async function callRateSetting(q: Q, tenantId: string): Promise<{ ownPaise: number | null; defaultPaise: number }> {
+  const rows = (await q.query(`select tenant_id, rate_paise from rate_cards where product_id=(select id from products where slug='calling')
+    and (tenant_id=$1 or tenant_id is null) order by (tenant_id is not null) desc, (pack_id is null) desc`, [tenantId])).rows;
+  const own = rows.find(r => r.tenant_id), platform = rows.find(r => !r.tenant_id);
+  return { ownPaise: own ? Number(own.rate_paise) : null, defaultPaise: platform ? Number(platform.rate_paise) : Math.round(PLATFORM.defaultPerMinuteRateInr * 100) };
+}
+
+/**
+ * The super admin sets what one business pays per call minute, before GST. Empty removes it, so the platform rate applies.
+ * Applies to calls that finish from now on; earlier calls keep what they were charged.
+ */
+export async function setTenantCallRate(q: Q, actor: Actor, tenantId: string, rupees: string) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  const product = (await q.query("select id from products where slug='calling'")).rows[0]?.id as string | undefined;
+  if (!product) throw new UserError("The calling product is missing.");
+  const existing = (await q.query("select id from rate_cards where tenant_id=$1 and product_id=$2 order by (pack_id is null) desc", [tenantId, product])).rows;
+  if (!rupees.trim()) {
+    if (existing.length) await q.query("delete from rate_cards where tenant_id=$1 and product_id=$2", [tenantId, product]);
+    await writeAudit(q, { ...actor, tenantId }, "admin.call_rate", "tenant", tenantId, { rate_paise: null });
+    return;
+  }
+  const paise = Number(rupeesToPaise(rupees, "Rate"));
+  if (!(paise > 0) || paise > 100_000) throw new UserError("Enter a rate between Rs 0.01 and Rs 1,000 a minute.");
+  if (existing.length) await q.query("update rate_cards set rate_paise=$3, floor_paise=least(floor_paise,$3) where tenant_id=$1 and product_id=$2", [tenantId, product, paise]);
+  else await q.query("insert into rate_cards(tenant_id,product_id,rate_paise,floor_paise,pulse_seconds,charge_unanswered) values ($1,$2,$3,$3,60,false)", [tenantId, product, paise]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.call_rate", "tenant", tenantId, { rate_paise: paise });
 }
 
 export async function setTenantStatus(q: Q, actor: Actor, tenantId: string, status: string) {

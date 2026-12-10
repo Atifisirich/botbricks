@@ -5,7 +5,7 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantConcurrencyAction, setTenantStatusAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
 import Tabs from "@/components/Tabs";
 import Link from "next/link";
 import { businessTabs } from "@/app/studio/businesses/business-tabs";
@@ -80,6 +80,13 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         <form action={setTenantConcurrencyAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
           <div><label className={labelCls} htmlFor="limit">Limit for this business</label>
             <input id="limit" name="limit" type="number" min={1} max={1000} className={`${inputCls} !w-32`} defaultValue={d.concurrency ?? ""} key={d.concurrency ?? "pack"} placeholder="Pack" /></div>
+          <button className={btn}>Save</button></form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Call rate: Rs {((d.callRate.ownPaise ?? d.callRate.defaultPaise) / 100).toFixed(2)} a minute + GST</h2>
+        <p className="mb-2 text-xs text-slate-500">What this business pays per call minute, before 18% GST. Leave empty to use the platform rate (Rs {(d.callRate.defaultPaise / 100).toFixed(2)}). Applies to calls that finish from now on. Only you can change it.</p>
+        <form action={setTenantCallRateAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="rateRupees">Rs per minute, before GST</label>
+            <input id="rateRupees" name="rateRupees" inputMode="decimal" className={`${inputCls} !w-32`} defaultValue={d.callRate.ownPaise == null ? "" : (d.callRate.ownPaise / 100).toFixed(2)} key={d.callRate.ownPaise ?? "platform"} placeholder={(d.callRate.defaultPaise / 100).toFixed(2)} /></div>
           <button className={btn}>Save</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Voice engine: {(d.voiceEngine ?? d.voiceEngineDefault) === "sarvam" ? "Sarvam" : "Plivo"}</h2>
