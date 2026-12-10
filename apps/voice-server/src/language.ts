@@ -96,12 +96,12 @@ export function preferredLanguage(allowed: string[], value: string | undefined):
 
 /**
  * Spoken Telugu, made certain where the model keeps writing the bookish form whatever it is told:
- * "Manneguda ఆ లేక Tukkuguda ఆ?" becomes "Manneguda ఆ, Tukkuguda ఆ?" (another "లేక" becomes "లేదంటే"), and an English opener
+ * "Manneguda ఆ లేక Tukkuguda ఆ?" becomes "Manneguda ఆ, లేకపోతే Tukkuguda ఆ?" (any "లేక" becomes "లేకపోతే"), and an English opener
  * before Telugu ("Noted అండి", "Perfect.") becomes "సరే". Only lines with Telugu letters are touched.
  */
 export function spokenTelugu(text: string): string {
   if (!/[\u0C00-\u0C7F]/.test(text)) return text;
-  let t = text.replace(/ఆ\s+లేక\s+/g, "ఆ, ").replace(/(^|[\s,])లేక(?=\s)/g, "$1లేదంటే");
+  let t = text.replace(/ఆ\s+లేక\s+/g, "ఆ, లేకపోతే ").replace(/(^|[\s,])లేక(?=\s)/g, "$1లేకపోతే");
   // "Okay, got it.", "Noted అండి", "Perfect." at the start become "సరే" / "సరే అండి", keeping the punctuation that followed.
   const m = t.match(/^((?:(?:Noted|Perfect|Great|Lovely|Got it|Okay|Ok|Super|Sure)\b[.!,]?\s*)+)(అండి)?/i);
   if (m) {

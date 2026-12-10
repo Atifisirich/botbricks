@@ -133,9 +133,9 @@ describe("leaving a language the person chose", () => {
 });
 
 describe("spoken Telugu (10 Dec calls)", () => {
-  it("asks between two campuses without 'leka'", () => {
-    expect(spokenTelugu("మీకు ఏ campus దగ్గరగా ఉంటుంది, Manneguda ఆ లేక Tukkuguda ఆ?")).toBe("మీకు ఏ campus దగ్గరగా ఉంటుంది, Manneguda ఆ, Tukkuguda ఆ?");
-    expect(spokenTelugu("ఈ రోజు లేక రేపు")).toBe("ఈ రోజు లేదంటే రేపు");
+  it("asks between two campuses with 'lekapote', never 'leka'", () => {
+    expect(spokenTelugu("మీకు ఏ campus దగ్గరగా ఉంటుంది, Manneguda ఆ లేక Tukkuguda ఆ?")).toBe("మీకు ఏ campus దగ్గరగా ఉంటుంది, Manneguda ఆ, లేకపోతే Tukkuguda ఆ?");
+    expect(spokenTelugu("ఈ రోజు లేక రేపు")).toBe("ఈ రోజు లేకపోతే రేపు");
   });
   it("turns an English opener into 'sare'", () => {
     expect(spokenTelugu("Noted అండి, Atif గారు.")).toBe("సరే అండి, Atif గారు.");
