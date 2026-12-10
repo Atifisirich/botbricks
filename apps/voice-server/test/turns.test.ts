@@ -34,9 +34,9 @@ describe("cutSpoken", () => {
 });
 
 describe("go on words while she talks (Tukkuguda campaign, 10 Dec)", () => {
-  it("'Boliye', 'Cheppandi', 'Hello' and 'Ji' do not stop her; 'yes' still counts as an answer", () => {
-    for (const t of ["Boliye.", "Cheppandi.", "చెప్పండి", "Hello.", "Ji ji", "बोलिए"]) expect(isBackchannel(t)).toBe(true);
-    expect(isBackchannel("Yes.")).toBe(false);
+  it("'Boliye', 'Cheppandi', 'Hello', 'Ji', 'Yes', 'Mm' and 'Jao' do not stop her", () => {
+    for (const t of ["Boliye.", "Cheppandi.", "చెప్పండి", "Hello.", "Ji ji", "बोलिए", "Yes.", "Mm.", "Jao.", "Avunu", "Haan ji"]) expect(isBackchannel(t)).toBe(true);
+    expect(isBackchannel("Yes, fourth class")).toBe(false);
   });
   it("a single word of background talk is not enough to stop her", () => {
     expect(realWords("Window")).toBe(1);

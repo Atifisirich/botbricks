@@ -101,10 +101,15 @@ export function preferredLanguage(allowed: string[], value: string | undefined):
  */
 export function spokenTelugu(text: string): string {
   if (!/[\u0C00-\u0C7F]/.test(text)) return text;
-  return text
-    .replace(/ఆ\s+లేక\s+/g, "ఆ, ")
-    .replace(/(^|[\s,])లేక(?=\s)/g, "$1లేదంటే")
-    .replace(/^(Noted|Perfect|Great|Lovely|Got it|Okay|Ok|Super)\b([.!,]?)(\s+అండి)?/i, (_m, _w, p: string, andi?: string) => (andi ? "సరే అండి" : "సరే") + p);
+  let t = text.replace(/ఆ\s+లేక\s+/g, "ఆ, ").replace(/(^|[\s,])లేక(?=\s)/g, "$1లేదంటే");
+  // "Okay, got it.", "Noted అండి", "Perfect." at the start become "సరే" / "సరే అండి", keeping the punctuation that followed.
+  const m = t.match(/^((?:(?:Noted|Perfect|Great|Lovely|Got it|Okay|Ok|Super|Sure)\b[.!,]?\s*)+)(అండి)?/i);
+  if (m) {
+    const mark = /([.!,])\s*$/.exec(m[1]!)?.[1] ?? "";
+    const rest = t.slice(m[0].length).trimStart();
+    t = (m[2] ? "సరే అండి" : "సరే") + mark + (rest && !/^[.!,?]/.test(rest) ? " " : "") + rest;
+  }
+  return t;
 }
 
 /**

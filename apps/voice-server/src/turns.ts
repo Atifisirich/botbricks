@@ -33,8 +33,9 @@ export function looksUnfinished(text: string): boolean {
 const BACKCHANNEL = new Set([
   "hmm", "hm", "hmmm", "mm", "mmm", "mhm", "mmhm", "mmhmm", "uh", "um", "umm", "uhh", "uhm", "ah", "aah", "oh", "ohh", "ok", "okay", "o.k.", "okk", "achha", "accha", "acha", "hmmm.", "uhhuh", "huh", "right", "i see",
   "అవునా", "ఓహో", "ఆహా", "हम्म", "अच्छा", "अच्छा।", "ओके", "ठीक", "ओह",
-  // "Go on" while she is talking: the person is listening, not taking the turn. ("Yes" and "haan" are left out: they can answer
-  // the end of her question.)
+  // "Go on" while she is talking: the person is listening, not taking the turn. "Yes" and "haan" are counted too: on the 10 Dec
+  // calls they cut her off mid-sentence again and again. If one answered her question, she asks it again once she has finished.
+  "yes", "yeah", "yep", "haan", "haa", "ha", "avunu", "avnu", "sare", "jao", "అవును", "సరే", "హా", "ఆ", "हाँ", "हां", "हा",
   "boliye", "bolie", "bolo", "ji", "cheppandi", "chepandi", "cheppu", "hello", "helo", "బోలియే", "చెప్పండి", "చెప్పు", "హలో", "बोलिए", "बोलो", "जी", "हेलो", "हैलो",
 ]);
 /** At least this many real words over her voice before she stops: a word of background talk or TV is not the person taking over. */

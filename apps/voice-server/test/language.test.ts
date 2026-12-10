@@ -140,6 +140,7 @@ describe("spoken Telugu (10 Dec calls)", () => {
   it("turns an English opener into 'sare'", () => {
     expect(spokenTelugu("Noted అండి, Atif గారు.")).toBe("సరే అండి, Atif గారు.");
     expect(spokenTelugu("Perfect. మీ పేరు చెప్తారా?")).toBe("సరే. మీ పేరు చెప్తారా?");
+    expect(spokenTelugu("Okay, got it. ఈ test ఏ school పిల్లలైనా రాయొచ్చు.")).toBe("సరే. ఈ test ఏ school పిల్లలైనా రాయొచ్చు.");
   });
   it("leaves English lines and other words alone", () => {
     expect(spokenTelugu("Perfect. Which campus is easier?")).toBe("Perfect. Which campus is easier?");
