@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallEngine } from "../src/engine";
-import { leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage } from "../src/language";
+import { greetingLanguage, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage } from "../src/language";
 import { ctx, fakes, feed, transport } from "./helpers";
 
 describe("choosing the language", () => {
@@ -144,5 +144,16 @@ describe("spoken Telugu (10 Dec calls)", () => {
   it("leaves English lines and other words alone", () => {
     expect(spokenTelugu("Perfect. Which campus is easier?")).toBe("Perfect. Which campus is easier?");
     expect(spokenTelugu("లేకపోతే పర్వాలేదు అండి")).toBe("లేకపోతే పర్వాలేదు అండి");
+  });
+});
+
+describe("the first word says the language (Tukkuguda campaign, 10 Dec)", () => {
+  const all = ["en", "hi", "te"];
+  it("hears Hindi and Telugu one-word replies", () => {
+    for (const t of ["Boliye.", "Ji ji, bolo.", "Hmm, boliye", "Boliye Madam.", "Kaun?", "बोलिए"]) expect(greetingLanguage(all, t.replace(/^Hmm, /, ""))).toBe("hi");
+    for (const t of ["Cheppandi.", "చెప్పండి.", "Evaramma?", "Evaru?", "Haa cheppandi"]) expect(greetingLanguage(all, t)).toBe("te");
+  });
+  it("leaves English and ordinary replies alone", () => {
+    for (const t of ["Hello.", "Yes.", "Okay.", "Who is this?", "Tell me", "Boliye what is this about"]) expect(greetingLanguage(all, t)).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ChatProvider, TokenUsage } from "@botbricks/voice-engine";
-import { applyResultLogic, fieldBacked, judgeResult, rulesPrompt, type AgentSnapshot, type FieldSpec, type Turn } from "@botbricks/channels";
+import { applyResultLogic, fieldBacked, judgeResult, rulesPrompt, UNCLEAR, type AgentSnapshot, type FieldSpec, type Turn } from "@botbricks/channels";
 
 const fieldSchema = (f: FieldSpec): z.ZodTypeAny => {
   switch (f.type) {
@@ -60,7 +60,9 @@ export function validateExtraction(raw: unknown, agent: AgentSnapshot, turns: Tu
   if (why) extracted._why = why;
   const sentiment = z.number().min(-1).max(1).safeParse(o.sentiment);
   const summary = z.string().max(1000).safeParse(o.summary);
-  const { why: _w, ...result } = (judged ?? {}) as { outcome?: string; said?: string; why?: string };
+  const { why: _w, ...rest } = (judged ?? {}) as { outcome?: string; said?: string; why?: string };
+  // Nothing but "Hello", "Yes", "Boliye" or "Evaru?" before they hung up is a call cut early (called again), not an answer to check.
+  const result = rest.outcome === UNCLEAR && onlyShortReplies(turns) ? {} : rest;
   return { extracted, ...result, ...(sentiment.success ? { sentiment: sentiment.data } : {}), ...(summary.success ? { summary: summary.data } : {}) };
 }
 
@@ -100,4 +102,10 @@ export async function extractFromTranscript(chat: ChatProvider, agent: AgentSnap
     if (v) return { ...v, usage, ok: true };
   }
   return { extracted: {}, usage, ok: false };
+}
+
+/** The person said only a few words at a time (at most 3 a reply) and never more than 4 replies: they never got into the call. */
+export function onlyShortReplies(turns: Turn[]): boolean {
+  const said = turns.filter((t) => t.role === "user").map((t) => t.text.trim()).filter(Boolean);
+  return said.length >= 1 && said.length <= 4 && said.every((t) => t.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length <= 3);
 }

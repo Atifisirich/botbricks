@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cutSpoken, isBackchannel, looksUnfinished } from "../src/turns";
+import { cutSpoken, isBackchannel, looksUnfinished, realWords } from "../src/turns";
 
 describe("looksUnfinished", () => {
   it("waits when a thought is plainly open", () => {
@@ -31,4 +31,16 @@ describe("cutSpoken", () => {
   it("leaves a fully spoken reply alone", () => { expect(cutSpoken(said, 1)).toBe(said); expect(cutSpoken(said, 0.99)).toBe(said); });
   it("keeps nothing if she had not started", () => { expect(cutSpoken(said, 0)).toBe("…"); });
   it("does not end half way through a word", () => { expect(cutSpoken("Hello wonderful people", 0.5)).toBe("Hello…"); });
+});
+
+describe("go on words while she talks (Tukkuguda campaign, 10 Dec)", () => {
+  it("'Boliye', 'Cheppandi', 'Hello' and 'Ji' do not stop her; 'yes' still counts as an answer", () => {
+    for (const t of ["Boliye.", "Cheppandi.", "చెప్పండి", "Hello.", "Ji ji", "बोलिए"]) expect(isBackchannel(t)).toBe(true);
+    expect(isBackchannel("Yes.")).toBe(false);
+  });
+  it("a single word of background talk is not enough to stop her", () => {
+    expect(realWords("Window")).toBe(1);
+    expect(realWords("window lag gaya")).toBe(3);
+    expect(realWords("hmm boliye")).toBe(0);
+  });
 });

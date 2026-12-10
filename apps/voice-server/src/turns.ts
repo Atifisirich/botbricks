@@ -33,7 +33,16 @@ export function looksUnfinished(text: string): boolean {
 const BACKCHANNEL = new Set([
   "hmm", "hm", "hmmm", "mm", "mmm", "mhm", "mmhm", "mmhmm", "uh", "um", "umm", "uhh", "uhm", "ah", "aah", "oh", "ohh", "ok", "okay", "o.k.", "okk", "achha", "accha", "acha", "hmmm.", "uhhuh", "huh", "right", "i see",
   "అవునా", "ఓహో", "ఆహా", "हम्म", "अच्छा", "अच्छा।", "ओके", "ठीक", "ओह",
+  // "Go on" while she is talking: the person is listening, not taking the turn. ("Yes" and "haan" are left out: they can answer
+  // the end of her question.)
+  "boliye", "bolie", "bolo", "ji", "cheppandi", "chepandi", "cheppu", "hello", "helo", "బోలియే", "చెప్పండి", "చెప్పు", "హలో", "बोलिए", "बोलो", "जी", "हेलो", "हैलो",
 ]);
+/** At least this many real words over her voice before she stops: a word of background talk or TV is not the person taking over. */
+export const INTERRUPT_WORDS = 2;
+/** Words in a partial transcript that are not sounds of listening. */
+export function realWords(text: string): number {
+  return text.toLowerCase().replace(/[.,!?।…"']+/g, " ").split(/\s+/).filter((w) => /\p{L}/u.test(w) && !BACKCHANNEL.has(w)).length;
+}
 
 /** Nothing but a sound of listening (or nothing that could be made out). */
 export function isBackchannel(text: string): boolean {

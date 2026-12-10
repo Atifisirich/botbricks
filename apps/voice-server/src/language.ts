@@ -106,3 +106,17 @@ export function spokenTelugu(text: string): string {
     .replace(/(^|[\s,])లేక(?=\s)/g, "$1లేదంటే")
     .replace(/^(Noted|Perfect|Great|Lovely|Got it|Okay|Ok|Super)\b([.!,]?)(\s+అండి)?/i, (_m, _w, p: string, andi?: string) => (andi ? "సరే అండి" : "సరే") + p);
 }
+
+/**
+ * A first reply of one word still says which language the person speaks: "Boliye", "Cheppandi", "Evaru?". Only used near the
+ * start of a call; later, one word is not enough (see nextLanguage).
+ */
+const GREETING_WORDS: Record<string, RegExp> = {
+  hi: /^(haan\s*ji[,\s]*)?(ji\s+)*(boliye|bolie|bolo|bataiye|batao|kaun|kaun\s+bol\s+raha|kaun\s+hai|kya\s+hai|haan\s+ji|ji\s+haan|बोलिए|बोलो|बताइए|कौन|हाँ\s*जी|जी\s*हाँ)(\s+(ji|madam|sir|ma'am|जी))*$/i,
+  te: /^(haa|ha|aa|హా|ఆ)?[,\s]*(cheppandi|chepandi|cheppu|cheppamma|evaru|evarandi|evaramma|enti|emiti|చెప్పండి|చెప్పు|ఎవరు|ఎవరండి|ఏంటి)(\s+(andi|madam|sir|ma'am|అండి))*$/i,
+};
+export function greetingLanguage(allowed: string[], text: string): string | undefined {
+  const t = text.trim().replace(/[.,!?।…"']+/g, " ").replace(/\s+/g, " ").trim();
+  for (const [lang, re] of Object.entries(GREETING_WORDS)) if (re.test(t) && allowed.includes(lang)) return lang;
+  return undefined;
+}

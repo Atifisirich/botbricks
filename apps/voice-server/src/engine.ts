@@ -13,9 +13,9 @@ import {
   type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
-import { leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic } from "./language";
+import { greetingLanguage, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic } from "./language";
 import { Player, type LiveAudio } from "./player";
-import { CHARS_PER_SECOND, cutSpoken, isBackchannel, looksUnfinished } from "./turns";
+import { CHARS_PER_SECOND, cutSpoken, INTERRUPT_WORDS, isBackchannel, looksUnfinished, realWords } from "./turns";
 import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
 
 export const RATE = 16000;
@@ -248,7 +248,7 @@ export class CallEngine {
     const hints = [...new Set([this.d.ctx.businessName, ...names])].filter((h) => h && h.length < 64).slice(0, 20);
     const session = this.d.providers.sttStream!.open({ language: this.multilingual ? "auto" : langCode(this.lang), hints, rate: RATE }, {
       // While the agent's voice is held: real words from the person mean she should stop now, not when they finish.
-      partial: (text) => { if (this.paused && this.hearing === session && /\p{L}/u.test(text) && !isBackchannel(text)) this.confirmInterrupt(); },
+      partial: (text) => { if (this.paused && this.hearing === session && !isBackchannel(text) && realWords(text) >= INTERRUPT_WORDS) this.confirmInterrupt(); },
     });
     this.hearing = session;
     for (const f of this.recent) session.send(f);
@@ -348,7 +348,9 @@ export class CallEngine {
       if (asked && this.d.ctx.agent.languages.includes(asked)) { this.lang = asked; this.langChosen = true; }
       else if (this.multilingual) {
         const known = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? []), ...Object.values(this.d.ctx.vars)];
-        const next = nextLanguage(this.d.ctx.agent.languages, text, language, known, [...this.transcript].reverse().find((x) => x.role === "agent")?.text);
+        // Near the start, a one-word reply like "Boliye" or "Cheppandi" already says the language.
+        const next = (!this.langChosen && this.userTurns <= 3 ? greetingLanguage(this.d.ctx.agent.languages, text) : undefined)
+          ?? nextLanguage(this.d.ctx.agent.languages, text, language, known, [...this.transcript].reverse().find((x) => x.role === "agent")?.text);
         // Once the call is in Hindi or Telugu, a short English-looking reply ("And vaallu 4th class", "Aa okay andi") is the same
         // person mixing in English words, not a move to English: flipping back gave the Telugu replies the English voice.
         const settled = this.langChosen || this.lang !== (this.d.ctx.agent.languages[0] ?? "en");

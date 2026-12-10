@@ -1,7 +1,7 @@
 import { englishNumbers } from "../src/numbers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallEngine, fixNames, takeSpeakable } from "../src/engine";
-import { validateExtraction, parseJsonObject } from "../src/extract";
+import { onlyShortReplies, validateExtraction, parseJsonObject } from "../src/extract";
 import { agent, ctx, fakes, feed, transport } from "./helpers";
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -254,7 +254,8 @@ describe("result and extraction", () => {
       .toEqual({ extracted: { will_pay: false, mood: "upset" }, outcome: "refused", said: "No, I will not pay." });
     // Words the caller never said, or a callback nobody asked for, are not proof.
     expect(validateExtraction({ outcome: "refused", evidence: "never call me" }, agent(), turns)!.outcome).toBe("Unclear");
-    expect(validateExtraction({ outcome: "callback", evidence: "yes yes" }, agent(), [{ role: "user", text: "yes yes", at: "x" }])!.outcome).toBe("Unclear");
+    // ...and someone who only said "yes yes" before hanging up was cut early, not an answer to check.
+    expect(validateExtraction({ outcome: "callback", evidence: "yes yes" }, agent(), [{ role: "user", text: "yes yes", at: "x" }])!.outcome).toBeUndefined();
     expect(validateExtraction({ outcome: "callback", evidence: "पांच बजे के बाद" }, agent(), [{ role: "user", text: "पांच बजे के बाद।", at: "x" }])!.outcome).toBe("callback");
     expect(validateExtraction("nope", agent())).toBeNull();
   });
@@ -293,6 +294,13 @@ describe("result and extraction", () => {
     expect(bad?.extracted.overall_rating).toBeUndefined();
     expect(bad?.extracted._unproven).toEqual(["overall_rating"]);
     expect(bad?.outcome).toBe("Unclear");
+  });
+  it("a call where they only said hello-type words before hanging up is cut early, not 'check' (Tukkuguda, 10 Dec)", () => {
+    const short = (...t: string[]) => t.map((text) => ({ role: "user" as const, text, at: "x" }));
+    expect(onlyShortReplies(short("Hello.", "Boliye Madam."))).toBe(true);
+    expect(onlyShortReplies(short("Evaramma?"))).toBe(true);
+    expect(onlyShortReplies(short("Madam 5-కి చేయండి, 6-కి చేయండి మాకు."))).toBe(false);
+    expect(onlyShortReplies([])).toBe(false);
   });
   it("parses JSON out of chatter", () => { expect(parseJsonObject('Sure! {"a":1} done')).toEqual({ a: 1 }); });
 });

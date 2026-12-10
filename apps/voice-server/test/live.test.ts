@@ -226,6 +226,13 @@ describe("a chosen language follows a clear change", () => {
     const last = () => f.chatCalls.at(-1)!.at(-1)!.content;
     for (let i = 0; i < 5; i++) { await say(engine); await tick(1500); expect(last()).toContain("(Reply in Telugu.)"); }
   });
+  it("answers in Hindi when the first reply is just 'Boliye' (Tukkuguda, 10 Dec)", async () => {
+    const { f, engine } = make({ replies: ["Ji."] }, { languages: ["en", "hi", "te"] });
+    scripted(f, [["Boliye.", "en-IN"]]);
+    void engine.start(); await tick(800);
+    await say(engine); await tick(1500);
+    expect(f.chatCalls.at(-1)!.at(-1)!.content).toContain("(Reply in Hindi.)");
+  });
   it("goes back to English for a long plain-English reply", async () => {
     const { f, engine } = make({ replies: ["సరే అండి."] }, { languages: ["en", "hi", "te"] });
     scripted(f, [["Telugulo matladandi madam.", "en-IN"], ["Sorry, actually my wife handles all the school things, I am not sure", "en-IN"]]);
