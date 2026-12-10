@@ -62,10 +62,14 @@ describe("Prerna reading Telugu", () => {
     const { plivoLanguage, routedTts } = await import("../src/tts");
     const te = languageVoiceOptions("te", "sarvam");
     expect(te.find((v) => v.id === "koyal:3gVUACYdS3ibtu8qPruB")).toMatchObject({ name: "Prerna (English voice)", gender: "female" });
+    // Plivo's Hindi voices are offered too, for Telugu and English, so Meera can speak a whole call (10 Dec).
+    expect(te.find((v) => v.id === "koyal:6uWzc4xFj31t4jNJUaED")).toMatchObject({ name: "Meera (Hindi voice)", style: "Reads Telugu text" });
     expect(languageVoiceOptions("en", "sarvam").find((v) => v.id === "koyal:3gVUACYdS3ibtu8qPruB")?.name).toBe("Prerna");
     expect(plivoLanguage("koyal:3gVUACYdS3ibtu8qPruB", "te-IN")).toBe("en-IN");
     expect(plivoLanguage("koyal:cXEjlQTYG6DCOlWVjGe9", "te-IN")).toBe("te-IN");
     expect(plivoLanguage("koyal:3gVUACYdS3ibtu8qPruB", "en-IN")).toBe("en-IN");
+    expect(plivoLanguage("koyal:6uWzc4xFj31t4jNJUaED", "te-IN")).toBe("hi-IN");
+    expect(plivoLanguage("koyal:6uWzc4xFj31t4jNJUaED", "en-IN")).toBe("hi-IN");
     const asked: string[] = [];
     const plivo = { synthesize: async (_t: string, o: { language: string; speaker: string }) => { asked.push(`${o.speaker}/${o.language}`); return new Int16Array(4); } };
     await routedTts({ synthesize: async () => new Int16Array(4) }, plivo).synthesize("సరే అండి", { language: "te-IN", speaker: "koyal:3gVUACYdS3ibtu8qPruB", rate: 16000 });

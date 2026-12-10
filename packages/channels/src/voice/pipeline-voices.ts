@@ -262,10 +262,12 @@ export function koyalLanguage(voiceId: string): string | undefined {
   return KOYAL.find((k) => KOYAL_PREFIX + k[0] === voiceId)?.[3];
 }
 /**
- * Plivo has no female Telugu voice. Its female Indian-English voices read Telugu text aloud (heard on a test call,
- * 9 Dec 2026), though Plivo does not offer it: they are sent the text as English. Offered for Telugu, marked as such.
+ * Plivo has no female Telugu voice. Its Indian-English voices read Telugu text aloud (heard on a test call, 9 Dec 2026),
+ * though Plivo does not offer it: they are sent the text in their own language. Its Hindi voices are offered the same way,
+ * for Telugu and for English, so one voice (Meera, say) can speak a whole call. Marked as such: listen first.
  */
-const ENGLISH_READS_TELUGU = ["3gVUACYdS3ibtu8qPruB", "H25SvwivznBqsIx1R7hX"];
+const READS_OTHERS: Record<string, string[]> = { te: ["en", "hi"], en: ["hi"] };
+const LANGUAGE_NAME: Record<string, string> = { en: "English", hi: "Hindi", te: "Telugu" };
 
 /**
  * The voices that can speak one language on this business's calls, from all three companies: the agent chooses which
@@ -277,8 +279,8 @@ export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTe
   const ok = (gender: "female" | "male") => lang !== "te" || gender === "male" || femaleTeOk;
   const sarvam = SARVAM_VOICES.filter((v) => v.lang === lang && ok(v.gender)).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
   const koyal: LanguageVoice[] = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
-  if (lang === "te") koyal.push(...KOYAL.filter((k) => ENGLISH_READS_TELUGU.includes(k[0]) && ok(k[2]))
-    .map((k) => ({ id: KOYAL_PREFIX + k[0], name: `${k[1]} (English voice)`, gender: k[2], style: "Reads Telugu text" })));
+  koyal.push(...KOYAL.filter((k) => (READS_OTHERS[lang] ?? []).includes(k[3]) && ok(k[2]))
+    .map((k) => ({ id: KOYAL_PREFIX + k[0], name: `${k[1]} (${LANGUAGE_NAME[k[3]]} voice)`, gender: k[2], style: `Reads ${LANGUAGE_NAME[lang]} text` })));
   const premium = ELEVEN.filter(([, , g]) => ok(g))
     .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
   return engine === "sarvam" ? [...sarvam, ...koyal, ...premium] : [...koyal, ...sarvam, ...premium];
