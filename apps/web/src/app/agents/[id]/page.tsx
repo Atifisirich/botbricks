@@ -50,6 +50,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
     // Older agents have no saved details: suggest the ones their script already uses.
     details: c.details ?? columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "").map(k => ({ key: k, label: k.replaceAll("_", " "), example: vars.sample?.custom[k] ?? "" })),
     resultRules: Object.fromEntries(c.outcomes.map(o => { const r = ruleFor(o, c.resultRules); return [o, { group: r.group, when: r.when, notWhen: r.notWhen ?? "", proof: r.proof }]; })), voiceTuning: c.voiceTuning ?? {}, languageVoices: c.languageVoices ?? {}, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
+    baseStamp: agent.stamp,
   };
   // Anything the builder shows has changed (a saved suggestion, say), so it must start again from the saved values.
   const aiApplied = (await query<{ n: number }>("select count(*)::int n from audit_logs where tenant_id=$1 and action='agent.ai_apply' and target_id=$2", [s.tenantId, agent.id]))[0]?.n ?? 0;

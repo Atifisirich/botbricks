@@ -21,6 +21,8 @@ export interface BuilderInitial {
   languageVoices: Record<string, string>;
   details: Detail[]; resultRules: Record<string, Rule>;
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
+  /** What this page was opened on; saving is refused once the agent has changed since. */
+  baseStamp?: string;
 }
 export interface Detail { key: string; label: string; example: string }
 export interface Rule { group: "act" | "closed"; when: string; notWhen: string; proof: boolean }
@@ -143,11 +145,11 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const save = () => start(async () => {
     const r = await saveAgentAction(agentId, {
       name: v.name, job: v.job, description: v.description, voiceId: v.voiceId, languages: v.languages as never, openingLine: v.openingLine, instructions: v.instructions,
-      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, languageVoices: v.languageVoices, knowledgeText: v.knowledgeText, outcomes: v.outcomes.map(o => o.trim()).filter(Boolean), details: v.details.filter(d => d.label.trim()), resultRules: v.resultRules, transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec,
+      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, languageVoices: v.languageVoices, knowledgeText: v.knowledgeText, outcomes: v.outcomes.map(o => o.trim()).filter(Boolean), details: v.details.filter(d => d.label.trim()), resultRules: v.resultRules, transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec, baseStamp: v.baseStamp,
       fields: v.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.type === "choice" ? (f.options ?? []).filter(o => o.trim()) : undefined, required: f.required })),
     });
     setRes(r);
-    if (r.ok && r.openingLine) setV(p => ({ ...p, openingLine: r.openingLine! }));
+    if (r.ok) setV(p => ({ ...p, ...(r.openingLine ? { openingLine: r.openingLine } : {}), baseStamp: r.stamp }));
   });
 
   return (

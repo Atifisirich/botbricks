@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { AGENT_SLOTS, canActivateAgent, type Entitlement } from "@botbricks/core";
 import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
@@ -12,7 +13,7 @@ export interface Ctx { tenantId: string; userId: string; role: Role; /** members
 
 export type AgentStatus = "draft" | "active" | "paused" | "archived";
 export interface AgentRow { id: string; name: string; description: string | null; status: AgentStatus; currentVersion: number; templateId: string | null; createdAt: string }
-export interface AgentDetail extends AgentRow { config: AgentConfig; fields: FieldInput[]; knowledgeText: string; knowledgeDocs: { id: string; title: string; source: string | null; chars: number }[]; versions: { version: number; createdAt: string }[]; knowledgeBudget: KnowledgeBudget }
+export interface AgentDetail extends AgentRow { config: AgentConfig; fields: FieldInput[]; knowledgeText: string; knowledgeDocs: { id: string; title: string; source: string | null; chars: number }[]; versions: { version: number; createdAt: string }[]; knowledgeBudget: KnowledgeBudget; stamp: string }
 
 /** One shared provider instance for the app (mock for now; swap by config later). */
 const g = globalThis as unknown as { __bbVoice?: VoiceProvider };
@@ -122,6 +123,21 @@ export async function listAgents(tenantId: string, branchIds?: BranchIds): Promi
   return { agents, activeCount: agents.filter(a => a.status === "active").length, maxActive: e.maxActiveAgents, hasEntitlement: e.found, expired: !!e.expiresAt && e.expiresAt <= new Date(), slotsUsed: await agentSlotsUsed(pool, tenantId) };
 }
 
+/**
+ * What the editor page was opened on: the version, its saved script and the typed knowledge. Saving from a page whose stamp no
+ * longer matches would write the page's old copy over newer changes, so it is refused (see saveAgent).
+ */
+export function editStamp(version: number, config: unknown, knowledge: string, fields: unknown): string {
+  return createHash("sha1").update(JSON.stringify([version, config ?? null, knowledge, fields ?? null])).digest("hex").slice(0, 20);
+}
+async function currentStamp(c: PoolClient | typeof pool, tenantId: string, agentId: string): Promise<string> {
+  const a = (await c.query("select current_version from agents where id=$1 and tenant_id=$2", [agentId, tenantId])).rows[0];
+  const v = (await c.query("select config from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, tenantId, a?.current_version])).rows[0];
+  const k = (await c.query("select content from knowledge_docs where agent_id=$1 and tenant_id=$2 and source='typed' order by created_at limit 1", [agentId, tenantId])).rows[0];
+  const f = (await c.query("select key,label,type,options,required from collect_fields where agent_id=$1 and tenant_id=$2 order by sort_order", [agentId, tenantId])).rows;
+  return editStamp(a?.current_version ?? 0, v?.config, k?.content ?? "", f);
+}
+
 export async function getAgent(tenantId: string, agentId: string, branchIds?: BranchIds): Promise<AgentDetail | null> {
   if (!/^[0-9a-f-]{36}$/i.test(agentId)) return null;
   const a = (await q(pool, "select * from agents where id=$1 and tenant_id=$2", [agentId, tenantId]))[0];
@@ -141,6 +157,7 @@ export async function getAgent(tenantId: string, agentId: string, branchIds?: Br
     knowledgeDocs: docs.filter(d => d.source !== "typed").map(d => ({ id: d.id, title: d.title, source: d.source, chars: (d.content as string).length })),
     versions: versions.map(x => ({ version: x.version, createdAt: new Date(x.created_at).toISOString() })),
     knowledgeBudget: await knowledgeBudget(pool, tenantId, agentId),
+    stamp: await currentStamp(pool, tenantId, agentId),
   };
 }
 
@@ -206,13 +223,14 @@ async function replaceFields(c: PoolClient, tenantId: string, agentId: string, f
  * Save the builder form. Draft agents are edited in place. Active or paused agents get a NEW agent_versions row and
  * agents.current_version is bumped, so campaigns pinned to an older version (campaigns.agent_version) keep running unchanged.
  */
-export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Promise<{ version: number; newVersion: boolean; openingLine: string }> {
+export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Promise<{ version: number; newVersion: boolean; openingLine: string; stamp: string }> {
   assertCanWrite(ctx.role);
   const langs = await providerLanguages();
   return tx(async c => {
     const a = (await q<any>(c, "select * from agents where id=$1 and tenant_id=$2 for update", [agentId, ctx.tenantId]))[0];
     if (!a || !branchAllowed(ctx.branchIds, a.branch_id)) throw new AppError("We could not find that agent.", "not_found");
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
+    if (raw.baseStamp && raw.baseStamp !== await currentStamp(c, ctx.tenantId, agentId)) throw new AppError("This agent was changed after you opened this page. Your change was not saved, so nothing newer was undone. Reload the page, then make your change again.", "validation");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
     if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && (await voiceEngineFor(c, ctx.tenantId)) !== "sarvam" && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose a male voice, or untick Telugu.");
     // The form does not send the dashboard plan, the result logic or the proof flags, so saving the form must not wipe them.
@@ -233,7 +251,7 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
     await c.query("update agents set name=$3, description=$4, current_version=$5 where id=$1 and tenant_id=$2", [agentId, ctx.tenantId, n.name, n.description, version]);
     await replaceFields(c, ctx.tenantId, agentId, n.config.fields);
     await audit(c, ctx, bump ? "agent.new_version" : "agent.update", agentId, { version });
-    return { version, newVersion: bump, openingLine: n.config.openingLine };
+    return { version, newVersion: bump, openingLine: n.config.openingLine, stamp: await currentStamp(c, ctx.tenantId, agentId) };
   });
 }
 

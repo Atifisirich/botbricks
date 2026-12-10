@@ -67,12 +67,12 @@ export async function removeAgentAction(form: FormData): Promise<void> {
   redirect(`/agents?${msg}`);
 }
 
-export interface SaveResult { ok: boolean; message: string; details?: string[]; version?: number; openingLine?: string }
+export interface SaveResult { ok: boolean; message: string; details?: string[]; version?: number; openingLine?: string; stamp?: string }
 export async function saveAgentAction(agentId: string, input: AgentInput): Promise<SaveResult> {
   try {
     const r = await saveAgent(await ctx(), agentId, input);
     revalidatePath(`/agents/${agentId}`); revalidatePath("/agents");
-    return { ok: true, version: r.version, openingLine: r.openingLine, message: r.newVersion ? `Saved as version ${r.version}. Running campaigns keep using their current version.` : "Saved." };
+    return { ok: true, version: r.version, openingLine: r.openingLine, stamp: r.stamp, message: r.newVersion ? `Saved as version ${r.version}. Running campaigns keep using their current version.` : "Saved." };
   } catch (e) { return { ok: false, message: plain(e), details: e instanceof AppError ? e.details : undefined }; }
 }
 

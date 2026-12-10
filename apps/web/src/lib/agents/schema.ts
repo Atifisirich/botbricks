@@ -57,6 +57,8 @@ export const agentInputSchema = z.object({
   transferNumber: z.string().trim().optional().transform(v => v || undefined),
   dashboard: z.object({ goal: z.string().trim().max(300, "The dashboard goal is too long (max 300 characters)").default(""), breakdowns: z.array(z.string().regex(FIELD_KEY_RE)).max(8, "Too many charts (max 8)").default([]) }).optional(),
   voicemail: z.enum(VOICEMAIL_MODES, { errorMap: () => ({ message: "Pick a voicemail behaviour" }) }).default("hangup"),
+  /** What the editor page was opened on (getAgent's stamp). Saving is refused when the agent has changed since. */
+  baseStamp: z.string().max(64).optional(),
   maxDurationSec: z.coerce.number({ invalid_type_error: "Max call length must be a number" }).int("Max call length must be a whole number")
     .min(MAX_DURATION_MIN, `Max call length must be at least ${MAX_DURATION_MIN} seconds`).max(MAX_DURATION_MAX, `Max call length can be at most ${MAX_DURATION_MAX / 60} minutes`).default(300),
 });
