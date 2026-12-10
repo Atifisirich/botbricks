@@ -531,7 +531,10 @@ export class CallEngine {
     };
     try {
       // The introduction should have said the call is recorded. If two replies went by without it, say it ourselves.
-      if (this.owesNotice && this.userTurns >= 3) {
+      // Count her real replies only: a "Sorry, could you say that again?" after a second "Hello" is not an introduction gone by.
+      const canned = new Set(["…", ...Object.values(REPEAT), ...Object.values(STILL_THERE)]);
+      const replies = this.transcript.filter((t) => t.role === "agent" && !canned.has(t.text)).length - 1;
+      if (this.owesNotice && replies >= 2) {
         if (this.transcript.some((t) => t.role === "agent" && mentionsRecording(t.text))) this.owesNotice = false;
         else say(pick(RECORDED, this.lang));
       }

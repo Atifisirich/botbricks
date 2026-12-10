@@ -37,7 +37,7 @@ const EXAMPLE: Record<string, string> = {
 /** A short English line translated word for word comes out bookish ("Noted" became "గమనిక తీసుకున్నాను"). */
 const PLAIN: Record<string, string> = {
   hi: `"Noted" is "ठीक है" or "अच्छा", "Perfect" is "बढ़िया", never a word-for-word translation`,
-  te: `"Noted" is "సరే అండి", "Perfect" is "సరే, బాగుంది", "Got it" is "అర్థమైంది అండి", never "గమనిక తీసుకున్నాను" or another word-for-word translation. In Telugu, never open with an English word like "Perfect", "Great", "Lovely", "Noted" or "So": say "సరే అండి", "అలాగే అండి" or "అర్థమైంది అండి" instead. A date or day never takes the written ending "న" (nobody says "December 20 న" or "Sunday న"): say "December 20th, Sunday రోజు ఉంటుంది", "Sunday రోజు", "20th కి"; and say "ఉంటుంది", not "జరుగుతుంది"`,
+  te: `"Noted" is "సరే అండి", "Perfect" is "సరే, బాగుంది", "Got it" is "అర్థమైంది అండి", never "గమనిక తీసుకున్నాను" or another word-for-word translation. "Your good name" is "మీ పేరు" (never "మీ మంచి పేరు"). Between two choices say it the spoken way, "A ఆ, B ఆ?" or "A ఆ, లేదంటే B ఆ?", never "లేక". In Telugu, never open with an English word like "Perfect", "Great", "Lovely", "Noted" or "So": say "సరే అండి", "అలాగే అండి" or "అర్థమైంది అండి" instead. A date or day never takes the written ending "న" (nobody says "December 20 న" or "Sunday న"): say "December 20th, Sunday రోజు ఉంటుంది", "Sunday రోజు", "20th కి"; and say "ఉంటుంది", not "జరుగుతుంది"`,
 };
 /** The recogniser often writes Hindi and Telugu in English letters ("Vinale madam, cheppandi" was taken as a yes). */
 const ROMAN_HINT: Record<string, string> = {

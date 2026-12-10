@@ -50,6 +50,13 @@ describe("recording notice in the introduction", () => {
     expect(f.spoken.filter((s) => /recorded/i.test(s))).toEqual(["Just so you know, this call is recorded."]);
     await engine.end("remote_hangup");
   });
+  it("does not count a repeated hello as an introduction gone by (10 Dec call)", async () => {
+    const { f, engine } = make({ texts: ["Hello.", "Hello.", "Yes."], replies: ["Sorry, could you say that again?", "Hi! Am I speaking with Ravi ji?", "I am Asha, on a recorded line. One minute?"] }, over);
+    void engine.start(); await tick(500);
+    for (let i = 0; i < 3; i++) { await say(engine); await tick(1000); }
+    expect(f.spoken.some((s) => s.startsWith("Just so you know"))).toBe(false);
+    await engine.end("remote_hangup");
+  });
   it("stays quiet when the model said it", async () => {
     const { f, engine } = make({ texts: ["yes"], replies: ["I am Asha, on a recorded line. One minute?", "Which class?"] }, over);
     void engine.start(); await tick(500);
