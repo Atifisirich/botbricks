@@ -5,6 +5,8 @@ import type { Chart } from "@/lib/agents/constants";
 import { GROUPS, MAX_CALLS, RECALL_KEYS, canRecall, filterQuery, overdueDays, tokens, toDo, type Bucket, type Facet, type GroupKey, type PeopleFilter, type Person } from "@/lib/dashboards/buckets";
 import { callAgainAction, correctResultAction, followUpAction, markAction } from "./actions";
 import type { Board } from "@/lib/dashboards/board";
+import type { ResultRule } from "@botbricks/channels";
+import { listNote } from "./Summary";
 
 const PAGE = 25;
 // Side by side on a wide screen, two to a row on a phone.
@@ -16,63 +18,54 @@ const TONE: Record<GroupKey, { dot: string; pill: string; ring: string }> = {
 };
 const when = (d: Date) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-/** What to do now, one tile for each kind of follow-up. Everything finished or unanswered sits in the line below. */
-export function BucketBoard({ base, filter, buckets, people }: { base: string; filter: PeopleFilter; buckets: Bucket[]; people: Person[] }) {
+/**
+ * Every list on one board, in three columns: what to do now, what is not finished yet, and what is finished. Each line says how
+ * many people are in it and what to do with them; pressing it shows those people below.
+ */
+export function ListsBoard({ base, filter, buckets, people, board, rules }: { base: string; filter: PeopleFilter; buckets: Bucket[]; people: Person[]; board: Board; rules: Record<string, ResultRule> }) {
   const href = (bucket: string | undefined) => `${base}${filterQuery(filter, { bucket })}#people`;
   const waiting = toDo(people, buckets);
-  const tiles = buckets.filter(b => b.group === "act")
-    .map(b => ({ ...b, left: waiting.filter(p => p.bucket === b.key) }))
-    .filter(b => b.left.length > 0 || b.key === filter.bucket);
-  const sum = (group: GroupKey) => buckets.filter(b => b.group === group).reduce((n, b) => n + b.count, 0);
-  const tabs: [string | undefined, string, number][] = [
-    [undefined, "To do", waiting.length], ["done", "Done", sum("act") - waiting.length], ["group:no", "Closed", sum("no")],
-    ["group:open", "Still no answer", sum("open")], ["all", "Everyone", people.length],
+  const done = people.filter(p => p.actioned && buckets.some(b => b.key === p.bucket && b.group === "act")).length;
+  const ORDER = ["new", "waiting", "unreached", "silent", ...RECALL_KEYS.slice(2)];
+  const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i; };
+  type Row = { key: string; label: string; n: number; todo: string; strong?: boolean };
+  const row = (b: Bucket, n: number): Row => ({ key: b.key, label: b.label, n, todo: listNote(board, rules, b).todo });
+  const columns: { title: string; hint: string; tone: GroupKey; rows: Row[] }[] = [
+    { title: "Do this now", hint: "They answered. Follow up, then press Mark done.", tone: "act",
+      rows: buckets.filter(b => b.group === "act").map(b => ({ ...row(b, waiting.filter(p => p.bucket === b.key).length), strong: true })) },
+    { title: "Not finished yet", hint: "No clear answer yet. The campaign calls them again.", tone: "open",
+      rows: buckets.filter(b => b.group === "open" && b.count > 0).sort((a, b) => rank(a.key) - rank(b.key)).map(b => row(b, b.count)) },
+    { title: "Finished", hint: "Nothing more to do.", tone: "no",
+      rows: [...(done ? [{ key: "done", label: "Done (followed up)", n: done, todo: "Already followed up." }] : []), ...buckets.filter(b => b.group === "no" && b.count > 0).map(b => row(b, b.count))] },
   ];
-  const open = filter.bucket?.startsWith("group:") ? filter.bucket.slice(6) : buckets.find(b => b.key === filter.bucket && b.group !== "act")?.group;
-  const inside = buckets.filter(b => b.group === open && b.count > 0);
-  // The three lists that can be called again come first, in the order of how far the call got.
-  const place = (key: string) => { const at = RECALL_KEYS.indexOf(key); return at < 0 ? RECALL_KEYS.length : at; };
-  const unanswered = buckets.filter(b => b.group === "open" && (b.count > 0 || (RECALL_KEYS.includes(b.key) && people.some(p => p.calls > 0)))).sort((a, b) => place(a.key) - place(b.key));
-  const chip = (on: boolean) => `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm ${on ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-slate-700 hover:border-brand"}`;
   return (
-    <div className="mb-4">
-      {tiles.length > 0 && (
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
-          {tiles.map(b => {
-            const on = filter.bucket === b.key, timed = b.left.filter(p => p.callbackTime).length;
-            return (
-              <Link key={b.key} href={href(on ? undefined : b.key)} aria-current={on ? "true" : undefined} title={b.hint}
-                className={`min-w-0 rounded-xl border-2 bg-white px-3 py-2 shadow-soft transition-colors hover:border-brand ${on ? "border-brand" : "border-transparent"}`}>
-                <span className="block text-2xl font-semibold tabular-nums">{b.left.length}</span>
-                <span className="block text-sm font-medium leading-snug text-slate-700">{b.label}</span>
-                {/call.?back/i.test(b.label) && timed > 0 && <span className="block text-xs text-slate-500">{timed} gave a time</span>}
-              </Link>);
-          })}
-        </div>)}
-      {unanswered.length > 0 && (
-        <section aria-label="Still no answer" className="mb-3">
-          <h2 className="mb-1 text-sm font-semibold text-slate-700">Still no answer</h2>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
-            {unanswered.map(b => {
-              const callable = people.filter(p => p.bucket === b.key && canRecall(p)).length;
-              return (
-                <Link key={b.key} href={href(b.key)} aria-current={filter.bucket === b.key ? "true" : undefined} title={b.hint}
-                  className={`min-w-0 rounded-xl border-2 bg-white px-3 py-2 shadow-soft transition-colors hover:border-brand ${filter.bucket === b.key ? "border-brand" : "border-transparent"}`}>
-                  <span className="block text-2xl font-semibold tabular-nums">{b.count}</span>
-                  <span className="block text-sm font-medium leading-snug text-slate-700">{b.label}</span>
-                  {callable > 0 && <span className="block text-xs font-semibold text-brand">Call again</span>}
-                </Link>);
-            })}
-          </div>
-        </section>)}
-      <nav aria-label="Lists" className="flex flex-wrap gap-2">
-        {tabs.map(([key, label, n]) => <Link key={label} href={href(key)} className={chip(filter.bucket === key || (!!key?.startsWith("group:") && open === key.slice(6)))}>{label}<span className="tabular-nums opacity-70">{n}</span></Link>)}
-      </nav>
-      {inside.length > 1 && (
-        <nav aria-label="Results in this list" className="mt-2 flex flex-wrap gap-2 border-l-2 border-slate-200 pl-3">
-          {inside.map(b => <Link key={b.key} href={href(b.key)} title={b.hint} className={chip(filter.bucket === b.key)}>{b.label}<span className="tabular-nums opacity-70">{b.count}</span></Link>)}
-        </nav>)}
-    </div>
+    <section aria-label="Lists" className="mb-4">
+      <div className="grid gap-3 lg:grid-cols-3">
+        {columns.map(c => (
+          <div key={c.title} className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft">
+            <h2 className="flex items-center gap-2 font-semibold"><span aria-hidden className={`h-2.5 w-2.5 rounded-full ${TONE[c.tone].dot}`} />{c.title}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{c.hint}</p>
+            {c.rows.length === 0 ? <p className="mt-3 text-sm text-slate-500">Nobody here yet.</p> : (
+              <ul className="mt-2 space-y-1">
+                {c.rows.map(r => {
+                  const on = filter.bucket === r.key;
+                  return (
+                    <li key={r.key}>
+                      <Link href={href(on ? undefined : r.key)} aria-current={on ? "true" : undefined}
+                        className={`block rounded-lg border px-3 py-2 transition-colors hover:border-brand ${on ? "border-brand bg-brand/5" : "border-slate-100"}`}>
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 break-words text-sm font-medium text-slate-800">{r.label}</span>
+                          <span className={`tabular-nums ${r.strong && r.n > 0 ? "text-xl font-bold text-green-700" : "text-lg font-semibold text-slate-700"}`}>{r.n}</span>
+                        </span>
+                        <span className="block text-xs text-slate-500">{r.todo}</span>
+                      </Link>
+                    </li>);
+                })}
+              </ul>)}
+          </div>))}
+      </div>
+      <p className="mt-2 text-sm"><Link className="text-brand" href={href("all")}>See everyone ({people.length})</Link>{filter.bucket && <> · <Link className="text-brand" href={`${base}#people`}>Back to what to do now</Link></>}</p>
+    </section>
   );
 }
 
@@ -148,8 +141,8 @@ export function Breakdown({ base, filter, facet, buckets, people }: { base: stri
   );
 }
 
-export function PeopleList({ base, campaignId, board, filter, buckets, facets, outcomes, people, page, canWrite, canExport }: {
-  base: string; campaignId: string; board: Board; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean;
+export function PeopleList({ base, campaignId, board, filter, buckets, facets, outcomes, people, page, canWrite, canExport, todoNote }: {
+  base: string; campaignId: string; board: Board; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean; todoNote?: string;
 }) {
   const again = canWrite && !!filter.bucket && RECALL_KEYS.includes(filter.bucket);
   const callable = again ? people.filter(canRecall).length : 0;
@@ -157,7 +150,7 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
   const searching = !!(filter.q || filter.follow || Object.keys(filter.answers ?? {}).length);
   const picked = filter.bucket === "all" ? "Everyone" : filter.bucket === "done" ? "Done"
     : filter.bucket?.startsWith("group:") ? GROUPS.find(g => `group:${g.key}` === filter.bucket)?.title
-    : filter.bucket ? bucket.get(filter.bucket)?.label : searching ? "Found" : "To do";
+    : filter.bucket ? bucket.get(filter.bucket)?.label : searching ? "Found" : "Do this now";
   const pages = Math.max(1, Math.ceil(people.length / PAGE)), at = Math.min(Math.max(page, 1), pages);
   const self = `${base}${filterQuery(filter, { page: at > 1 ? String(at) : undefined })}`;
   const filtered = !!(filter.bucket || searching || Object.keys(filter.details).length);
@@ -168,6 +161,7 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
         <h2 className="text-lg font-semibold">{picked} <span className="font-normal text-slate-500">({people.length})</span></h2>
         {canExport && people.length > 0 && <a className="text-sm text-brand" href={`${base}/export${filterQuery(filter)}`}>Download this list</a>}
       </div>
+      {todoNote && <p className="-mt-1 mb-2 text-sm text-slate-600">What to do: {todoNote}</p>}
       <form key={filterQuery(filter)} action={base} className="mb-3">
         {filter.bucket && <input type="hidden" name="bucket" value={filter.bucket} />}
         {Object.entries(filter.answers ?? {}).map(([k, v]) => <input key={k} type="hidden" name={`a_${k}`} value={v} />)}
@@ -189,7 +183,7 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
             <button className={btnGhost}>Apply</button>
           </div>
         </details>
-        {filtered && <Link className="mt-2 inline-block text-sm text-brand" href={`${base}#people`}>Back to my to-do list</Link>}
+        {filtered && <Link className="mt-2 inline-block text-sm text-brand" href={`${base}#people`}>Back to what to do now</Link>}
       </form>
 
       {again && people.length > 0 && (

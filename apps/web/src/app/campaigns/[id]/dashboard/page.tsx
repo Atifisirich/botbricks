@@ -8,9 +8,9 @@ import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buck
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
-import { AnswerCharts, BucketBoard, Breakdown, PeopleList } from "./People";
+import { AnswerCharts, Breakdown, ListsBoard, PeopleList } from "./People";
 import AiPanel from "@/app/agents/[id]/ai-panel";
-import { Guide, Splits, Summary } from "./Summary";
+import { Guide, listNote, Splits, Summary } from "./Summary";
 
 export const dynamic = "force-dynamic";
 // The AI box here can take a while on a big change.
@@ -39,6 +39,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   const counted = buckets.map(b => ({ ...b, count: matching.filter(p => p.bucket === b.key).length }));
   const custom = board.kind !== "feedback" && (board.splits.length > 0 || !!board.yes);
   const branch = facets.find(f => /branch|campus|centre|center|location/i.test(f.key));
+  const chosen = counted.find(b => b.key === filter.bucket);
   const pickedUp = matching.filter(p => p.calls > 0 && !NOT_PICKED_UP.has(p.bucket)).length;
   return (
     <Shell bare title={c.name} back={{ href: `/campaigns/${id}`, label: "Back to the campaign" }} flash={{ error: typeof sp.error === "string" ? sp.error : undefined, ok: typeof sp.ok === "string" ? sp.ok : undefined }}
@@ -51,12 +52,12 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
           <div className="mt-2 max-w-2xl"><AiPanel agentId={c.agent_id} isLive isNew={false} tested={false} focus={false} place="dashboard" /></div>
         </details>)}
       <Summary board={board} people={matching} />
-      <Guide board={board} rules={rules} buckets={counted} />
-      <BucketBoard base={base} filter={filter} buckets={counted} people={matching} />
+      <ListsBoard base={base} filter={filter} buckets={counted} people={matching} board={board} rules={rules} />
       <PeopleList base={base} campaignId={id} board={board} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}
-        canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} />
+        canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} todoNote={chosen ? listNote(board, rules, chosen).todo : undefined} />
       {custom ? <Splits board={board} people={matching} /> : <AnswerCharts base={base} filter={filter} charts={charts} people={matching} />}
       <p className="mb-3 text-sm text-slate-600">{progress.callsPlaced} calls made by {c.agent_name}. <Link className="text-brand" href={ctx.team ? `/agents/${c.agent_id}#results` : "/agents/request?kind=change"}>{ctx.team ? "Change the rules for results" : "Ask to change how results are sorted"}</Link></p>
+      <Guide board={board} rules={rules} buckets={counted} />
       {branch && <Breakdown base={base} filter={filter} facet={branch} buckets={buckets} people={people} />}
       {!custom && <details className="mb-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-700">Charts for the whole campaign</summary>

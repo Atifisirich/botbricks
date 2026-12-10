@@ -9,12 +9,14 @@ const saidYes = (board: Board, p: Person) => !!board.yes && (p.bucket === `o:${b
 /** From "called" to the last tick, so it is clear where people drop off. */
 export function Summary({ board, people }: { board: Board; people: Person[] }) {
   const count = (f: (p: Person) => boolean) => people.filter(f).length;
+  // Plain steps, each a subset of the one before: in the list, called, answered the phone, interested, then the staff ticks.
   const steps: [string, number][] = [
+    ["In the list", people.length],
     ["Called", count(p => p.calls > 0)],
-    ["Picked up", count(p => p.calls > 0 && !NOT_PICKED.has(p.bucket))],
-    ["Gave an answer", count(p => p.calls > 0 && !NO_ANSWER.has(p.bucket))],
-    ...(board.yes ? [["Said yes", count(p => saidYes(board, p))] as [string, number]] : []),
+    ["Answered the phone", count(p => p.calls > 0 && !NOT_PICKED.has(p.bucket))],
+    ...(board.yes ? [["Interested", count(p => saidYes(board, p))] as [string, number]] : []),
     ...board.marks.map(m => [m, count(p => p.marks.includes(m))] as [string, number]),
+    ["Still to call", count(p => p.calls === 0 || p.queued)],
   ];
   if (board.kind === "feedback") return <FeedbackSummary board={board} people={people} />;
   const left = board.eventDate ? daysLeft(board.eventDate) : null;
