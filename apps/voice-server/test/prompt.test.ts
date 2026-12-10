@@ -39,3 +39,11 @@ describe("names in capitals", () => {
     expect(speakableNames({ contact_name: "McDonald D'Souza", branch: "MANNEGUDA", contact_name2: "A" })).toEqual({ contact_name: "McDonald D'Souza", branch: "MANNEGUDA", contact_name2: "A" });
   });
 });
+
+describe("a call back the person asked for", () => {
+  it("is told to say so and not start over", () => {
+    expect(buildSystemPrompt(ctx(["en"], {}), "Hello", 5)).not.toContain("call back the person asked for");
+    const c = ctx(["en"]); (c as { vars: Record<string, string> }).vars = { contact_name: "Ravi", _callback: "yes" };
+    expect(buildSystemPrompt(c, "Hello", 5)).toContain("call back the person asked for");
+  });
+});

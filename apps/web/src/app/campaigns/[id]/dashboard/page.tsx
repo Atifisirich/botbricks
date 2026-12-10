@@ -8,7 +8,7 @@ import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buck
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
-import { AnswerCharts, Breakdown, ListsBoard, PeopleList } from "./People";
+import { AnswerCharts, Breakdown, ListsBoard, PeopleList, WhereTheyWent } from "./People";
 import AiPanel from "@/app/agents/[id]/ai-panel";
 import { Guide, listNote, Splits, Summary } from "./Summary";
 
@@ -52,9 +52,10 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
           <div className="mt-2 max-w-2xl"><AiPanel agentId={c.agent_id} isLive isNew={false} tested={false} focus={false} place="dashboard" /></div>
         </details>)}
       <Summary board={board} people={matching} />
+      <WhereTheyWent base={base} filter={filter} buckets={counted} people={matching} />
       <ListsBoard base={base} filter={filter} buckets={counted} people={matching} board={board} rules={rules} />
       <PeopleList base={base} campaignId={id} board={board} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}
-        canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} todoNote={chosen ? listNote(board, rules, chosen).todo : undefined} />
+        canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} todoNote={chosen ? listNote(board, rules, chosen).todo : undefined} agentName={c.agent_name} />
       {custom ? <Splits board={board} people={matching} /> : <AnswerCharts base={base} filter={filter} charts={charts} people={matching} />}
       <p className="mb-3 text-sm text-slate-600">{progress.callsPlaced} calls made by {c.agent_name}. <Link className="text-brand" href={ctx.team ? `/agents/${c.agent_id}#results` : "/agents/request?kind=change"}>{ctx.team ? "Change the rules for results" : "Ask to change how results are sorted"}</Link></p>
       <Guide board={board} rules={rules} buckets={counted} />

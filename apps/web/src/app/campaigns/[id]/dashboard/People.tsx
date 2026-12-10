@@ -19,6 +19,38 @@ const TONE: Record<GroupKey, { dot: string; pill: string; ring: string }> = {
 const when = (d: Date) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /**
+ * Where the people who were called ended up: one bar, one coloured piece per list, then each list with its count. Pressing a list
+ * shows those people.
+ */
+export function WhereTheyWent({ base, filter, buckets, people }: { base: string; filter: PeopleFilter; buckets: Bucket[]; people: Person[] }) {
+  const called = people.filter(p => p.calls > 0);
+  if (!called.length) return null;
+  const order: GroupKey[] = ["act", "no", "open"];
+  const parts = buckets.map(b => ({ ...b, n: called.filter(p => p.bucket === b.key).length })).filter(b => b.n > 0)
+    .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || b.n - a.n);
+  const notYet = people.length - called.length;
+  const shade: Record<GroupKey, string> = { act: "bg-green-500", no: "bg-slate-400", open: "bg-amber-400" };
+  return (
+    <section aria-label="Where everyone went" className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft">
+      <h2 className="font-semibold">Where the {called.length} people called went</h2>
+      <p className="text-xs text-slate-500">{notYet > 0 ? `${notYet} more are not called yet.` : "Everyone has been called at least once."} Green: follow up · Grey: finished · Yellow: no clear answer yet.</p>
+      <div className="mt-3 flex h-4 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden>
+        {parts.map(b => <span key={b.key} className={`${shade[b.group]} border-r border-white last:border-r-0`} style={{ width: `${(b.n / called.length) * 100}%` }} title={`${b.label}: ${b.n}`} />)}
+      </div>
+      <ul className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        {parts.map(b => (
+          <li key={b.key}>
+            <Link href={`${base}${filterQuery(filter, { bucket: b.key })}#people`} className="flex items-center justify-between gap-3 rounded-md px-1 py-0.5 hover:bg-slate-50">
+              <span className="flex min-w-0 items-center gap-2"><span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${shade[b.group]}`} /><span className="break-words">{b.label}</span></span>
+              <span className="tabular-nums text-slate-700">{b.n} <span className="text-xs text-slate-400">({Math.round((b.n / called.length) * 100)}%)</span></span>
+            </Link>
+          </li>))}
+      </ul>
+    </section>
+  );
+}
+
+/**
  * Every list on one board, in three columns: what to do now, what is not finished yet, and what is finished. Each line says how
  * many people are in it and what to do with them; pressing it shows those people below.
  */
@@ -141,8 +173,8 @@ export function Breakdown({ base, filter, facet, buckets, people }: { base: stri
   );
 }
 
-export function PeopleList({ base, campaignId, board, filter, buckets, facets, outcomes, people, page, canWrite, canExport, todoNote }: {
-  base: string; campaignId: string; board: Board; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean; todoNote?: string;
+export function PeopleList({ base, campaignId, board, filter, buckets, facets, outcomes, people, page, canWrite, canExport, todoNote, agentName }: {
+  base: string; campaignId: string; board: Board; filter: PeopleFilter; buckets: Bucket[]; facets: Facet[]; outcomes: string[]; people: Person[]; page: number; canWrite: boolean; canExport: boolean; todoNote?: string; agentName?: string;
 }) {
   const again = canWrite && !!filter.bucket && RECALL_KEYS.includes(filter.bucket);
   const callable = again ? people.filter(canRecall).length : 0;
@@ -221,6 +253,9 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
                         {p.calls}
                       </span>)}
                     {callback && <span className="text-sm font-semibold">{p.callbackTime ? `Time asked: ${p.callbackTime}` : "No time given"}</span>}
+                    {callback && (p.nextCallAt
+                      ? <span className="rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-800 ring-1 ring-inset ring-green-200">{agentName ?? "The agent"} calls back {when(p.nextCallAt)}</span>
+                      : !p.actioned && <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">Call them yourself</span>)}
                     {late(p) > 0 && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">{late(p) === 1 ? "1 day late" : `${late(p)} days late`}</span>}
                     {p.onDncList && p.bucket !== "dnc" && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800 ring-1 ring-inset ring-red-200">On do-not-call list</span>}
                   </p>

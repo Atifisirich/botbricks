@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { billedMinutes, chargeUsage, nextRetryAt } from "@botbricks/core";
+import { billedMinutes, callbackAt, chargeUsage, nextRetryAt } from "@botbricks/core";
 import type { ConversationResult } from "@botbricks/channels";
 import { isOptOut } from "@botbricks/channels";
 import { mailerFromEnv, type Mailer } from "./mailer";
@@ -44,9 +44,15 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
 
     // --- campaign contact: retry / finish ---
     if (conv.campaign_contact_id) {
-      const cc = (await client.query("select cc.attempts, c.max_attempts, c.retry_gap_minutes, c.retry_outcomes from campaign_contacts cc join campaigns c on c.id=cc.campaign_id where cc.id=$1", [conv.campaign_contact_id])).rows[0];
+      const cc = (await client.query("select cc.attempts, c.max_attempts, c.retry_gap_minutes, c.retry_outcomes, c.window_start, c.window_end, c.days, c.is_test from campaign_contacts cc join campaigns c on c.id=cc.campaign_id where cc.id=$1", [conv.campaign_contact_id])).rows[0];
       const key = r.status === "completed" ? (r.outcome ?? "completed") : r.status; // no_answer | busy | failed | voicemail
-      const retry = cc ? nextRetryAt(cc.attempts, key, { maxAttempts: cc.max_attempts, gapMinutes: cc.retry_gap_minutes, retryOutcomes: cc.retry_outcomes }, now) : null;
+      let retry = cc ? nextRetryAt(cc.attempts, key, { maxAttempts: cc.max_attempts, gapMinutes: cc.retry_gap_minutes, retryOutcomes: cc.retry_outcomes }, now) : null;
+      // They asked to be called back at a time: the agent calls them then. At most twice for one person, so it cannot loop.
+      if (cc && !retry && !cc.is_test && r.status === "completed" && /call.?back/i.test(r.outcome ?? "")) {
+        const asked = Object.entries(r.extracted ?? {}).find(([k, v]) => /call.?back/i.test(k) && typeof v === "string")?.[1] as string | undefined;
+        const before = Number((await client.query("select count(*) n from conversations where campaign_contact_id=$1 and outcome ~* 'call.?back'", [conv.campaign_contact_id])).rows[0].n);
+        if (asked && before <= 2) retry = callbackAt(asked, now, { startHour: cc.window_start, endHour: cc.window_end, days: cc.days });
+      }
       await client.query("update campaign_contacts set status=$2, last_outcome=$3, next_attempt_at=$4, locked_until=null where id=$1", [conv.campaign_contact_id, retry ? "retry" : "done", key, retry]);
     }
     // --- opt-out: agent outcome or the caller said so -> tenant DNC (applies across channels) ---

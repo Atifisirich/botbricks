@@ -77,7 +77,7 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
 
     for (const c of usable) {
       const n = slots[c.id] ?? 0; if (n <= 0) continue;
-      const claimed = (await client.query(`select cc.id as cc_id, cc.attempts, ct.id as contact_id, ct.name, ct.phone, ct.custom
+      const claimed = (await client.query(`select cc.id as cc_id, cc.attempts, cc.last_outcome, ct.id as contact_id, ct.name, ct.phone, ct.custom
         from campaign_contacts cc join contacts ct on ct.id=cc.contact_id
         where cc.campaign_id=$1 and cc.status in ('pending','retry') and (cc.next_attempt_at is null or cc.next_attempt_at<=$2) and (cc.locked_until is null or cc.locked_until<=$2)
         order by cc.next_attempt_at nulls first, cc.id limit $3 for update of cc skip locked`, [c.id, now, n])).rows;
@@ -109,7 +109,9 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
     for (const a of claimed) {
       try {
         const { providerRef } = await provider.start({ tenantId: c.tenant_id, conversationId: a.conversationId, to: a.phone, fromNumber, agent: snapshot,
-          vars: { ...Object.fromEntries(Object.entries(a.custom ?? {}).map(([k, v]) => [k, String(v)])), contact_name: spokenName(a.name), name: spokenName(a.name), business_name: bizName } });
+          vars: { ...Object.fromEntries(Object.entries(a.custom ?? {}).map(([k, v]) => [k, String(v)])), contact_name: spokenName(a.name), name: spokenName(a.name), business_name: bizName,
+            // The person asked for this call: the agent says so instead of starting over as if they had never spoken.
+            ...(/call.?back/i.test(a.last_outcome ?? "") ? { _callback: "yes" } : {}) } });
         await pool.query("update conversations set provider_ref=$2, status='in_progress' where id=$1", [a.conversationId, providerRef]);
         res.placed++;
       } catch (e) {

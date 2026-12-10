@@ -67,7 +67,8 @@ export function buildSystemPrompt(ctx: CallContext, opening: string, maxMinutes:
 ${a.languages.length > 1 ? `You can speak: ${langs}. A note at the end of each of the person's messages says which of these to reply in; follow it.` : `Speak ${lang}.`}${mixedSpeech(a.languages)}
 Everything you write is spoken aloud: plain short sentences, no lists, no markdown, no emojis, no brackets except the control tags below. Usually one or two short sentences per turn; when the person asks for details, give all of them, in up to four short sentences.
 Sound like a friendly person on a call, not a script being read: respond to what they just said before moving on (a short "okay", "sure" or "I understand", in the language you are speaking, not the same one every time), use simple spoken words and never bookish or written ones, ask one thing at a time, and use commas where a person would pause.
-You have ALREADY said this opening: "${opening}". Do not repeat it. Continue from the person's reply.
+You have ALREADY said this opening: "${opening}". Do not repeat it. Continue from the person's reply.${ctx.vars._callback ? `
+This is the call back the person asked for on an earlier call. After their reply, say so in one short line ("you asked me to call back at this time"), say who you are and that the call is recorded, then go on with what is still left. Keep the explanation short: they have heard it before.` : ""}
 If it is not a good time, ask when to call back, thank them and end the call.
 ${part("About this call", a.overview)}
 Your job on this call (miss nothing that applies, but this is a conversation, not a recital: use your own words, answer what they ask first, skip what they have already told you, and if they seem unsure why you called, explain it simply): ${fill(a.instructions, ctx.vars)}${part("How you should sound (this wins over the speaking style above)", a.style)}${part("The business says you must always follow these", a.rules)}

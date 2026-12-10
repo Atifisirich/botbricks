@@ -81,6 +81,8 @@ export interface Person {
   values: Record<string, string>;
   /** Their row in this campaign, the ticks staff put on it, and whether a call is already on its way. */
   ccId: string; marks: string[]; queued: boolean;
+  /** When the next call to them is booked (for example a call back at the time they asked), if one is. */
+  nextCallAt: Date | null;
 }
 /** A column from the uploaded sheet that is worth filtering by (a few repeating values, e.g. branch or class). */
 export interface Facet { key: string; label: string; options: string[] }
@@ -112,7 +114,7 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
   const over = c.status === "stopped" || c.status === "completed";
   const current = Array.isArray(config?.outcomes) ? (config.outcomes as string[]) : [];
   const rules = config?.resultRules as Record<string, ResultRule> | undefined;
-  const queue = (await db.query(`select cc.id, cc.status, cc.marks, cc.contact_id, ct.name, ct.phone, ct.custom,
+  const queue = (await db.query(`select cc.id, cc.status, cc.marks, cc.contact_id, cc.next_attempt_at, ct.name, ct.phone, ct.custom,
       exists (select 1 from dnc_entries d where d.tenant_id=$2 and d.phone=ct.phone) as on_dnc
     from campaign_contacts cc join contacts ct on ct.id=cc.contact_id and ct.tenant_id=$2
     where cc.campaign_id = any($1::uuid[]) and cc.tenant_id=$2 order by ct.name, cc.id`, [campaigns, tenantId])).rows;
@@ -141,6 +143,7 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
     for (const k of [...calls].reverse()) for (const [key, v] of Object.entries(k.values ?? {})) if (v !== null && v !== "") values[key] = v;
     return {
       ccId: q.id, marks, queued: status === "pending" || status === "retry" || status === "dialing",
+      nextCallAt: status === "retry" && q.next_attempt_at ? new Date(q.next_attempt_at) : null,
       contactId: q.contact_id, name: q.name, phone: q.phone,
       details: Object.fromEntries(Object.entries(q.custom ?? {}).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v)),
       bucket, calls: calls.length, lastCallAt: calls[0]?.at ?? null, callId: call?.id ?? null, summary: call?.summary ?? null,
