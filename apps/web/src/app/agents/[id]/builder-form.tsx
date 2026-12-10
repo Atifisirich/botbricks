@@ -79,13 +79,15 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(""), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
   const mixed = new Set(v.languages.map(l => voiceOptions?.[l]?.find(o => o.id === v.languageVoices[l])?.gender).filter(Boolean)).size > 1;
-  // The agent chooses who speaks: Sarvam, Plivo or ElevenLabs. Voices are never mixed across them, except that Plivo
-  // has no female Telugu voice, so Sarvam's fills that one gap.
+  // Two choices for the business: Standard or Premium (ElevenLabs). Which company Standard is (Sarvam or Plivo) is the
+  // business's voice engine, set by the platform owner and never shown here. Voices are never mixed across companies,
+  // except that Plivo has no female Telugu voice, so Sarvam's fills that one gap.
   type Provider = "sarvam" | "plivo" | "eleven";
   const isEleven = (id?: string) => !!id?.startsWith("eleven:");
   const isKoyal = (id?: string) => !!id?.startsWith("koyal:");
   const picks0 = Object.values(initial.languageVoices);
-  const [provider, setProvider] = useState<Provider>(picks0.some(isEleven) ? "eleven" : picks0.some(isKoyal) || (!picks0.length && voiceEngine === "plivo") ? "plivo" : "sarvam");
+  const standard: Provider = voiceEngine === "sarvam" ? "sarvam" : "plivo";
+  const [provider, setProvider] = useState<Provider>(picks0.some(isEleven) ? "eleven" : standard);
   const fits = (p: Provider, l: string, o: LanguageVoiceOption) =>
     p === "eleven" ? isEleven(o.id) : p === "plivo" ? isKoyal(o.id) || (l === "te" && !isEleven(o.id) && o.gender === "female") : !isEleven(o.id) && !isKoyal(o.id);
   const elevenChoices = (voiceOptions?.[v.languages[0] ?? "en"] ?? []).filter(o => isEleven(o.id) && v.languages.every(l => voiceOptions?.[l]?.some(x => x.id === o.id)));
@@ -166,9 +168,9 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
             {voiceOptions ? (
               <div className="space-y-3">
                 <fieldset>
-                  <legend className={label}>Voice range</legend>
+                  <legend className={label}>Voice type</legend>
                   <div className="mt-1 inline-flex rounded-md border border-slate-300 p-0.5" role="radiogroup">
-                    {([["plivo", "Standard"], ["sarvam", "Plus"], ["eleven", "Premium"]] as const).map(([k, t]) => (
+                    {([[standard, "Standard"], ["eleven", "Premium"]] as const).map(([k, t]) => (
                       <button key={k} type="button" role="radio" aria-checked={provider === k} onClick={() => chooseProvider(k)}
                         className={`rounded px-3 py-1.5 text-sm ${provider === k ? "bg-brand text-white" : "text-slate-700 hover:bg-slate-50"}`}>{t}</button>
                     ))}
@@ -185,7 +187,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                         </optgroup>
                       ))}
                     </select>
-                    <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than Standard and Plus. If it cannot be reached on a call, a Plus voice of the same gender takes over.</p>
+                    <p className="mt-1 text-xs text-slate-500">One voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Costs more than Standard. If it cannot be reached on a call, a Standard voice of the same gender takes over.</p>
                     {!elevenPicked && <p className="mt-1 text-xs text-amber-700">Choose a voice. Until you do, saving keeps the voices chosen before.</p>}
                     {elevenMissing.length > 0 && <p className="mt-1 text-xs text-amber-700">Not set for {elevenMissing.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}: choose the voice again.</p>}
                     {elevenPicked && (
@@ -214,7 +216,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                         </select>
                         <button type="button" disabled={hearing !== ""} className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : "Hear it"}</button>
                       </div>
-                      {provider === "plivo" && l === "te" && opts.some(o => !isKoyal(o.id)) && <p className="mt-1 text-xs text-slate-500">Standard has no female Telugu voice of its own. Kavitha and Pooja come from Plus. Prerna and Nisha are English voices reading Telugu: cheaper, so listen first.</p>}
+                      {provider === "plivo" && l === "te" && opts.some(o => !isKoyal(o.id)) && <p className="mt-1 text-xs text-slate-500">Prerna and Nisha are English voices reading Telugu: listen first.</p>}
                       {picked?.style && (
                         <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">Style
                           <select aria-label={`${name} speaking style`} className={input} value={picked.id} disabled={styles.length < 2} onChange={e => pick(e.target.value)}>
