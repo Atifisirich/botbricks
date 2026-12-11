@@ -1,4 +1,5 @@
 import { ruleFor, UNCLEAR, type ResultRule } from "@botbricks/channels";
+import { toEnglishLetters } from "./translit";
 import { actRank, chartsFor, type Chart } from "../agents/constants";
 import { branchAllowed, branchCond, type BranchIds } from "../auth/branch";
 import { assertWrite, audit, isUuid, UserError, type Ctx, type Db, type Q } from "../campaigns/common";
@@ -60,7 +61,8 @@ export function cutReason(call: Pick<PersonCall, "uturns" | "still" | "lastAgent
   if (!call || call.uturns === undefined || call.uturns === null) return null;
   if (!call.uturns && !call.still) return { kind: "greeting", line: null, text: "Said nothing and hung up during the greeting" };
   if (!call.uturns) return { kind: "unheard", line: null, text: "Stayed on the line, but the agent heard nothing from them. Listen to the call." };
-  const line = (call.lastAgent ?? "").replace(/\s+/g, " ").trim().replace(/…$/, "");
+  // In English letters: most people reading the dashboard cannot read Telugu or Hindi script.
+  const line = toEnglishLetters((call.lastAgent ?? "").replace(/\s+/g, " ").trim().replace(/…$/, ""));
   return { kind: "after", line: line || null, text: line ? `Hung up after the agent said: "${line.length > 110 ? `${line.slice(0, 110)}…` : line}"` : "Hung up during the call" };
 }
 
@@ -176,7 +178,7 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
       answers: fields.filter(f => f.key in values).map(f => ({ key: f.key, label: f.label, value: show(values[f.key]) })),
       values: Object.fromEntries(fields.filter(f => f.key in values).map(f => [f.key, show(values[f.key])])),
       actioned: call?.actioned ?? false, tickable: call?.tickable ?? false, onDncList: q.on_dnc,
-      said: typeof call?.values?._said === "string" ? call.values._said : null,
+      said: typeof call?.values?._said === "string" ? toEnglishLetters(call.values._said) : null,
       why: typeof call?.values?._why === "string" ? call.values._why : bucket === "silent" ? cutReason(call)?.text ?? null : null, callAt: call?.at ?? null,
       cut: bucket === "silent" ? (() => { const r = cutReason(call); return r ? { kind: r.kind, line: r.line } : null; })() : null,
       callbackTime: Object.entries(values).find(([k]) => /call.?back/i.test(k))?.[1]?.toString() ?? null,
