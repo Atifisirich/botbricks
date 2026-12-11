@@ -54,7 +54,7 @@ export function validateExtraction(raw: unknown, agent: AgentSnapshot, turns: Tu
   const free = z.string().max(80).safeParse(o.outcome);
   const read = agent.outcomes.length ? judgeResult(o.outcome, o.evidence, turns, agent.outcomes, agent.resultRules) : free.success ? { outcome: free.data } : null;
   // With result logic, only the results the caller's words decide are taken from the reader; the rest follow from the answers.
-  const judged = agent.resultLogic ? applyResultLogic(agent.resultLogic, extracted, read ?? undefined) : read;
+  const judged = agent.resultLogic ? applyResultLogic(agent.resultLogic, extracted, read ?? undefined, agent.resultRules) : read;
   const why = judged && "why" in judged ? judged.why : undefined;
   if (unproven.length) extracted._unproven = unproven;
   if (why) extracted._why = why;

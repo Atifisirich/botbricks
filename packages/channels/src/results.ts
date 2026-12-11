@@ -140,9 +140,13 @@ const fillWhy = (text: string, values: Record<string, unknown>) => text
  * The call's result from the noted answers. A result the caller's own words decide (`keep`) stays as the reader chose it;
  * for everything else the first rule that holds wins, so the same answers always land in the same list.
  */
-export function applyResultLogic(logic: ResultLogic, values: Record<string, unknown>, ai?: Judged): Judged & { why?: string } {
-  if (ai && logic.keep.includes(ai.outcome)) return ai;
+export function applyResultLogic(logic: ResultLogic, values: Record<string, unknown>, ai?: Judged, rules?: Record<string, ResultRule>): Judged & { why?: string } {
   const rule = logic.rules.find(r => r.all.every(c => holds(c, values)));
+  // A "closed" reading ("Already registered", "Not interested") gives way when the caller's own answers say yes to the offer
+  // (11 Dec: "same number" was read as already registered after the parent said yes to the link). "Do not call" and
+  // "wrong number" always stand.
+  const yields = !!ai && !!rule && rules?.[ai.outcome]?.group === "closed" && !STOP.test(ai.outcome) && !/wrong number/i.test(ai.outcome);
+  if (ai && logic.keep.includes(ai.outcome) && !yields) return ai;
   if (!rule) return { outcome: logic.fallback ?? UNCLEAR };
   const why = rule.why ? fillWhy(rule.why, values) : "";
   return { outcome: rule.result, ...(why ? { why } : {}) };

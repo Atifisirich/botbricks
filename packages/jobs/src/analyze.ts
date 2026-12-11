@@ -60,7 +60,7 @@ export async function readCall(llm: LlmClient, agent: AgentSnapshot, businessNam
   const unproven: string[] = [];
   for (const f of agent.fields) if (f.proof && f.key in extracted && !fieldBacked(f, extracted[f.key], proofs[f.key], turns)) { delete extracted[f.key]; unproven.push(f.key); }
   const read = agent.outcomes.length ? judgeResult(raw?.outcome, raw?.evidence, turns, agent.outcomes, agent.resultRules) : undefined;
-  const judged = agent.resultLogic ? applyResultLogic(agent.resultLogic, extracted, read) : read;
+  const judged = agent.resultLogic ? applyResultLogic(agent.resultLogic, extracted, read, agent.resultRules) : read;
   const { why, ...result } = (judged ?? {}) as { outcome?: string; said?: string; why?: string };
   if (unproven.length) extracted._unproven = unproven;
   if (why) extracted._why = why;

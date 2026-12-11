@@ -49,6 +49,14 @@ describe("results worked out from the answers", () => {
     expect(applyResultLogic(LOGIC, { overall_rating: 1 }, ai)).toBe(ai);
   });
 
+  it("a closed reading gives way when the caller said yes to the offer, but do-not-call never does (11 Dec)", () => {
+    const logic: ResultLogic = { keep: ["Already registered", "Do Not Call"], rules: [{ all: [{ field: "whatsapp_confirmed", yes: true }], result: "Interested - send WhatsApp link" }] };
+    const rules = { "Already registered": { group: "closed" as const, when: "x", proof: true }, "Do Not Call": { group: "closed" as const, when: "x", proof: false } };
+    expect(applyResultLogic(logic, { whatsapp_confirmed: true }, { outcome: "Already registered" }, rules).outcome).toBe("Interested - send WhatsApp link");
+    expect(applyResultLogic(logic, { whatsapp_confirmed: true }, { outcome: "Do Not Call" }, rules).outcome).toBe("Do Not Call");
+    expect(applyResultLogic(logic, {}, { outcome: "Already registered" }, rules).outcome).toBe("Already registered");
+  });
+
   it("a result the reader chose that is not a kept one is ignored in favour of the answers", () => {
     expect(applyResultLogic(LOGIC, { overall_rating: 5, concern_raised: false }, { outcome: "Urgent concern", said: "x" }).outcome).toBe("Happy, no concern");
   });
