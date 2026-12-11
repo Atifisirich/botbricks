@@ -46,6 +46,7 @@ const TAG = /\[(END|DNC)\]/gi;
 const VOICEMAIL = /(leave (a |your )?message (after|at) the|after the (tone|beep)|(person|number|subscriber) you (are|have) (calling|called|dialled|dialed)|(forwarded|diverted) to (a )?voice ?mail|record your message|leave an? (additional )?message|reply after the tone|person (you .{0,30})?is not available)/i;
 /** Sound shorter than this that turns out to hold no words was a bump or a cough: say nothing about it. */
 const SHORT_MS = 400;
+export const MODEL_NOTE = /^\(?\s*(?:note\s*:|reply in\b)|\b(?:as requested|this (?:turn|reply|response) is in)\b/i;
 
 /** The model sometimes misspells a place or programme name ("Tukkuguga"), and the voice then says it wrongly. */
 export function fixNames(text: string, names: string[]): string {
@@ -535,6 +536,8 @@ export class CallEngine {
     // Nor does her first reply after the opening: "Arthamaindi" to a "Hello?" makes no sense.
     let opener = replies <= 0 || isGoAhead([...this.transcript].reverse().find((t) => t.role === "user")?.text ?? "");
     const say = (raw: string) => {
+      // The model's notes to itself ("Note: this turn is in Telugu as requested.") are never said aloud (11 Dec call).
+      if (MODEL_NOTE.test(raw.trim())) return;
       let text = spokenTelugu(fixNames(raw, names));
       if (opener) { opener = false; text = dropAcknowledgement(text); if (!text.trim()) return; }
       queued++;

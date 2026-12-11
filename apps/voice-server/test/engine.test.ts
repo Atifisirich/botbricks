@@ -1,6 +1,6 @@
 import { englishNumbers } from "../src/numbers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CallEngine, fixNames, takeSpeakable } from "../src/engine";
+import { CallEngine, fixNames, MODEL_NOTE, takeSpeakable } from "../src/engine";
 import { onlyShortReplies, validateExtraction, parseJsonObject } from "../src/extract";
 import { agent, ctx, fakes, feed, transport } from "./helpers";
 
@@ -30,6 +30,15 @@ describe("opening", () => {
     const { f, engine } = make({}, { openingLine: "Hello, about your fee." });
     void engine.start(); await tick(100);
     expect(f.spoken[0]).toBe("Hello, about your fee. This call may be recorded.");
+  });
+});
+
+describe("model notes", () => {
+  it("are never spoken (11 Dec: 'Note: this turn is in Telugu as requested.')", () => {
+    expect(MODEL_NOTE.test("Note: this turn is in Telugu as requested.")).toBe(true);
+    expect(MODEL_NOTE.test("(Reply in Telugu.)")).toBe(true);
+    expect(MODEL_NOTE.test("మీ పిల్లలు ఏ class లో ఉన్నారు?")).toBe(false);
+    expect(MODEL_NOTE.test("Please note the date: Sunday.")).toBe(false);
   });
 });
 

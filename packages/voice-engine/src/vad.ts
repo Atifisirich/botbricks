@@ -37,6 +37,8 @@ export type VadEvent =
   | { type: 'speech_end'; pcm: Pcm; speechMs: number }
   | { type: 'noise' };
 
+const BACKGROUND_WINDOW_MS = 2000;
+
 export class TurnDetector {
   private readonly o: Required<VadOptions>;
   private noiseFloor: number;
@@ -52,6 +54,8 @@ export class TurnDetector {
   private utteranceMs = 0;
   /** Set by the session while the AI is talking, so echo and small sounds do not interrupt it. */
   startMsOverride: number | null = null;
+  /** Levels of the last couple of seconds: their quietest point is the line's steady background. */
+  private recentLevels: number[] = [];
 
   constructor(options: VadOptions) {
     this.o = {
@@ -71,6 +75,20 @@ export class TurnDetector {
   get noise(): number { return this.noiseFloor; }
   get speaking(): boolean { return this.state === 'speaking'; }
 
+  /**
+   * Steady background (traffic, a TV, a fan) louder than the threshold leaves no quiet frames to learn from, so it read as
+   * someone talking without end. Speech always dips between syllables; a level that never dips for two seconds is the
+   * background, and the floor rises to it.
+   */
+  private trackBackground(level: number, ms: number): void {
+    this.recentLevels.push(level);
+    const keep = Math.max(1, Math.round(BACKGROUND_WINDOW_MS / Math.max(1, ms)));
+    if (this.recentLevels.length > keep) this.recentLevels.shift();
+    if (this.recentLevels.length < keep) return;
+    const quietest = Math.min(...this.recentLevels);
+    if (quietest > this.noiseFloor) this.noiseFloor += (quietest - this.noiseFloor) * 0.1;
+  }
+
   reset(): void {
     this.state = 'idle';
     this.preRoll = []; this.preRollMs = 0;
@@ -83,6 +101,7 @@ export class TurnDetector {
     if (frame.length === 0) return events;
     const ms = durationMs(frame.length, this.o.rate);
     const level = rms(frame);
+    this.trackBackground(level, ms);
     const loud = level >= Math.max(this.o.threshold, this.noiseFloor * this.o.noiseFactor);
 
     if (this.state === 'idle') {
