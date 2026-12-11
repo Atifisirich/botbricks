@@ -332,6 +332,13 @@ export async function activateAgent(ctx: Ctx, agentId: string, goLiveVersion?: n
       await c.query("update agent_versions set config = config || $4::jsonb where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, version, JSON.stringify({ knowledge })]);
     }
     await c.query("update agents set status='active', live_version=coalesce($3::int, live_version) where id=$1 and tenant_id=$2", [agentId, ctx.tenantId, goLiveVersion ?? null]);
+    // Making a version live moves this agent's unfinished campaigns onto it too: each campaign used to stay on the version it was
+    // started with, so a change made live never reached the calls. Test calls and finished campaigns keep theirs.
+    if (goLiveVersion !== undefined) {
+      const moved = await c.query(`update campaigns set agent_version=$3 where agent_id=$1 and tenant_id=$2 and not is_test
+        and status not in ('completed','stopped') and agent_version is distinct from $3 returning id`, [agentId, ctx.tenantId, goLiveVersion]);
+      if (moved.rowCount) await audit(c, ctx, "campaign.agent_version", agentId, { version: goLiveVersion, campaigns: moved.rows.map(r => r.id) });
+    }
     await audit(c, ctx, "agent.activate", agentId);
   });
 }
