@@ -8,7 +8,7 @@ import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buck
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
-import { AnswerCharts, Breakdown, ListsBoard, PeopleList, WhereTheyWent } from "./People";
+import { AnswerCharts, Breakdown, CutEarlyReasons, ListsBoard, PeopleList, WhereTheyWent } from "./People";
 import AiPanel from "@/app/agents/[id]/ai-panel";
 import { Guide, listNote, Splits, Summary } from "./Summary";
 
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 export const metadata = { title: "Campaign dashboard" };
 
-const NOT_PICKED_UP = new Set(["new", "waiting", "unreached"]);
+const NOT_PICKED_UP = new Set(["new", "waiting", "unreached", "voicemail"]);
 
 export default async function CampaignDashboardPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -53,6 +53,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
         </details>)}
       <Summary board={board} people={matching} />
       <WhereTheyWent base={base} filter={filter} buckets={counted} people={matching} />
+      <CutEarlyReasons base={base} filter={filter} people={matching} />
       <ListsBoard base={base} filter={filter} buckets={counted} people={matching} board={board} rules={rules} />
       <PeopleList base={base} campaignId={id} board={board} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}
         canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} todoNote={chosen ? listNote(board, rules, chosen).todo : undefined} agentName={c.agent_name} />

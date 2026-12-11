@@ -35,7 +35,12 @@ export interface VadOptions {
    * room (a TV, family talking) and is ignored. 0 turns it off.
    */
   nearFactor?: number;
+  /** Watch only: the voice and closeness checks are counted (stats) but never stop a sound from counting as speech. */
+  shadow?: boolean;
 }
+
+/** What the line sounded like over a call, for finding out why a person was not heard. */
+export interface VadStats { frames: number; sound: number; speechStarts: number; noises: number; utterances: number; blockedNear: number; blockedAi: number }
 
 export type VadEvent =
   | { type: 'speech_start' }
@@ -66,6 +71,7 @@ export class TurnDetector {
   /** How loud the person on the phone speaks, learned from what they have said. */
   private voiceLevel: number | null = null;
   private loudLevels: number[] = [];
+  readonly stats: VadStats = { frames: 0, sound: 0, speechStarts: 0, noises: 0, utterances: 0, blockedNear: 0, blockedAi: 0 };
 
   constructor(options: VadOptions) {
     this.o = {
@@ -77,6 +83,7 @@ export class TurnDetector {
       preRollMs: 400,
       maxUtteranceMs: 20_000,
       nearFactor: 0,
+      shadow: false,
       ...options,
     };
     this.noiseFloor = this.o.threshold / this.o.noiseFactor;
@@ -126,7 +133,9 @@ export class TurnDetector {
     const sound = level >= Math.max(this.o.threshold, this.noiseFloor * this.o.noiseFactor);
     // ...and it is the person: a voice (when the AI detector is on), and about as close as they speak.
     const near = this.voiceLevel === null || !this.o.nearFactor || level >= this.voiceLevel * this.o.nearFactor;
-    const loud = sound && near && this.voiceNow !== false;
+    this.stats.frames++;
+    if (sound) { this.stats.sound++; if (!near) this.stats.blockedNear++; if (this.voiceNow === false) this.stats.blockedAi++; }
+    const loud = sound && (this.o.shadow || (near && this.voiceNow !== false));
 
     if (this.state === 'idle') {
       if (loud) {
@@ -141,7 +150,7 @@ export class TurnDetector {
           this.silenceMs = 0;
           this.preRoll = []; this.preRollMs = 0;
           this.candidate = []; this.candidateMs = 0;
-          events.push({ type: 'speech_start' });
+          events.push({ type: 'speech_start' }); this.stats.speechStarts++;
         }
       } else if (this.candidate.length && this.gapMs + ms <= 60) {
         // Speech dips between syllables; a very short dip does not start the count again.
@@ -175,6 +184,7 @@ export class TurnDetector {
       const sorted = [...this.loudLevels].sort((a, b) => a - b);
       const level = sorted[Math.floor(sorted.length / 2)] ?? 0;
       this.reset();
+      if (speechMs >= this.o.minSpeechMs) this.stats.utterances++; else this.stats.noises++;
       events.push(speechMs >= this.o.minSpeechMs ? { type: 'speech_end', pcm, speechMs, level } : { type: 'noise' });
     }
     return events;

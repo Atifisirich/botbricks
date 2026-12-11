@@ -2,8 +2,8 @@ import { GROUPS, MAX_CALLS, overdueDays, type Bucket, type Person } from "@/lib/
 import { daysLeft, splitCounts, type Board } from "@/lib/dashboards/board";
 import { UNCLEAR, type ResultRule } from "@botbricks/channels";
 
-const NOT_PICKED = new Set(["new", "waiting", "unreached"]);
-const NO_ANSWER = new Set(["new", "waiting", "unreached", "silent", `o:${UNCLEAR}`]);
+const NOT_PICKED = new Set(["new", "waiting", "unreached", "voicemail"]);
+const NO_ANSWER = new Set(["new", "waiting", "unreached", "voicemail", "silent", `o:${UNCLEAR}`]);
 const saidYes = (board: Board, p: Person) => !!board.yes && (p.bucket === `o:${board.yes}` || (p.marks.length > 0 && p.bucket !== "dnc"));
 
 /** From "called" to the last tick, so it is clear where people drop off. */

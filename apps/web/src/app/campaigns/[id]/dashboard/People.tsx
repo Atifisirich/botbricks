@@ -51,6 +51,45 @@ export function WhereTheyWent({ base, filter, buckets, people }: { base: string;
 }
 
 /**
+ * Why people cut the call early, from what was said: nothing at all, nothing the agent could hear, or which of the agent's lines
+ * they hung up after. The line that loses the most people is the one to change in the script.
+ */
+export function CutEarlyReasons({ base, filter, people }: { base: string; filter: PeopleFilter; people: Person[] }) {
+  const cut = people.filter(p => p.bucket === "silent");
+  if (!cut.length) return null;
+  const greeting = cut.filter(p => p.cut?.kind === "greeting").length;
+  const unheard = cut.filter(p => p.cut?.kind === "unheard").length;
+  const after = cut.filter(p => p.cut?.kind === "after");
+  // A line cut off as they hung up is still the same line: group by its first words, show the fullest copy.
+  const lines = new Map<string, { line: string; n: number }>();
+  for (const p of after) {
+    const l = p.cut?.line ?? "(during the call)", key = l.split(/\s+/).slice(0, 5).join(" ");
+    const g = lines.get(key) ?? { line: l, n: 0 };
+    lines.set(key, { line: l.length > g.line.length ? l : g.line, n: g.n + 1 });
+  }
+  const top = [...lines.values()].sort((a, b) => b.n - a.n).slice(0, 6).map(g => [g.line, g.n] as const);
+  const pct = (n: number) => `${Math.round((n / cut.length) * 100)}%`;
+  return (
+    <section aria-label="Why calls were cut early" className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft">
+      <h2 className="font-semibold">Why {cut.length} calls were cut early</h2>
+      <p className="text-xs text-slate-500">From what was said on each call. Voicemails are in their own list, not here.</p>
+      <ul className="mt-3 space-y-1 text-sm">
+        <li className="flex justify-between gap-3"><span>Said nothing, hung up during the greeting</span><span className="tabular-nums text-slate-700">{greeting} <span className="text-xs text-slate-400">({pct(greeting)})</span></span></li>
+        <li className="flex justify-between gap-3"><span>Stayed on, but the agent heard nothing (listen to these calls)</span><span className="tabular-nums text-slate-700">{unheard} <span className="text-xs text-slate-400">({pct(unheard)})</span></span></li>
+        <li className="flex justify-between gap-3"><span>Talked, then hung up after one of the agent&apos;s lines</span><span className="tabular-nums text-slate-700">{after.length} <span className="text-xs text-slate-400">({pct(after.length)})</span></span></li>
+      </ul>
+      {top.length > 0 && <>
+        <h3 className="mt-3 text-sm font-medium">The lines they hung up after</h3>
+        <ol className="mt-1 space-y-1 text-sm">
+          {top.map(([line, n]) => <li key={line} className="flex justify-between gap-3"><span className="min-w-0 break-words text-slate-700">&ldquo;{line.length > 140 ? `${line.slice(0, 140)}…` : line}&rdquo;</span><span className="shrink-0 tabular-nums text-slate-700">{n}</span></li>)}
+        </ol>
+      </>}
+      <Link href={`${base}${filterQuery(filter, { bucket: "silent" })}#people`} className="mt-3 inline-block text-sm text-brand hover:underline">See everyone who cut early, with the reason for each</Link>
+    </section>
+  );
+}
+
+/**
  * Every list on one board, in three columns: what to do now, what is not finished yet, and what is finished. Each line says how
  * many people are in it and what to do with them; pressing it shows those people below.
  */
@@ -58,7 +97,7 @@ export function ListsBoard({ base, filter, buckets, people, board, rules }: { ba
   const href = (bucket: string | undefined) => `${base}${filterQuery(filter, { bucket })}#people`;
   const waiting = toDo(people, buckets);
   const done = people.filter(p => p.actioned && buckets.some(b => b.key === p.bucket && b.group === "act")).length;
-  const ORDER = ["new", "waiting", "unreached", "silent", ...RECALL_KEYS.slice(2)];
+  const ORDER = ["new", "waiting", "unreached", "voicemail", "silent", ...RECALL_KEYS.slice(2).filter(k => k !== "voicemail")];
   const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i; };
   type Row = { key: string; label: string; n: number; todo: string; strong?: boolean };
   const row = (b: Bucket, n: number): Row => ({ key: b.key, label: b.label, n, todo: listNote(board, rules, b).todo });

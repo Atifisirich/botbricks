@@ -68,3 +68,17 @@ describe("AI speech detector says it is not a voice", () => {
     expect(words.some((e) => e.type === "speech_start")).toBe(true);
   });
 });
+
+describe("watch-only mode", () => {
+  it("lets a far voice through but counts that it would have been stopped", () => {
+    const vad = new TurnDetector({ rate: RATE, nearFactor: 0.25, shadow: true });
+    for (let i = 0; i < 50; i++) vad.push(tone(50));
+    vad.learnVoice(8000);
+    vad.voiceNow = false;
+    const far = [...speech(800, 1200).flatMap((f) => vad.push(f)), ...Array.from({ length: 50 }, () => tone(50)).flatMap((f) => vad.push(f))];
+    expect(far.map((e) => e.type)).toEqual(["speech_start", "speech_end"]);
+    expect(vad.stats.blockedNear).toBeGreaterThan(0);
+    expect(vad.stats.blockedAi).toBeGreaterThan(0);
+    expect(vad.stats.utterances).toBe(1);
+  });
+});

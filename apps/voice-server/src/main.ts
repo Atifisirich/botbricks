@@ -36,6 +36,8 @@ if (missing.length) {
   console.log(`AI speech detector ${speech ? "on" : "off"}`);
   const srv = createVoiceServer({
     speech,
+    // The AI voice check and closeness check only watch (and log) unless VOICE_FILTERS=on: 11 Dec, more parents went unheard with them on.
+    engineConfig: { filters: env.VOICE_FILTERS === "on" ? "on" : "shadow" },
     secret: env.WEBHOOK_SIGNING_SECRET!, publicUrl: env.VOICE_SERVER_PUBLIC_URL!,
     resultWebhookUrl: env.RESULT_WEBHOOK_URL!, // https://<app>/api/webhooks/voice/engine
     plivo: plivo ? new HttpPlivoApi(plivo) : undefined,

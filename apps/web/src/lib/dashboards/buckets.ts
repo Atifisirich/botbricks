@@ -20,9 +20,11 @@ export const GROUPS: { key: GroupKey; title: string; hint: string }[] = [
 export interface Bucket { key: string; label: string; group: GroupKey; hint?: string; count: number }
 
 const DNC = /do.?not.?(call|contact)|opt(ed)?.?out/i;
+/** The agent's fixed lines for silence ("are you still there?", the goodbye after it): not what made someone hang up. */
+const CANNED = ["Hello, are you still there?", "हेलो, क्या आप सुन रहे हैं?", "హలో, మీరు వింటున్నారా?", "Thank you for your time. Goodbye.", "आपके समय के लिए धन्यवाद। नमस्ते।", "మీ సమయానికి ధన్యవాదాలు. నమస్కారం.", "…"];
 const UNCLEAR_BUCKET = { label: "Check", group: "open" as GroupKey, hint: "They talked, but the answer is not clear. Listen to the call." };
 /** Lists that can be called again: no clear answer yet. */
-export const RECALL_KEYS = ["unreached", "silent", `o:${UNCLEAR}`];
+export const RECALL_KEYS = ["unreached", "silent", `o:${UNCLEAR}`, "voicemail"];
 /** Never more calls than this to one person in a campaign. */
 export const MAX_CALLS = 3;
 export const canRecall = (p: Person) => RECALL_KEYS.includes(p.bucket) && !p.onDncList && !p.queued && p.calls < MAX_CALLS;
@@ -30,7 +32,8 @@ const FIXED: Record<string, Omit<Bucket, "count" | "key">> = {
   dnc: { label: "Do not call", group: "no", hint: "Asked us to stop" },
   silent: { label: "Cut early", group: "open", hint: "Picked up, then cut the call without answering" },
   waiting: { label: "Will be called again", group: "open", hint: "Not reached, another try is due" },
-  unreached: { label: "Not reached", group: "open", hint: "No answer, busy, voicemail or the call failed" },
+  unreached: { label: "Not reached", group: "open", hint: "No answer, busy, or the call failed" },
+  voicemail: { label: "Voicemail", group: "open", hint: "An answering machine or voicemail picked up, not a person" },
   new: { label: "Not called yet", group: "open" },
 };
 const outcomeKey = (outcome: string) => `o:${outcome}`;
@@ -47,7 +50,19 @@ export function currentName(outcome: string, current: string[]): string {
   return same.length === 1 ? same[0]! : outcome;
 }
 
-export interface PersonCall { id: string; status: string; outcome: string | null; summary: string | null; at: Date; actioned: boolean; tickable: boolean; values: Record<string, unknown> }
+export interface PersonCall { id: string; status: string; outcome: string | null; summary: string | null; at: Date; actioned: boolean; tickable: boolean; values: Record<string, unknown>;
+  /** From the transcript: how often the person spoke, how often the agent had to ask "are you there?", and the agent's last real line. */
+  uturns?: number; still?: number; lastAgent?: string | null }
+
+/** Why a call was cut early, read from what was said. */
+export type CutKind = "greeting" | "unheard" | "after";
+export function cutReason(call: Pick<PersonCall, "uturns" | "still" | "lastAgent"> | null): { kind: CutKind; line: string | null; text: string } | null {
+  if (!call || call.uturns === undefined || call.uturns === null) return null;
+  if (!call.uturns && !call.still) return { kind: "greeting", line: null, text: "Said nothing and hung up during the greeting" };
+  if (!call.uturns) return { kind: "unheard", line: null, text: "Stayed on the line, but the agent heard nothing from them. Listen to the call." };
+  const line = (call.lastAgent ?? "").replace(/\s+/g, " ").trim().replace(/…$/, "");
+  return { kind: "after", line: line || null, text: line ? `Hung up after the agent said: "${line.length > 110 ? `${line.slice(0, 110)}…` : line}"` : "Hung up during the call" };
+}
 
 /** `calls` newest first. Returns the person's bucket and the call that explains it. */
 export function placePerson(queueStatus: string, calls: PersonCall[], closedByTick = false): { bucket: string; call: PersonCall | null } {
@@ -62,6 +77,9 @@ export function placePerson(queueStatus: string, calls: PersonCall[], closedByTi
   if (said) return { bucket: outcomeKey(said.outcome!), call: said };
   const picked = calls.find(c => c.status === "completed");
   if (picked) return { bucket: "silent", call: picked };
+  // A machine answered: not a person who cut the call, and not a missed call either.
+  const machine = calls.find(c => c.status === "voicemail");
+  if (machine && !queued) return { bucket: "voicemail", call: machine };
   const last = calls[0] ?? null;
   if (queueStatus === "done") return { bucket: last ? "unreached" : "new", call: last };
   return { bucket: last ? "waiting" : "new", call: last };
@@ -81,6 +99,8 @@ export interface Person {
   values: Record<string, string>;
   /** Their row in this campaign, the ticks staff put on it, and whether a call is already on its way. */
   ccId: string; marks: string[]; queued: boolean;
+  /** For "Cut early": why the call ended, from what was said. */
+  cut: { kind: CutKind; line: string | null } | null;
   /** When the next call to them is booked (for example a call back at the time they asked), if one is. */
   nextCallAt: Date | null;
 }
@@ -121,9 +141,15 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
 
   const params: unknown[] = [campaigns, tenantId];
   const scope = branchCond(branchIds, "coalesce(v.branch_id, (select a.branch_id from agents a where a.id=v.agent_id))", params);
+  params.push(CANNED); const cannedAt = params.length;
   const rows = (await db.query(`select v.id, v.campaign_contact_id, v.status::text as status, v.outcome, v.summary, coalesce(v.started_at, v.created_at) as at,
-      coalesce(er.actioned,false) as actioned, er.conversation_id is not null as tickable, coalesce(er."values",'{}'::jsonb) as values
+      coalesce(er.actioned,false) as actioned, er.conversation_id is not null as tickable, coalesce(er."values",'{}'::jsonb) as values,
+      tr.uturns, tr.still, tr.last_agent as "lastAgent"
     from conversations v left join extracted_results er on er.conversation_id=v.id and er.tenant_id=$2
+    left join lateral (select count(*) filter (where e->>'role'='user')::int as uturns,
+        count(*) filter (where e->>'role'='agent' and e->>'text' = any($${cannedAt}::text[]))::int as still,
+        (array_agg(e->>'text' order by o desc) filter (where e->>'role'='agent' and not (e->>'text' = any($${cannedAt}::text[]))))[1] as last_agent
+      from transcripts t, jsonb_array_elements(t.turns) with ordinality as x(e, o) where t.conversation_id=v.id) tr on true
     where v.campaign_id = any($1::uuid[]) and v.tenant_id=$2 and ${scope} order by v.created_at desc, v.id desc`, params)).rows;
   const callsBy = new Map<string, PersonCall[]>();
   for (const r of rows) {
@@ -151,7 +177,8 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
       values: Object.fromEntries(fields.filter(f => f.key in values).map(f => [f.key, show(values[f.key])])),
       actioned: call?.actioned ?? false, tickable: call?.tickable ?? false, onDncList: q.on_dnc,
       said: typeof call?.values?._said === "string" ? call.values._said : null,
-      why: typeof call?.values?._why === "string" ? call.values._why : null, callAt: call?.at ?? null,
+      why: typeof call?.values?._why === "string" ? call.values._why : bucket === "silent" ? cutReason(call)?.text ?? null : null, callAt: call?.at ?? null,
+      cut: bucket === "silent" ? (() => { const r = cutReason(call); return r ? { kind: r.kind, line: r.line } : null; })() : null,
       callbackTime: Object.entries(values).find(([k]) => /call.?back/i.test(k))?.[1]?.toString() ?? null,
     };
   });

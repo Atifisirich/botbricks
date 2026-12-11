@@ -37,6 +37,7 @@ export interface EngineConfig {
   /** For an agent with smart turn-taking: the extra wait after something that sounds unfinished. */ holdMs: number;
   /** How long to wait for the person's "Hello" before the opening line (0: speak at once). */ helloWaitMs?: number;
   /** Speech under this share of the person's own level is someone else in the room (0: off). */ nearVoice?: number;
+  /** The AI voice check and the closeness check: "on" acts on them, "shadow" only counts what they would have stopped. */ filters?: "on" | "shadow";
 }
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 180, sorryGapMs: 8_000, endSilenceMs: 450, replyTimeoutMs: 5_000, afterNoiseMs: 2_500, holdMs: 900 };
 
@@ -189,7 +190,7 @@ export class CallEngine {
     this.cfg = { ...DEFAULT_ENGINE_CONFIG, ...d.config };
     this.now = d.now ?? Date.now;
     // Someone talking in the room is quieter than the person speaking into the phone: under a quarter of their level is ignored.
-    this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs, endSilenceMs: this.cfg.endSilenceMs, nearFactor: this.cfg.nearVoice ?? 0.25 });
+    this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs, endSilenceMs: this.cfg.endSilenceMs, nearFactor: this.cfg.nearVoice ?? 0.25, shadow: this.cfg.filters !== "on" });
     this.voiceAi = d.speech?.open();
     this.lang = d.ctx.agent.languages[0] ?? "en";
     this.opening = openingLine(d.ctx);
@@ -753,6 +754,9 @@ export class CallEngine {
   async end(reason: EndReason): Promise<CallEnd> {
     if (this.ended) return this.done;
     this.ended = true;
+    // One line per call on how the line sounded and what the filters did (or would have done), to find calls where a person went unheard.
+    this.d.log?.("call audio", JSON.stringify({ conversation: this.d.ctx.conversationId, reason, filters: this.cfg.filters ?? "shadow", userTurns: this.userTurns,
+      noiseFloor: Math.round(this.vad.noise), voiceLevel: this.vad.voice === null ? null : Math.round(this.vad.voice), ai: !!this.voiceAi, ...this.vad.stats }));
     for (const t of [this.silenceTimer, this.maxTimer, this.graceTimer]) if (t) clearTimeout(t);
     this.turn?.ctl.abort(); this.turn = null; this.trimSpoken(); this.stopHearing(); this.player.clear();
     if (reason !== "remote_hangup") this.d.transport.hangup();
