@@ -8,7 +8,7 @@ import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buck
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
-import { AnswerCharts, Breakdown, CutEarlyReasons, ListsBoard, PeopleList, WhereTheyWent } from "./People";
+import { AnswerCharts, AnsweredSplit, Breakdown, CutEarlyReasons, ListsBoard, PeopleList, WhereTheyWent } from "./People";
 import AiPanel from "@/app/agents/[id]/ai-panel";
 import { Guide, listNote, Splits, Summary } from "./Summary";
 
@@ -53,6 +53,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
         </details>)}
       <Summary board={board} people={matching} />
       <WhereTheyWent base={base} filter={filter} buckets={counted} people={matching} />
+      <AnsweredSplit base={base} filter={filter} buckets={counted} people={matching} />
       <CutEarlyReasons base={base} filter={filter} people={matching} />
       <ListsBoard base={base} filter={filter} buckets={counted} people={matching} board={board} rules={rules} />
       <PeopleList base={base} campaignId={id} board={board} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}

@@ -7,6 +7,7 @@ import { callAgainAction, correctResultAction, followUpAction, markAction } from
 import type { Board } from "@/lib/dashboards/board";
 import type { ResultRule } from "@botbricks/channels";
 import { listNote } from "./Summary";
+import { UNCLEAR as UNCLEAR_LABEL } from "@botbricks/channels";
 
 const PAGE = 25;
 // Side by side on a wide screen, two to a row on a phone.
@@ -46,6 +47,51 @@ export function WhereTheyWent({ base, filter, buckets, people }: { base: string;
             </Link>
           </li>))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * Of the calls a real person answered: how many are interested, how many said no, how many cut the call, and how many talked
+ * without a clear answer, each with its lists.
+ */
+export function AnsweredSplit({ base, filter, buckets, people }: { base: string; filter: PeopleFilter; buckets: Bucket[]; people: Person[] }) {
+  const answered = people.filter(p => p.answered);
+  if (!answered.length) return null;
+  const byKey = new Map(buckets.map(b => [b.key, b]));
+  const kind = (key: string): "yes" | "no" | "cut" | "unclear" =>
+    key === "silent" ? "cut" : key === `o:${UNCLEAR_LABEL}` ? "unclear" : byKey.get(key)?.group === "act" ? "yes" : byKey.get(key)?.group === "no" || key === "dnc" || key === "marked" ? "no" : "unclear";
+  const groups = [
+    { k: "yes" as const, title: "Interested", hint: "Want the link, a call back or a person", dot: "bg-green-500" },
+    { k: "no" as const, title: "Not interested or not for them", hint: "Said no, no child of that age, already done, wrong number", dot: "bg-slate-400" },
+    { k: "cut" as const, title: "Cut the call early", hint: "Picked up, then hung up before answering", dot: "bg-amber-400" },
+    { k: "unclear" as const, title: "Talked, no clear answer", hint: "Listen to these calls", dot: "bg-amber-200" },
+  ].map(g => {
+    const mine = answered.filter(p => kind(p.answered!) === g.k);
+    const parts = new Map<string, number>();
+    for (const p of mine) parts.set(p.answered!, (parts.get(p.answered!) ?? 0) + 1);
+    return { ...g, n: mine.length, parts: [...parts.entries()].sort((a, b) => b[1] - a[1]) };
+  });
+  const pct = (n: number) => `${Math.round((n / answered.length) * 100)}%`;
+  const label = (key: string) => key === "silent" ? "Cut early" : key === "dnc" ? "Do not call" : byKey.get(key)?.label ?? key.replace(/^o:/, "");
+  return (
+    <section aria-label="What the answered calls came to" className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft">
+      <h2 className="font-semibold">{answered.length} people answered. Here is what they said</h2>
+      <p className="text-xs text-slate-500">Everyone a real person picked up for, at least once. Someone due another call is counted under what their last answered call came to.</p>
+      <div className="mt-3 flex h-4 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden>
+        {groups.filter(g => g.n).map(g => <span key={g.k} className={`${g.dot} border-r border-white last:border-r-0`} style={{ width: `${(g.n / answered.length) * 100}%` }} title={`${g.title}: ${g.n}`} />)}
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {groups.map(g => (
+          <div key={g.k} className="rounded-xl border border-slate-100 p-3">
+            <p className="flex items-center gap-2 text-sm font-medium"><span aria-hidden className={`h-2.5 w-2.5 rounded-full ${g.dot}`} />{g.title}</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{g.n} <span className="text-sm font-normal text-slate-500">({pct(g.n)})</span></p>
+            <p className="text-xs text-slate-500">{g.hint}</p>
+            {g.parts.length > 0 && <ul className="mt-2 space-y-0.5 text-sm">
+              {g.parts.map(([key, n]) => <li key={key}><Link href={`${base}${filterQuery(filter, { bucket: key })}#people`} className="flex justify-between gap-2 hover:underline"><span className="min-w-0 break-words">{label(key)}</span><span className="tabular-nums text-slate-700">{n}</span></Link></li>)}
+            </ul>}
+          </div>))}
+      </div>
     </section>
   );
 }

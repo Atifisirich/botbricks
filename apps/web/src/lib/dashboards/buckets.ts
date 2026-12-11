@@ -105,6 +105,8 @@ export interface Person {
   cut: { kind: CutKind; line: string | null } | null;
   /** When the next call to them is booked (for example a call back at the time they asked), if one is. */
   nextCallAt: Date | null;
+  /** A real person picked up at least once, and what that came to (their list as if no more calls were due). Null if never answered. */
+  answered: string | null;
 }
 /** A column from the uploaded sheet that is worth filtering by (a few repeating values, e.g. branch or class). */
 export interface Facet { key: string; label: string; options: string[] }
@@ -166,6 +168,8 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
     const marks: string[] = q.marks ?? [];
     const status = over && (q.status === "pending" || q.status === "retry") ? "done" : q.status;
     const { bucket, call } = placePerson(status, calls, !!board.closeMark && marks.includes(board.closeMark));
+    // Someone who answered and is due another call still counts as answered, under what that call came to.
+    const answered = calls.some(k => k.status === "completed") ? placePerson("done", calls, !!board.closeMark && marks.includes(board.closeMark)).bucket : null;
     // Answers can come from different calls; the newest one wins.
     const values: Record<string, unknown> = {};
     for (const k of [...calls].reverse()) for (const [key, v] of Object.entries(k.values ?? {})) if (v !== null && v !== "") values[key] = v;
@@ -174,7 +178,7 @@ export async function loadPeople(db: Q, tenantId: string, c: { id: string; ids?:
       nextCallAt: status === "retry" && q.next_attempt_at ? new Date(q.next_attempt_at) : null,
       contactId: q.contact_id, name: q.name, phone: q.phone,
       details: Object.fromEntries(Object.entries(q.custom ?? {}).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v)),
-      bucket, calls: calls.length, lastCallAt: calls[0]?.at ?? null, callId: call?.id ?? null, summary: call?.summary ?? null,
+      bucket, answered, calls: calls.length, lastCallAt: calls[0]?.at ?? null, callId: call?.id ?? null, summary: call?.summary ?? null,
       answers: fields.filter(f => f.key in values).map(f => ({ key: f.key, label: f.label, value: show(values[f.key]) })),
       values: Object.fromEntries(fields.filter(f => f.key in values).map(f => [f.key, show(values[f.key])])),
       actioned: call?.actioned ?? false, tickable: call?.tickable ?? false, onDncList: q.on_dnc,
