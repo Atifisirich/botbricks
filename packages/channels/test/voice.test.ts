@@ -9,6 +9,8 @@ describe("disclosure", () => {
     expect(enforceDisclosure("Hi", "X", true)).toMatch(/recorded/);
     // The script says it in the introduction ("this call is recorded"): the opening must not add an English notice (10 Dec).
     expect(enforceDisclosure("Hello, Atif గారు? నమస్కారం అండి!", "X", true, 'Say: "I\'m Priya from Sloka School, and this call is recorded."')).toBe("Hello, Atif గారు? నమస్కారం అండి!");
+    // A script that says it in Telugu letters (11 Dec: the English notice was tacked onto the Telugu opening).
+    expect(enforceDisclosure("Hello, Atif గారు? నమస్కారం అండి!", "X", true, '"Thank you అండి! ఈ call record అవుతుంది. మీ పిల్లలు ఏ class లో ఉన్నారు?"')).toBe("Hello, Atif గారు? నమస్కారం అండి!");
     expect(enforceDisclosure("Hi, I am an automated assistant for X.", "X", false)).toBe("Hi, I am an automated assistant for X.");
   });
   it("detects opt-out", () => { expect(isOptOut("please don't call me again")).toBe(true); expect(isOptOut("tell me the fee")).toBe(false); });

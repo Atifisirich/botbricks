@@ -123,6 +123,7 @@ describe("leaving a language the person chose", () => {
     expect(leavesChosen("en", "te", "Okay.")).toBe(false);
     expect(leavesChosen("en", "te", "Okay send cheyandi, I am interested madam")).toBe(false);
     expect(leavesChosen(undefined, "te", "third class")).toBe(false);
+    expect(leavesChosen("en", "te", "Ade ide number, same call, same number.")).toBe(false);
   });
   it("moves for another Indian language, a long plain-English reply, or a request", () => {
     expect(leavesChosen("hi", "te", "मैं उसका पापा बोल रहा हूँ")).toBe(true);

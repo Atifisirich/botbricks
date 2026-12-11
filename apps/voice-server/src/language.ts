@@ -28,7 +28,7 @@ export function requestedLanguage(text: string): string | undefined {
 /** Everyday Hindi and Telugu words, as they come out when the recogniser writes them in English letters. */
 const ROMAN: Record<string, RegExp> = {
   hi: /\b(hai|hain|kya|kyun|kyon|nahi|nahin|haan|bataiye|batao|boliye|bolo|samajh|samjha|samjhi|aap|aapka|kar|karo|raha|rahe|rahi|mein|mera|meri|mere|accha|achha|acha|theek|thik|bilkul|chahiye|kitna|kaise|kaun|kab|matlab|lekin|abhi)\b/gi,
-  te: /\b(andi|unnaru|unnaaru|unnadu|undi|ledu|ledhu|avunu|avnu|sare|cheppandi|chepandi|matladandi|pampeyandi|pampandi|emi|enti|ela|naaku|naku|meeru|mee|nenu|telidu|kaadu|kavali|vaddu|ippudu|ekkada|enduku|baagundi|cheyandi|cheyyandi|chestanu|chesthanu|vastanu|vasthanu|repu|ardham|telusu|pillalu|abbayi|ammayi|chaduvutunnadu|chaduvutundi|vaallu|vallu|peru|kaani|ante|cheptunnav|cheptunnaru|avvaledu|artham)\b/gi,
+  te: /\b(andi|unnaru|unnaaru|unnadu|undi|ledu|ledhu|avunu|avnu|sare|cheppandi|chepandi|matladandi|pampeyandi|pampandi|emi|enti|ela|naaku|naku|meeru|mee|nenu|telidu|kaadu|kavali|vaddu|ippudu|ekkada|enduku|baagundi|cheyandi|cheyyandi|chestanu|chesthanu|vastanu|vasthanu|repu|ardham|telusu|pillalu|abbayi|ammayi|chaduvutunnadu|chaduvutundi|vaallu|vallu|peru|kaani|ante|cheptunnav|cheptunnaru|avvaledu|artham|ade|ide|adi|idi|anni|kuda|kooda|cheppu|pampiyandi|pampinchandi|okkate|chalu)\b/gi,
 };
 /** Hindi or Telugu written in English letters: the language and how many of its everyday words the text has. */
 export function romanIndic(text: string): { lang: string; words: number } | undefined {

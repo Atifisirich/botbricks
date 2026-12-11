@@ -3,7 +3,7 @@ export const AI_DISCLOSURE = "automated assistant";
 /** Accepts "automated assistant", "automated AI assistant" and "AI assistant". */
 const DISCLOSURE_RE = /automated\s+(ai\s+)?assistant|\bAI\s+assistant/i;
 /** A script that has the agent introduce itself "on a recorded line" gives the notice there, not in the opening line. */
-export const noticeInScript = (script?: string) => /\b(on a recorded line|(this )?call is (being )?recorded|record avutundi|record ho rahi)\b/i.test(script ?? "");
+export const noticeInScript = (script?: string) => /\b(on a recorded line|(this )?call is (being )?recorded|record avutundi|record ho rahi)\b|record\s*అవుతుంది|రికార్డ్\s*అవుతుంది|record\s*हो\s*रही|रिकॉर्ड\s*हो\s*रही/i.test(script ?? "");
 /** Whether spoken words tell the person about recording (the word is usually said in English in Hindi and Telugu too). */
 export const mentionsRecording = (text: string) => /record|रिकॉर्ड|रिकार्ड|రికార్డ/i.test(text);
 /** Adds the recording notice when the call is recorded. The name is kept for its callers. */
