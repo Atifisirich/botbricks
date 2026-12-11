@@ -52,12 +52,19 @@ export interface StreamXmlOptions {
   /** If set, the call is recorded and Plivo posts the recording to this URL. */
   recordCallbackUrl?: string;
   maxRecordSeconds?: number;
+  /** Plivo's background noise and voice cancellation, strength 60 to 100. Absent: off. */
+  noiseCancellation?: number;
 }
+/** The super admin's noise cancellation strength for one business (a number 60 to 100); no row means off. */
+export const noiseCancelKey = (tenantId: string) => `noise_cancel:${tenantId}`;
+export const NOISE_CANCEL_MIN = 60, NOISE_CANCEL_MAX = 100, NOISE_CANCEL_DEFAULT = 85;
 /** Answer XML. keepCallAlive makes the stream the whole call: it ends when the WebSocket closes. */
 export function buildStreamXml(o: StreamXmlOptions): string {
   const record = o.recordCallbackUrl
     ? `<Record fileFormat="wav" maxLength="${o.maxRecordSeconds ?? 3600}" recordSession="true" redirect="false" callbackUrl="${xmlEscape(o.recordCallbackUrl)}" callbackMethod="POST"/>` : "";
-  return `<?xml version="1.0" encoding="UTF-8"?><Response>${record}<Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-l16;rate=16000" keepCallAlive="true">${xmlEscape(o.wssUrl)}</Stream></Response>`;
+  const level = o.noiseCancellation;
+  const clean = level !== undefined && level >= NOISE_CANCEL_MIN && level <= NOISE_CANCEL_MAX ? ` noiseCancellation="true" noiseCancellationLevel="${Math.round(level)}"` : "";
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${record}<Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-l16;rate=16000" keepCallAlive="true"${clean}>${xmlEscape(o.wssUrl)}</Stream></Response>`;
 }
 
 // --- call context pushed to the voice server ---------------------------------------------------

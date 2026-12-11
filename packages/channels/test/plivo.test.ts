@@ -38,6 +38,9 @@ describe("answer XML", () => {
     expect(x).toContain('<Stream bidirectional="true" audioTrack="inbound" contentType="audio/x-l16;rate=16000" keepCallAlive="true">wss://v/ws?c=1&amp;t=2</Stream>');
     expect(x).toContain('<Record fileFormat="wav"');
     expect(buildStreamXml({ wssUrl: "wss://v/ws" })).not.toContain("<Record");
+    expect(buildStreamXml({ wssUrl: "wss://v/ws" })).not.toContain("noiseCancellation");
+    expect(buildStreamXml({ wssUrl: "wss://v/ws", noiseCancellation: 85 })).toContain('keepCallAlive="true" noiseCancellation="true" noiseCancellationLevel="85">');
+    expect(buildStreamXml({ wssUrl: "wss://v/ws", noiseCancellation: 150 })).not.toContain("noiseCancellation");
   });
 });
 

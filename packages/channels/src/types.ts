@@ -45,6 +45,8 @@ export interface AgentSnapshot {
   languageVoices?: Record<string, string>;
   voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; /** Live conversation: she listens while the person speaks, and each reply is spoken as one piece. */ streaming?: boolean; /** Waits through pauses and ignores "hmm" while the agent talks. */ smartTurns?: boolean };
   voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
+  /** Plivo cleans background noise and voices off the caller's audio at this strength (60 to 100). Absent: off. */
+  noiseCancellation?: number;
   /** Rules the business wrote per outcome; missing ones come from defaultRule(). */
   resultRules?: Record<string, ResultRule>;
   /** When set, results other than `keep` come from the noted answers. */

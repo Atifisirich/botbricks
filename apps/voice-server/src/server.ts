@@ -125,7 +125,7 @@ export function createVoiceServer(d: ServerDeps) {
           entry.opening = speakLine(d.providersFor(entry.ctx), entry.ctx, openingLine(entry.ctx), entry.ctx.agent.languages[0] ?? "en");
           entry.opening.catch((e: unknown) => log("opening not ready", e instanceof Error ? e.message : e));
         }
-        const xml = buildStreamXml({ wssUrl: `${wsBase}/ws?${q(id)}`, ...(entry.ctx.recording ? { recordCallbackUrl: `${base}/plivo/recording?${q(id)}` } : {}), maxRecordSeconds: entry.ctx.agent.maxDurationSec + 60 });
+        const xml = buildStreamXml({ wssUrl: `${wsBase}/ws?${q(id)}`, ...(entry.ctx.recording ? { recordCallbackUrl: `${base}/plivo/recording?${q(id)}` } : {}), maxRecordSeconds: entry.ctx.agent.maxDurationSec + 60, noiseCancellation: entry.ctx.agent.noiseCancellation });
         return send(res, 200, xml, "text/xml");
       }
 

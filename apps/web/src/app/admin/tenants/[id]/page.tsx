@@ -5,7 +5,7 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
 import Tabs from "@/components/Tabs";
 import Link from "next/link";
 import { businessTabs } from "@/app/studio/businesses/business-tabs";
@@ -98,6 +98,14 @@ export default async function TenantDetail({ params, searchParams }: { params: P
               <option value="plivo">Plivo</option><option value="sarvam">Sarvam</option>
             </select></div>
           <button className={btn}>Save</button></form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Background noise cancellation: {d.noiseCancel == null ? "Off" : `On, strength ${d.noiseCancel}`}</h2>
+        <p className="mb-2 text-xs text-slate-500">Plivo removes background noise and background voices (TV, traffic, people talking nearby) from the caller&apos;s side before the agent hears it. Included in Plivo&apos;s price. Strength 60 to 70 for quiet homes, 70 to 85 for most calls, 85 to 100 for very noisy places; too high can make voices sound distorted. Applies from the next call.</p>
+        <form action={setNoiseCancelAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="ncLevel">Strength (60 to 100)</label>
+            <input id="ncLevel" name="level" type="number" min={60} max={100} step={1} className={`${inputCls} !w-28`} defaultValue={d.noiseCancel ?? 85} key={d.noiseCancel ?? "off"} /></div>
+          <button className={btn}>{d.noiseCancel == null ? "Switch on" : "Save strength"}</button></form>
+        {d.noiseCancel != null && <form action={setNoiseCancelAction} className="mt-2"><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="level" value="off" /><button className={btnDanger}>Switch off</button></form>}</section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Female Telugu voices: {d.femaleTelugu ? "On" : "Off"}</h2>
         <p className="mb-2 text-xs text-slate-500">These come from Sarvam and cost about Rs 0.60 more per call minute than the other voices. When off, this client cannot choose them and agents already using one speak with the automatic voice. Applies to calls through your own pipeline.</p>

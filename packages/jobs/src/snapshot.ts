@@ -1,10 +1,16 @@
 import type { Pool, PoolClient } from "pg";
-import { allowedLanguageVoices, femaleTeluguKey, needsFemaleTelugu, plivoEngineVoice, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
+import { allowedLanguageVoices, femaleTeluguKey, noiseCancelKey, needsFemaleTelugu, plivoEngineVoice, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
 type Q = Pool | PoolClient;
 
 /** Has the platform admin switched female Telugu voices on for this client? */
 export async function femaleTeluguAllowed(db: Q, tenantId: string): Promise<boolean> {
   return (await db.query("select value from platform_settings where key=$1", [femaleTeluguKey(tenantId)])).rows[0]?.value === true;
+}
+
+/** The super admin's Plivo noise cancellation strength for this business, or undefined when it is off. */
+export async function noiseCancellationFor(db: Q, tenantId: string): Promise<number | undefined> {
+  const v = (await db.query("select value from platform_settings where key=$1", [noiseCancelKey(tenantId)])).rows[0]?.value;
+  return typeof v === "number" && v >= 60 && v <= 100 ? v : undefined;
 }
 
 /** The business's own setting, else the platform's, else Plivo. */
@@ -41,5 +47,6 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, voiceTuning: c.voiceTuning, languageVoices, languages: c.languages ?? ["en"], voiceId,
     fields, outcomes: c.outcomes ?? [], resultRules: latest ?? undefined,
     // Unlike the rules above, the answer-based results are pinned to the version being run, so a draft version never changes a live call.
-    resultLogic: c.resultLogic ?? undefined, maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup" };
+    resultLogic: c.resultLogic ?? undefined, maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup",
+    noiseCancellation: await noiseCancellationFor(db, a.tenant_id) };
 }

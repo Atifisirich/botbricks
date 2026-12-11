@@ -14,7 +14,7 @@ export const callContextSchema = z.object({
   agent: z.object({
     agentId: z.string(), version: z.number(), name: z.string(), openingLine: z.string(), instructions: z.string(), overview: z.string().optional(), style: z.string().optional(), rules: z.string().optional(),
     voiceTuning: tuning, languageVoices: z.record(z.string(), z.string()).optional(), languages: z.array(z.string()).min(1),
-    voiceId: z.string().optional(), fields: z.array(field), outcomes: z.array(z.string()), resultRules: z.record(z.string(), resultRule).optional(), resultLogic: resultLogic.optional(), maxDurationSec: z.number().int().min(10).max(3600),
+    voiceId: z.string().optional(), fields: z.array(field), outcomes: z.array(z.string()), resultRules: z.record(z.string(), resultRule).optional(), resultLogic: resultLogic.optional(), maxDurationSec: z.number().int().min(10).max(3600), noiseCancellation: z.number().int().min(60).max(100).optional(),
     transferNumber: z.string().optional(), knowledge: z.array(z.string()), voicemail: z.enum(["hangup", "hangup_and_retry", "leave_message"]),
   }),
 });

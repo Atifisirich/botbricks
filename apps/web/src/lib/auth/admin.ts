@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { concurrencyKey, toE164IN } from "@botbricks/core";
 import { PLATFORM } from "@botbricks/config";
-import { femaleTeluguKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
+import { femaleTeluguKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
@@ -51,7 +51,7 @@ export async function getTenantDetail(q: Q, id: string) {
     q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
   return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id), concurrency: await concurrencySetting(q, id),
-    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id) };
+    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id) };
 }
 
 /** This business's own per-minute call rate (paise, before GST), and what applies without one. */
@@ -121,6 +121,24 @@ export async function setTenantConcurrency(q: Q, actor: Actor, tenantId: string,
   if (n === null) await q.query("delete from platform_settings where key=$1", [key]);
   else await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(n)]);
   await writeAudit(q, { ...actor, tenantId }, "admin.concurrency", "tenant", tenantId, { limit: n });
+}
+
+/** Plivo's background noise and voice cancellation for one business: its strength, or null when off. */
+export async function noiseCancelSetting(q: Q, tenantId: string): Promise<number | null> {
+  const v = (await q.query("select value from platform_settings where key=$1", [noiseCancelKey(tenantId)])).rows[0]?.value;
+  return typeof v === "number" ? v : null;
+}
+
+/** Switches Plivo's noise cancellation on at a strength (60 to 100), or off ("off"). Applies from the next call. */
+export async function setNoiseCancel(q: Q, actor: Actor, tenantId: string, level: string) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  const key = noiseCancelKey(tenantId);
+  if (level.trim() === "off") await q.query("delete from platform_settings where key=$1", [key]);
+  else {
+    const n = int(level.trim() || String(NOISE_CANCEL_DEFAULT), "Strength", NOISE_CANCEL_MIN, NOISE_CANCEL_MAX);
+    await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(n)]);
+  }
+  await writeAudit(q, { ...actor, tenantId }, "admin.noise_cancellation", "tenant", tenantId, { level: level.trim() === "off" ? null : level.trim() || NOISE_CANCEL_DEFAULT });
 }
 
 /** Female Telugu voices come from Sarvam and cost more, so the platform admin decides client by client. Off unless set. */
