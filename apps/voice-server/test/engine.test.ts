@@ -1,6 +1,6 @@
 import { englishNumbers } from "../src/numbers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CallEngine, fixNames, MODEL_NOTE, takeSpeakable } from "../src/engine";
+import { CallEngine, fixNames, MODEL_NOTE, spellChoices, takeSpeakable } from "../src/engine";
 import { onlyShortReplies, validateExtraction, parseJsonObject } from "../src/extract";
 import { agent, ctx, fakes, feed, transport } from "./helpers";
 
@@ -30,6 +30,20 @@ describe("opening", () => {
     const { f, engine } = make({}, { openingLine: "Hello, about your fee." });
     void engine.start(); await tick(100);
     expect(f.spoken[0]).toBe("Hello, about your fee. This call may be recorded.");
+  });
+});
+
+describe("campus names heard in pieces", () => {
+  const opts = ["Manneguda", "Tukkuguda", "English", "Hindi", "Telugu"];
+  it("are written as the campus (11 Dec: 'Monne kooda' asked four times)", () => {
+    expect(spellChoices("Monne kooda.", opts)).toBe("Manneguda.");
+    expect(spellChoices("Monne kuda", opts)).toBe("Manneguda");
+    expect(spellChoices("Tukku guda", opts)).toBe("Tukkuguda");
+    expect(spellChoices("Tukuguda.", opts)).toBe("Tukkuguda.");
+    expect(spellChoices("Manegoda campus", opts)).toBe("Manneguda campus");
+  });
+  it("leaves everything else alone", () => {
+    for (const t of ["Can we talk later?", "Cheppandi, cheppandi.", "Avunu undi.", "4th class", "Unit ready.", "Kaadu idi scholarship enduku?", "అవును అండి"]) expect(spellChoices(t, opts)).toBe(t);
   });
 });
 

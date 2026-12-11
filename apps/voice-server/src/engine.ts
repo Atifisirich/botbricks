@@ -58,6 +58,25 @@ export function fixNames(text: string, names: string[]): string {
     return known.find((n) => n.length === w.length && [...n.toLowerCase()].filter((c, i) => c !== w[i]).length === 1) ?? word;
   });
 }
+/** Consonants only, with sounds the recogniser mixes up taken as one (k/g, t/d, b/p, v/w), doubled letters as one. */
+const skeleton = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "").replace(/[aeiouhy]/g, "")
+  .replace(/[gcq]/g, "k").replace(/d/g, "t").replace(/b/g, "p").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
+/**
+ * A place name heard in pieces or misspelt ("Monne kooda", "Tukku guda") is written as the option it sounds like, so the
+ * AI takes it as the answer. Only long names (a short one like "Telugu" would catch "talk"), English letters, one or two
+ * words, and only an exact sound match.
+ */
+export function spellChoices(text: string, options: string[]): string {
+  const keys = options.map((o) => ({ o, k: skeleton(o) })).filter((x) => x.o.length >= 8 && x.k.length >= 3 && !/\s/.test(x.o));
+  if (!keys.length || !/[a-z]/i.test(text)) return text;
+  return text.replace(/\b([A-Za-z]+)(?:[ -]([A-Za-z]+))?\b/g, (m, a: string, b?: string) => {
+    const both = keys.find((x) => b && x.k === skeleton(a + b));
+    if (both) return both.o;
+    const one = keys.find((x) => x.k === skeleton(a));
+    if (one) return b ? `${one.o} ${b}` : one.o;
+    return m;
+  });
+}
 const QUESTION = /\?["')\]]*$/;
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
@@ -344,7 +363,9 @@ export class CallEngine {
     try {
       if (!heard) { this.usage.sttSeconds += pcm.length / RATE; quietSince = this.now(); }
       // Not tied to this turn: if the person carries on talking, these words must still be heard.
-      const { text, language } = heard ?? await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2), live);
+      const got = heard ?? await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2), live);
+      // "Monne kooda" is Manneguda: the answer is written with the option's own name, so it is never asked for again.
+      const text = spellChoices(got.text, this.d.ctx.agent.fields.filter((f) => f.type === "choice").flatMap((f) => f.options ?? [])), language = got.language;
       if (this.ended) return;
       const timing: Timing = { quietSince, heardMs: this.now() - quietSince, sttMs: this.now() - quietSince };
       if (ctl.signal.aborted) {
