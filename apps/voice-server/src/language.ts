@@ -138,5 +138,5 @@ export function isGoAhead(text: string): boolean {
 }
 /** The acknowledgement a reply opens with ("సరే అండి,", "Okay.", "Ji,"), dropped when there was nothing to acknowledge. */
 export function dropAcknowledgement(text: string): string {
-  return text.replace(/^(?:సరే|అలాగే|ఓకే|అర్థమైంది|అర్థం అయింది|arthamaindi|artham aindi|sare|alage|okay|ok|sure|got it|understood|noted|ji|जी|ठीक है|अच्छा|समझ गया|samajh gaya)(?:\s*(?:అండి|andi|जी|ji))?\s*[,.!।]?\s*/i, "").replace(/^[,.!]\s*/, "");
+  return text.replace(/^(?:సరే|అలాగే|ఓకే|అవునా|అర్థమైంది|అర్థం అయింది|arthamaindi|artham aindi|avuna|sare|alage|okay|ok|sure|got it|understood|noted|ji|जी|ठीक है|अच्छा|समझ गया|samajh gaya)(?:\s*(?:అండి|andi|जी|ji))?\s*[,.!।]?\s*/i, "").replace(/^[,.!]\s*/, "");
 }
