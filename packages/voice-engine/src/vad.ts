@@ -30,11 +30,16 @@ export interface VadOptions {
   preRollMs?: number;
   /** An utterance is cut at this length, so one long monologue cannot grow without limit. */
   maxUtteranceMs?: number;
+  /**
+   * Once the person's own voice level is known (learnVoice), speech quieter than this share of it is someone else in the
+   * room (a TV, family talking) and is ignored. 0 turns it off.
+   */
+  nearFactor?: number;
 }
 
 export type VadEvent =
   | { type: 'speech_start' }
-  | { type: 'speech_end'; pcm: Pcm; speechMs: number }
+  | { type: 'speech_end'; pcm: Pcm; speechMs: number; /** Typical loudness of the speech in it. */ level: number }
   | { type: 'noise' };
 
 const BACKGROUND_WINDOW_MS = 2000;
@@ -56,6 +61,11 @@ export class TurnDetector {
   startMsOverride: number | null = null;
   /** Levels of the last couple of seconds: their quietest point is the line's steady background. */
   private recentLevels: number[] = [];
+  /** Set by an AI speech detector: false means the sound now is not a human voice (a horn, a fan). null: not known. */
+  voiceNow: boolean | null = null;
+  /** How loud the person on the phone speaks, learned from what they have said. */
+  private voiceLevel: number | null = null;
+  private loudLevels: number[] = [];
 
   constructor(options: VadOptions) {
     this.o = {
@@ -66,6 +76,7 @@ export class TurnDetector {
       minSpeechMs: 250,
       preRollMs: 400,
       maxUtteranceMs: 20_000,
+      nearFactor: 0,
       ...options,
     };
     this.noiseFloor = this.o.threshold / this.o.noiseFactor;
@@ -74,6 +85,14 @@ export class TurnDetector {
   /** Current estimate of the line's background noise (RMS). Useful in logs. */
   get noise(): number { return this.noiseFloor; }
   get speaking(): boolean { return this.state === 'speaking'; }
+  /** The person's voice level, once learned. */
+  get voice(): number | null { return this.voiceLevel; }
+
+  /** The speech just heard was the person (it had real words): remember how loud they are. */
+  learnVoice(level: number): void {
+    if (!(level > 0)) return;
+    this.voiceLevel = this.voiceLevel === null ? level : this.voiceLevel * 0.6 + level * 0.4;
+  }
 
   /**
    * Steady background (traffic, a TV, a fan) louder than the threshold leaves no quiet frames to learn from, so it read as
@@ -94,6 +113,7 @@ export class TurnDetector {
     this.preRoll = []; this.preRollMs = 0;
     this.candidate = []; this.candidateMs = 0; this.gapMs = 0;
     this.utterance = []; this.speechMs = 0; this.silenceMs = 0; this.utteranceMs = 0;
+    this.loudLevels = [];
   }
 
   push(frame: Pcm): VadEvent[] {
@@ -102,7 +122,11 @@ export class TurnDetector {
     const ms = durationMs(frame.length, this.o.rate);
     const level = rms(frame);
     this.trackBackground(level, ms);
-    const loud = level >= Math.max(this.o.threshold, this.noiseFloor * this.o.noiseFactor);
+    // Above the background: something is making a sound. Only that is learned from as quiet when it is not.
+    const sound = level >= Math.max(this.o.threshold, this.noiseFloor * this.o.noiseFactor);
+    // ...and it is the person: a voice (when the AI detector is on), and about as close as they speak.
+    const near = this.voiceLevel === null || !this.o.nearFactor || level >= this.voiceLevel * this.o.nearFactor;
+    const loud = sound && near && this.voiceNow !== false;
 
     if (this.state === 'idle') {
       if (loud) {
@@ -125,9 +149,10 @@ export class TurnDetector {
         this.candidate.push(frame);
       } else {
         this.gapMs = 0;
-        // Quiet frame: a loud run that was too short was a click. Learn the noise level from quiet frames only.
+        // Quiet frame: a loud run that was too short was a click. Learn the noise level from quiet frames only
+        // (not from a horn or a far voice, which are sounds, only not the person's).
         this.candidate = []; this.candidateMs = 0;
-        this.noiseFloor = this.noiseFloor * 0.98 + level * 0.02;
+        if (!sound) this.noiseFloor = this.noiseFloor * 0.98 + level * 0.02;
         this.preRoll.push(frame);
         this.preRollMs += ms;
         while (this.preRollMs - durationMs(this.preRoll[0].length, this.o.rate) >= this.o.preRollMs) {
@@ -141,14 +166,16 @@ export class TurnDetector {
     // speaking
     this.utterance.push(frame);
     this.utteranceMs += ms;
-    if (loud) { this.speechMs += ms; this.silenceMs = 0; } else { this.silenceMs += ms; }
+    if (loud) { this.speechMs += ms; this.silenceMs = 0; this.loudLevels.push(level); } else { this.silenceMs += ms; }
 
     const tooLong = this.utteranceMs >= this.o.maxUtteranceMs;
     if (this.silenceMs >= this.o.endSilenceMs || tooLong) {
       const speechMs = this.speechMs;
       const pcm = concatPcm(this.utterance);
+      const sorted = [...this.loudLevels].sort((a, b) => a - b);
+      const level = sorted[Math.floor(sorted.length / 2)] ?? 0;
       this.reset();
-      events.push(speechMs >= this.o.minSpeechMs ? { type: 'speech_end', pcm, speechMs } : { type: 'noise' });
+      events.push(speechMs >= this.o.minSpeechMs ? { type: 'speech_end', pcm, speechMs, level } : { type: 'noise' });
     }
     return events;
   }

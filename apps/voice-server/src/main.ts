@@ -7,6 +7,7 @@ import { SarvamTtsStream } from "./sarvam-stream";
 import { ElevenLabsTts, ElevenLabsTtsStream } from "./elevenlabs";
 import { PlivoTtsStream } from "./plivo-stream";
 import { routedTts, routedTtsStream } from "./tts";
+import { loadSpeechModel } from "./voice-gate";
 
 // One call's stray failure must never take down the server and every other call on it.
 process.on("unhandledRejection", (e) => console.error("unhandled rejection", e instanceof Error ? e.stack : e));
@@ -30,7 +31,11 @@ if (missing.length) {
   const koyal = plivo && env.VOICE_TTS_PROVIDER !== "sarvam" ? new PlivoTts({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace }) : undefined;
   // ElevenLabs voices are offered to agents; without this key they are spoken by a Sarvam voice of the same gender.
   const eleven = env.ELEVENLABS_API_KEY ? { apiKey: env.ELEVENLABS_API_KEY, model: env.ELEVENLABS_MODEL || undefined, log: (m: string, x?: unknown) => console.log(m, x ?? "") } : undefined;
+  // The AI speech detector (horns, fans, traffic are not a voice). Without it, loudness alone decides, as before.
+  const speech = env.VOICE_AI_VAD === "off" ? undefined : await loadSpeechModel().catch((e) => { console.error("speech model not loaded", e instanceof Error ? e.message : e); return undefined; });
+  console.log(`AI speech detector ${speech ? "on" : "off"}`);
   const srv = createVoiceServer({
+    speech,
     secret: env.WEBHOOK_SIGNING_SECRET!, publicUrl: env.VOICE_SERVER_PUBLIC_URL!,
     resultWebhookUrl: env.RESULT_WEBHOOK_URL!, // https://<app>/api/webhooks/voice/engine
     plivo: plivo ? new HttpPlivoApi(plivo) : undefined,

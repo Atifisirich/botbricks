@@ -1,4 +1,25 @@
-{ "name": "@botbricks/voice-server", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": { "start": "tsx src/main.ts", "test": "vitest run", "typecheck": "tsc -p ." },
-  "dependencies": { "@botbricks/channels": "workspace:*", "@botbricks/voice-engine": "workspace:*", "ws": "^8.18.0", "zod": "^3.23.8", "tsx": "^4.19.0" },
-  "devDependencies": { "@types/node": "^22.0.0", "@types/ws": "^8.5.12", "typescript": "^5.6.0", "vitest": "^2.1.0" } }
+{
+  "name": "@botbricks/voice-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@botbricks/channels": "workspace:*",
+    "@botbricks/voice-engine": "workspace:*",
+    "onnxruntime-node": "1.22.0",
+    "tsx": "^4.19.0",
+    "ws": "^8.18.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.12",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

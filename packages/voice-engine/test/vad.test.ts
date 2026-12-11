@@ -31,3 +31,40 @@ describe("steady background noise", () => {
     expect(events.map((e) => e.type)).toEqual(["speech_start", "speech_end"]);
   });
 });
+
+describe("someone else talking in the room", () => {
+  const quiet = (n: number, vad: TurnDetector) => Array.from({ length: n }, () => tone(50)).flatMap((f) => vad.push(f));
+  it("is ignored once the person's own voice level is known", () => {
+    const vad = new TurnDetector({ rate: RATE, nearFactor: 0.25 });
+    quiet(50, vad);
+    const first = [...speech(600, 8000).flatMap((f) => vad.push(f)), ...quiet(50, vad)];
+    const end = first.find((e) => e.type === "speech_end");
+    expect(end && end.type === "speech_end" && end.level).toBeGreaterThan(4000);
+    vad.learnVoice((end as { level: number }).level);
+    // A TV across the room: a voice, but far quieter than the person.
+    const far = [...speech(800, 1200).flatMap((f) => vad.push(f)), ...quiet(50, vad)];
+    expect(far.filter((e) => e.type === "speech_start")).toHaveLength(0);
+    // The person again, a little softer than before: still heard.
+    const again = [...speech(600, 5000).flatMap((f) => vad.push(f)), ...quiet(50, vad)];
+    expect(again.map((e) => e.type)).toEqual(["speech_start", "speech_end"]);
+  });
+  it("is heard as before while the person's level is not known yet", () => {
+    const vad = new TurnDetector({ rate: RATE, nearFactor: 0.25 });
+    quiet(50, vad);
+    const far = [...speech(800, 1200).flatMap((f) => vad.push(f)), ...quiet(50, vad)];
+    expect(far.map((e) => e.type)).toEqual(["speech_start", "speech_end"]);
+  });
+});
+
+describe("AI speech detector says it is not a voice", () => {
+  it("a horn does not start speech, and is not learned as the background", () => {
+    const vad = new TurnDetector({ rate: RATE });
+    for (let i = 0; i < 50; i++) vad.push(tone(50));
+    vad.voiceNow = false;
+    const horn = Array.from({ length: 50 }, () => tone(9000)).flatMap((f) => vad.push(f));
+    expect(horn).toHaveLength(0);
+    vad.voiceNow = true;
+    const words = speech(600, 6000).flatMap((f) => vad.push(f));
+    expect(words.some((e) => e.type === "speech_start")).toBe(true);
+  });
+});

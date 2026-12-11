@@ -1,3 +1,4 @@
+import type { SpeechModel, VoiceStream } from "./voice-gate";
 /**
  * CallEngine: one phone call. Generalised from Edcruiter's interviewEngine turn loop (STT -> chat streamed -> TTS
  * sentence by sentence), but driven by raw 16 kHz 16-bit frames with VAD and barge-in instead of browser uploads, and
@@ -35,6 +36,7 @@ export interface EngineConfig {
   /** After a short noise cut the agent off, how long to wait before checking the person is there. */ afterNoiseMs: number;
   /** For an agent with smart turn-taking: the extra wait after something that sounds unfinished. */ holdMs: number;
   /** How long to wait for the person's "Hello" before the opening line (0: speak at once). */ helloWaitMs?: number;
+  /** Speech under this share of the person's own level is someone else in the room (0: off). */ nearVoice?: number;
 }
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 180, sorryGapMs: 8_000, endSilenceMs: 450, replyTimeoutMs: 5_000, afterNoiseMs: 2_500, holdMs: 900 };
 
@@ -133,6 +135,8 @@ export interface EngineDeps {
   speaker?: string; config?: Partial<EngineConfig>; rates?: RateCard; now?: () => number;
   /** The opening line, already being made since the phone was answered. */
   opening?: Promise<Spoken>;
+  /** The AI speech detector: sound that is not a human voice is not taken as the person speaking. */
+  speech?: SpeechModel;
   log?: (msg: string, extra?: unknown) => void;
 }
 
@@ -184,7 +188,9 @@ export class CallEngine {
   constructor(private d: EngineDeps) {
     this.cfg = { ...DEFAULT_ENGINE_CONFIG, ...d.config };
     this.now = d.now ?? Date.now;
-    this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs, endSilenceMs: this.cfg.endSilenceMs });
+    // Someone talking in the room is quieter than the person speaking into the phone: under a quarter of their level is ignored.
+    this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs, endSilenceMs: this.cfg.endSilenceMs, nearFactor: this.cfg.nearVoice ?? 0.25 });
+    this.voiceAi = d.speech?.open();
     this.lang = d.ctx.agent.languages[0] ?? "en";
     this.opening = openingLine(d.ctx);
     this.owesNotice = noticePending(d.ctx, this.opening);
@@ -244,7 +250,8 @@ export class CallEngine {
     return new Promise((resolve) => {
       let timer: ReturnType<typeof setTimeout>;
       // Their "Hello" is answered by the opening itself, not by a reply after it.
-      const done = () => { clearTimeout(timer); this.helloHeard = null; this.early = null; signal.removeEventListener("abort", done); resolve(); };
+      // The hello was the person picking up the phone: that is how loud they speak.
+      const done = () => { clearTimeout(timer); this.helloHeard = null; if (this.early) this.vad.learnVoice(this.lastLevel); this.early = null; signal.removeEventListener("abort", done); resolve(); };
       // Still talking when the time is up: give them a little longer to finish.
       const check = () => { if (this.vad.speaking && !extended) { extended = true; timer = setTimeout(done, 1500); } else done(); };
       let extended = false;
@@ -262,12 +269,13 @@ export class CallEngine {
     this.vad.startMsOverride = this.agentBusy && !this.greeting ? this.cfg.bargeInMs : null;
     const live = this.liveListening;
     if (live) this.remember(pcm);
+    if (this.voiceAi) { this.voiceAi.push(pcm); this.vad.voiceNow = this.voiceAi.voice; }
     for (const ev of this.vad.push(pcm)) {
       if (this.wrapping) continue;
       // The opening cannot be cut off, but what is said over it still counts.
-      if (this.greeting) { if (ev.type === "speech_end") { this.early = ev; this.helloHeard?.(); } continue; }
+      if (this.greeting) { if (ev.type === "speech_end") { this.early = ev; this.lastLevel = ev.level; this.helloHeard?.(); } continue; }
       if (ev.type === "speech_start") { this.startHearing(); this.onSpeechStart(); }
-      else if (ev.type === "speech_end") { const h = this.hearing; this.hearing = null; void this.onUtterance(ev.pcm, ev.speechMs, h ?? undefined); }
+      else if (ev.type === "speech_end") { const h = this.hearing; this.hearing = null; this.lastLevel = ev.level; void this.onUtterance(ev.pcm, ev.speechMs, h ?? undefined); }
       else { this.stopHearing(); this.resumeIfPaused(); void this.onNoise(); }
     }
     // Every frame after the first goes up as it arrives (the first one went with the buffered start of the word).
@@ -276,6 +284,9 @@ export class CallEngine {
   }
 
   private justStarted = false;
+  private voiceAi?: VoiceStream;
+  /** How loud the last finished utterance was, to learn the person's voice from once its words are known. */
+  private lastLevel = 0;
   private get liveListening() { return !!this.d.providers.sttStream && !!this.d.ctx.agent.voiceTuning?.streaming && this.liveHearFailures < 2; }
   private remember(pcm: Int16Array): void {
     this.recent.push(pcm); this.recentSamples += pcm.length;
@@ -344,6 +355,7 @@ export class CallEngine {
   }
 
   private async onUtterance(pcm: Int16Array, speechMs: number, live?: SttStreamSession): Promise<void> {
+    const level = this.lastLevel;
     let heard: { text: string; language?: string } | undefined;
     let quietSince = this.now();
     if (this.paused) {
@@ -384,6 +396,8 @@ export class CallEngine {
         await this.sayAgain(ctl); return;
       }
       this.pushTurn("user", text); this.userTurns++;
+      // Real words: this was the person, so this is how loud they speak.
+      if (realWords(text) >= 1) this.vad.learnVoice(level);
       // A language the person asked for stays until they ask for another: an English answer ("They are second class")
       // after "speak Telugu" must not switch the call back to English.
       // A mixed reply keeps it, but a clear reply in another language (someone else takes the phone) moves the call.
