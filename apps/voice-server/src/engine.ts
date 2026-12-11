@@ -81,6 +81,16 @@ export function spellChoices(text: string, options: string[]): string {
   });
 }
 const QUESTION = /\?["')\]]*$/;
+/** A bare greeting ("హలో, Ravi గారు?", "నమస్కారం అండి!", "Hello sir"): said once by the opening, never again. */
+const GREETING = /^(?:హలో|హాయ్|నమస్కారం|నమస్తే|hello|hi|namaste|namaskaram|नमस्ते|नमस्कार|हेलो)(?=[\s,!.?]|$)/i;
+/** Most a reply may say: one point and one question is a conversation, five sentences is a speech. */
+export const MAX_SENTENCES = 3;
+/** The model starting its reply with the opening line again, or with another greeting, on 11 Dec. */
+export function repeatsGreeting(sentence: string, opening: string, first: boolean): boolean {
+  const s = bare(sentence);
+  if (s.length > 3 && bare(opening).includes(s)) return true;
+  return first && GREETING.test(sentence.trim()) && sentence.trim().split(/\s+/).length <= 6;
+}
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
 /** Splits streamed model text into whole sentences. Control tags are removed and reported, never spoken. */
@@ -571,9 +581,15 @@ export class CallEngine {
     // After a mere "Cheppandi" or "Hello" there is nothing to acknowledge: her reply starts straight in, never with "Sare andi".
     // Nor does her first reply after the opening: "Arthamaindi" to a "Hello?" makes no sense.
     let opener = replies <= 0 || isGoAhead([...this.transcript].reverse().find((t) => t.role === "user")?.text ?? "");
+    let sentences = 0;
     const say = (raw: string) => {
       // The model's notes to itself ("Note: this turn is in Telugu as requested.") are never said aloud (11 Dec call).
       if (MODEL_NOTE.test(raw.trim())) return;
+      // The opening already greeted them: a second "Hello, Ravi garu? Namaskaram" is dropped.
+      if (repeatsGreeting(raw, this.opening, replies <= 0)) return;
+      // A question always gets through; past a few sentences, the rest of a speech does not.
+      if (sentences >= MAX_SENTENCES && !QUESTION.test(raw)) return;
+      sentences++;
       let text = spokenTelugu(fixNames(raw, names));
       if (opener) { opener = false; text = dropAcknowledgement(text); if (!text.trim()) return; }
       queued++;

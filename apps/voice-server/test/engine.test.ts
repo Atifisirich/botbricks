@@ -1,6 +1,6 @@
 import { englishNumbers } from "../src/numbers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CallEngine, fixNames, MODEL_NOTE, spellChoices, takeSpeakable } from "../src/engine";
+import { CallEngine, fixNames, MODEL_NOTE, repeatsGreeting, spellChoices, takeSpeakable } from "../src/engine";
 import { onlyShortReplies, validateExtraction, parseJsonObject } from "../src/extract";
 import { agent, ctx, fakes, feed, transport } from "./helpers";
 
@@ -44,6 +44,31 @@ describe("campus names heard in pieces", () => {
   });
   it("leaves everything else alone", () => {
     for (const t of ["Can we talk later?", "Cheppandi, cheppandi.", "Avunu undi.", "4th class", "Unit ready.", "Kaadu idi scholarship enduku?", "అవును అండి"]) expect(spellChoices(t, opts)).toBe(t);
+  });
+});
+
+describe("the greeting is said once", () => {
+  const opening = "హలో, Srinivas గారు? నమస్కారం అండి!";
+  it("drops the opening said again at the start of the first reply (11 Dec)", () => {
+    expect(repeatsGreeting("హలో, Srinivas గారు?", opening, true)).toBe(true);
+    expect(repeatsGreeting("నమస్కారం అండి!", opening, true)).toBe(true);
+    expect(repeatsGreeting("Hello sir, namaskaram!", opening, true)).toBe(true);
+    expect(repeatsGreeting("నేను స్లోక స్కూల్ నుంచి అభిరామ్ ని అండి.", opening, true)).toBe(false);
+    expect(repeatsGreeting("హలో, మీరు ఏ క్లాస్ అన్నారు? కొంచెం మళ్ళీ చెప్తారా అండి ప్లీజ్?", opening, true)).toBe(false);
+  });
+  it("in a real call: the first reply goes straight to the introduction", async () => {
+    const { f, engine } = make({ texts: ["Hello."], replies: ["హలో, Ravi గారు? నమస్కారం అండి! నేను అభిరామ్ ని అండి."] }, { openingLine: "హలో, {{name}} గారు? నమస్కారం అండి!" });
+    void engine.start(); await tick(500);
+    await say(engine); await tick(1000);
+    expect(f.spoken.slice(1)).toEqual(["నేను అభిరామ్ ని అండి."]);
+    await engine.end("remote_hangup");
+  });
+  it("a reply stops after a few sentences, but its question still gets through", async () => {
+    const { f, engine } = make({ texts: ["Hello."], replies: ["One. Two. Three. Four. Five. Which class?"] });
+    void engine.start(); await tick(500);
+    await say(engine); await tick(1000);
+    expect(f.spoken.slice(1)).toEqual(["One.", "Two.", "Three.", "Which class?"]);
+    await engine.end("remote_hangup");
   });
 });
 
