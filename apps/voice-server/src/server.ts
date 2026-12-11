@@ -180,7 +180,7 @@ export function createVoiceServer(d: ServerDeps) {
         streamId = m.streamId; callId = m.callId;
         if (callId) registry.bindCallId(callId, id);
         engine = new CallEngine({
-          ctx: entry.ctx, providers: d.providersFor(entry.ctx), config: d.engineConfig, now: d.now, log, opening: entry.opening,
+          ctx: entry.ctx, providers: d.providersFor(entry.ctx), config: { helloWaitMs: 2_000, ...d.engineConfig }, now: d.now, log, opening: entry.opening,
           transport: {
             sendFrame: (fr) => safe(encodePlayAudio(fr, streamId)),
             clearAudio: () => safe(encodeClearAudio(streamId)),

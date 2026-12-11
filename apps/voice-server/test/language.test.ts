@@ -167,6 +167,9 @@ describe("no 'sare andi' after a mere 'cheppandi' (10 Dec)", () => {
   it("drops the opening acknowledgement only", () => {
     expect(dropAcknowledgement("సరే అండి, నేను Sloka School నుంచి Priya ని.")).toBe("నేను Sloka School నుంచి Priya ని.");
     expect(dropAcknowledgement("సరే అండి. Nenu Sloka School nunchi Priya.")).toBe("Nenu Sloka School nunchi Priya.");
+    expect(dropAcknowledgement("అర్థమైంది అండి. Sloka School నుంచి Abhiram అండి.")).toBe("Sloka School నుంచి Abhiram అండి.");
+    expect(dropAcknowledgement("Arthamaindi andi. Sloka School nunchi Abhiram andi.")).toBe("Sloka School nunchi Abhiram andi.");
+    expect(dropAcknowledgement("Thank you andi! Mee pillalu e class?")).toBe("Thank you andi! Mee pillalu e class?");
     expect(dropAcknowledgement("Okay, I'm Priya from Sloka School.")).toBe("I'm Priya from Sloka School.");
     expect(dropAcknowledgement("నేను Priya ని.")).toBe("నేను Priya ని.");
   });

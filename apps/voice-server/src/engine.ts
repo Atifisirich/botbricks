@@ -34,6 +34,7 @@ export interface EngineConfig {
   /** A reply with nothing to say after this long is given up and asked for again. */ replyTimeoutMs: number;
   /** After a short noise cut the agent off, how long to wait before checking the person is there. */ afterNoiseMs: number;
   /** For an agent with smart turn-taking: the extra wait after something that sounds unfinished. */ holdMs: number;
+  /** How long to wait for the person's "Hello" before the opening line (0: speak at once). */ helloWaitMs?: number;
 }
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = { silenceTimeoutSec: 9, maxSilences: 2, bargeInMs: 250, wrapUpGraceMs: 15_000, minSpeechMs: 180, sorryGapMs: 8_000, endSilenceMs: 450, replyTimeoutMs: 5_000, afterNoiseMs: 2_500, holdMs: 900 };
 
@@ -199,6 +200,8 @@ export class CallEngine {
     this.turn = { ctl };
     // People say "hello" as they pick up; that must not swallow the opening.
     this.greeting = true;
+    // Let them say it first: an opening that plays over their "Hello" sounds like a recording, and they hang up.
+    await this.waitForHello(ctl.signal);
     try {
       const ready = await this.d.opening?.catch(() => undefined);
       if (!ready) await this.speakFixed(this.opening, ctl.signal);
@@ -214,6 +217,24 @@ export class CallEngine {
     await this.afterAgentAudio(ctl);
   }
 
+  /** Waits until the person has said their "Hello", or a short while if they stay quiet. */
+  private waitForHello(signal: AbortSignal): Promise<void> {
+    const wait = this.cfg.helloWaitMs ?? 0;
+    if (wait <= 0 || signal.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout>;
+      // Their "Hello" is answered by the opening itself, not by a reply after it.
+      const done = () => { clearTimeout(timer); this.helloHeard = null; this.early = null; signal.removeEventListener("abort", done); resolve(); };
+      // Still talking when the time is up: give them a little longer to finish.
+      const check = () => { if (this.vad.speaking && !extended) { extended = true; timer = setTimeout(done, 1500); } else done(); };
+      let extended = false;
+      timer = setTimeout(check, wait);
+      this.helloHeard = done;
+      signal.addEventListener("abort", done);
+    });
+  }
+  private helloHeard: (() => void) | null = null;
+
   // --- incoming audio -----------------------------------------------------------------------------
 
   onAudio(pcm: Int16Array): void {
@@ -224,7 +245,7 @@ export class CallEngine {
     for (const ev of this.vad.push(pcm)) {
       if (this.wrapping) continue;
       // The opening cannot be cut off, but what is said over it still counts.
-      if (this.greeting) { if (ev.type === "speech_end") this.early = ev; continue; }
+      if (this.greeting) { if (ev.type === "speech_end") { this.early = ev; this.helloHeard?.(); } continue; }
       if (ev.type === "speech_start") { this.startHearing(); this.onSpeechStart(); }
       else if (ev.type === "speech_end") { const h = this.hearing; this.hearing = null; void this.onUtterance(ev.pcm, ev.speechMs, h ?? undefined); }
       else { this.stopHearing(); this.resumeIfPaused(); void this.onNoise(); }
@@ -508,8 +529,11 @@ export class CallEngine {
     /** Statements that follow a question wait until we know whether the model also tried to end the call. */
     const held: string[] = [];
     const names = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? [])];
+    const canned = new Set(["…", ...Object.values(REPEAT), ...Object.values(STILL_THERE)]);
+    const replies = this.transcript.filter((t) => t.role === "agent" && !canned.has(t.text)).length - 1;
     // After a mere "Cheppandi" or "Hello" there is nothing to acknowledge: her reply starts straight in, never with "Sare andi".
-    let opener = isGoAhead([...this.transcript].reverse().find((t) => t.role === "user")?.text ?? "");
+    // Nor does her first reply after the opening: "Arthamaindi" to a "Hello?" makes no sense.
+    let opener = replies <= 0 || isGoAhead([...this.transcript].reverse().find((t) => t.role === "user")?.text ?? "");
     const say = (raw: string) => {
       let text = spokenTelugu(fixNames(raw, names));
       if (opener) { opener = false; text = dropAcknowledgement(text); if (!text.trim()) return; }
@@ -537,8 +561,6 @@ export class CallEngine {
     try {
       // The introduction should have said the call is recorded. If two replies went by without it, say it ourselves.
       // Count her real replies only: a "Sorry, could you say that again?" after a second "Hello" is not an introduction gone by.
-      const canned = new Set(["…", ...Object.values(REPEAT), ...Object.values(STILL_THERE)]);
-      const replies = this.transcript.filter((t) => t.role === "agent" && !canned.has(t.text)).length - 1;
       if (this.owesNotice && replies >= 2) {
         if (this.transcript.some((t) => t.role === "agent" && mentionsRecording(t.text))) this.owesNotice = false;
         else say(pick(RECORDED, this.lang));

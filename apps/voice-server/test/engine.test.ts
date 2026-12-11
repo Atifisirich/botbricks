@@ -33,6 +33,34 @@ describe("opening", () => {
   });
 });
 
+describe("waiting for hello", () => {
+  it("lets the person say hello first, then opens without answering that hello", async () => {
+    const { f, engine } = make({ texts: ["Hello."] }, {}, { helloWaitMs: 2000 });
+    void engine.start(); await tick(300);
+    expect(f.spoken).toHaveLength(0);
+    feed(engine, "speech", 400); feed(engine, "silence", 800); await tick(500);
+    expect(f.spoken[0]).toContain("Ravi");
+    await tick(3000);
+    expect(f.chatCalls).toHaveLength(0);
+    await engine.end("remote_hangup");
+  });
+  it("opens anyway after the wait when nobody speaks", async () => {
+    const { f, engine } = make({}, {}, { helloWaitMs: 2000 });
+    void engine.start(); await tick(1500);
+    expect(f.spoken).toHaveLength(0);
+    await tick(800);
+    expect(f.spoken[0]).toContain("Ravi");
+    await engine.end("remote_hangup");
+  });
+  it("first reply after the opening never starts with an acknowledgement", async () => {
+    const { f, engine } = make({ texts: ["Where are you calling from?"], replies: ["Got it. Sloka School here, about a free test."] });
+    void engine.start(); await tick(500);
+    await say(engine); await tick(1000);
+    expect(f.spoken[1]).toBe("Sloka School here, about a free test.");
+    await engine.end("remote_hangup");
+  });
+});
+
 describe("recording notice in the introduction", () => {
   const over = { openingLine: "Hello!", instructions: "Say: I am Asha, on a recorded line." };
   it("keeps it out of the opening and tells the model to say it", async () => {
