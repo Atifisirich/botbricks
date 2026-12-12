@@ -59,6 +59,9 @@ export interface StreamXmlOptions {
 export const noiseCancelKey = (tenantId: string) => `noise_cancel:${tenantId}`;
 /** The super admin's price for short answered calls on one business: {"seconds": 30, "paise": 300}; no row means none. */
 export const shortCallKey = (tenantId: string) => `short_call:${tenantId}`;
+/** The AI that writes a business's agent replies: "sarvam-105b" (default), "sarvam-105b-conversations" or "gemini". */
+export const llmKey = (tenantId: string) => `llm:${tenantId}`;
+export const LLM_CHOICES = ["sarvam-105b", "sarvam-105b-conversations", "gemini"] as const;
 /** The super admin's switch for Krisp voice isolation on one business (true); no row means off. */
 export const krispKey = (tenantId: string) => `krisp:${tenantId}`;
 export const NOISE_CANCEL_MIN = 60, NOISE_CANCEL_MAX = 100, NOISE_CANCEL_DEFAULT = 85;

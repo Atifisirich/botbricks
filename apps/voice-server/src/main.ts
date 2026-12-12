@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { HttpPlivoApi, plivoEnv } from "@botbricks/channels";
-import { PlivoTts, SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-engine";
+import { GeminiChat, PlivoTts, SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-engine";
 import { createVoiceServer } from "./server";
 import { SarvamSttStream } from "./sarvam-stt-stream";
 import { SarvamTtsStream } from "./sarvam-stream";
@@ -38,6 +38,7 @@ if (missing.length) {
   // Krisp cleans the caller's audio on businesses the super admin switched it on for; without a key it is never used.
   const krisp = env.KRISP_API_KEY ? new KrispVoiceIsolation({ apiKey: env.KRISP_API_KEY, log: (m, x) => console.log(m, x ?? "") }) : undefined;
   console.log(`Krisp voice isolation ${krisp ? "available" : "not set up (no KRISP_API_KEY)"}`);
+  console.log(`Gemini ${env.GEMINI_API_KEY ? `available (${env.GEMINI_MODEL || "gemini-flash-latest"})` : "not set up (no GEMINI_API_KEY)"}`);
   const srv = createVoiceServer({
     speech, krisp,
     // The AI voice check and closeness check only watch (and log) unless VOICE_FILTERS=on: 11 Dec, more parents went unheard with them on.
@@ -46,14 +47,17 @@ if (missing.length) {
     resultWebhookUrl: env.RESULT_WEBHOOK_URL!, // https://<app>/api/webhooks/voice/engine
     plivo: plivo ? new HttpPlivoApi(plivo) : undefined,
     log: (m, x) => console.log(m, x ?? ""),
-    providersFor: () => ({
+    providersFor: (ctx) => ({
       stt: new SarvamStt({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE, timeoutMs: 20_000 }),
       tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? ""), eleven ? new ElevenLabsTts({ ...eleven, timeoutMs: 8000 }) : undefined),
       // Live voice: only used by agents that have it switched on; the rest never open this connection.
       sttStream: new SarvamSttStream({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE }),
       ttsStream: routedTtsStream(new SarvamTtsStream({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, connectTimeoutMs: 2500 }), eleven ? new ElevenLabsTtsStream(eleven) : undefined,
         koyal && plivo ? new PlivoTtsStream({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace, log: (m, x) => console.log(m, x ?? "") }) : undefined),
-      chat: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
+      // The business's chosen AI writes the replies: Gemini when picked and a key is set, otherwise the chosen Sarvam model.
+      chat: ctx?.agent?.llm === "gemini" && env.GEMINI_API_KEY
+        ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 })
+        : new SarvamChat({ apiKey, model: ctx?.agent?.llm && ctx.agent.llm.startsWith("sarvam-") ? ctx.agent.llm : env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
       // The answers to a long questionnaire were cut off at the spoken-reply limit, and the whole call was lost.
       notes: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 }),
     }),

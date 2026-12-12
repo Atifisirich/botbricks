@@ -799,7 +799,7 @@ export class CallEngine {
     this.usage.llmOutputTokens = tokens.reduce((n, t) => n + t.output, 0);
     this.usage.llmCachedTokens = tokens.reduce((n, t) => n + (t.cached ?? 0), 0);
     this.usage.llmEstimated = tokens.some((t) => t.estimated);
-    const cost = costOf(this.usage, this.d.rates ?? rateCard("sarvam"));
+    const cost = costOf(this.usage, this.d.rates ?? rateCard(this.d.providers.chat.model.startsWith("gemini") ? "gemini" : "sarvam"));
     // Krisp bills per hour of audio streamed: $0.18 on Starter (KRISP_INR_PER_HOUR to change), in rupees.
     const krispRupees = this.cleaner ? (this.cleaner.seconds / 3600) * (Number(process.env.KRISP_INR_PER_HOUR) || 0.18 * 95) : 0;
     const status: ConversationResult["status"] = this.voicemail ? "voicemail" : reason === "error" && this.userTurns === 0 ? "failed" : "completed";

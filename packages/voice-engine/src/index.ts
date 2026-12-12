@@ -8,4 +8,5 @@ export * from "./vad";
 export * from "./cost";
 export * from "./providers";
 export * from "./sarvam";
+export * from "./gemini";
 export * from "./plivo-tts";

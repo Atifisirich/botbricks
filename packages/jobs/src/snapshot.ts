@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { allowedLanguageVoices, femaleTeluguKey, krispKey, noiseCancelKey, needsFemaleTelugu, plivoEngineVoice, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
+import { allowedLanguageVoices, femaleTeluguKey, krispKey, llmKey, noiseCancelKey, needsFemaleTelugu, plivoEngineVoice, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
 type Q = Pool | PoolClient;
 
 /** Has the platform admin switched female Telugu voices on for this client? */
@@ -11,6 +11,12 @@ export async function femaleTeluguAllowed(db: Q, tenantId: string): Promise<bool
 export async function noiseCancellationFor(db: Q, tenantId: string): Promise<number | undefined> {
   const v = (await db.query("select value from platform_settings where key=$1", [noiseCancelKey(tenantId)])).rows[0]?.value;
   return typeof v === "number" && v >= 60 && v <= 100 ? v : undefined;
+}
+
+/** The AI the super admin chose for this business's replies, or undefined for the default. */
+export async function llmFor(db: Q, tenantId: string): Promise<string | undefined> {
+  const v = (await db.query("select value from platform_settings where key=$1", [llmKey(tenantId)])).rows[0]?.value;
+  return typeof v === "string" && v ? v : undefined;
 }
 
 /** Whether the super admin switched Krisp voice isolation on for this business. */
@@ -53,5 +59,5 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
     fields, outcomes: c.outcomes ?? [], resultRules: latest ?? undefined,
     // Unlike the rules above, the answer-based results are pinned to the version being run, so a draft version never changes a live call.
     resultLogic: c.resultLogic ?? undefined, maxDurationSec: c.maxDurationSec ?? 300, transferNumber: c.transferNumber, knowledge: kb, voicemail: c.voicemail ?? "hangup",
-    noiseCancellation: await noiseCancellationFor(db, a.tenant_id), krisp: await krispFor(db, a.tenant_id) };
+    noiseCancellation: await noiseCancellationFor(db, a.tenant_id), krisp: await krispFor(db, a.tenant_id), llm: await llmFor(db, a.tenant_id) };
 }

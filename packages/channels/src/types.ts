@@ -49,6 +49,8 @@ export interface AgentSnapshot {
   noiseCancellation?: number;
   /** Krisp removes background voices and noise from the caller's audio before the agent hears it (super admin's switch). */
   krisp?: boolean;
+  /** Which AI writes the agent's replies (super admin's choice per business): a Sarvam model id, or "gemini". */
+  llm?: string;
   /** Rules the business wrote per outcome; missing ones come from defaultRule(). */
   resultRules?: Record<string, ResultRule>;
   /** When set, results other than `keep` come from the noted answers. */

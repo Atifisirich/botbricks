@@ -5,7 +5,7 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setKrispAction, setShortCallAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setKrispAction, setLlmAction, setShortCallAction, setTenantUsersAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
 import Tabs from "@/components/Tabs";
 import Link from "next/link";
 import { businessTabs } from "@/app/studio/businesses/business-tabs";
@@ -87,6 +87,24 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         <form action={setTenantCallRateAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
           <div><label className={labelCls} htmlFor="rateRupees">Rs per minute, before GST</label>
             <input id="rateRupees" name="rateRupees" inputMode="decimal" className={`${inputCls} !w-32`} defaultValue={d.callRate.ownPaise == null ? "" : (d.callRate.ownPaise / 100).toFixed(2)} key={d.callRate.ownPaise ?? "platform"} placeholder={(d.callRate.defaultPaise / 100).toFixed(2)} /></div>
+          <button className={btn}>Save</button></form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Team members: {d.seats} of {d.entitlements[0]?.max_users ?? "-"} used</h2>
+        <p className="mb-2 text-xs text-slate-500">How many people this business can have on its team, open invitations included. Their admin invites people from the Team page and picks a role: admin, agent manager (dashboards and follow-ups) or viewer (look only). Applies at once.</p>
+        <form action={setTenantUsersAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="maxUsers">People allowed</label>
+            <input id="maxUsers" name="limit" type="number" min={1} max={1000} className={`${inputCls} !w-24`} defaultValue={d.entitlements[0]?.max_users ?? 3} key={`u${d.entitlements[0]?.max_users ?? ""}`} /></div>
+          <button className={btn}>Save</button></form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">AI model for replies: {d.llm === "gemini" ? "Google Gemini" : d.llm === "sarvam-105b-conversations" ? "Sarvam 105B Conversations" : "Sarvam 105B"}</h2>
+        <p className="mb-2 text-xs text-slate-500">Which AI writes the agent&apos;s replies on this business&apos;s calls. Hearing and the voice do not change. Gemini needs the Gemini key set on the voice server; without it calls stay on Sarvam. Applies from the next call, test calls included.</p>
+        <form action={setLlmAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="llm">AI model</label>
+            <select id="llm" name="model" className={inputCls} defaultValue={d.llm} key={d.llm}>
+              <option value="sarvam-105b">Sarvam 105B (default)</option>
+              <option value="sarvam-105b-conversations">Sarvam 105B Conversations</option>
+              <option value="gemini">Google Gemini (Flash)</option>
+            </select></div>
           <button className={btn}>Save</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Short calls: {d.shortCall ? `under ${d.shortCall.seconds} seconds cost Rs ${(d.shortCall.paise / 100).toFixed(2)} + GST` : "charged at the normal rate"}</h2>

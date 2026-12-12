@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { concurrencyKey, toE164IN } from "@botbricks/core";
 import { PLATFORM } from "@botbricks/config";
-import { femaleTeluguKey, krispKey, shortCallKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
+import { femaleTeluguKey, krispKey, LLM_CHOICES, llmKey, shortCallKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
@@ -51,8 +51,10 @@ export async function getTenantDetail(q: Q, id: string) {
     q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
   return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id), concurrency: await concurrencySetting(q, id),
+    seats: Number((await q.query("select (select count(*) from memberships where tenant_id=$1) + (select count(*) from invitations where tenant_id=$1 and accepted_at is null and expires_at > now()) as n", [id])).rows[0].n),
     voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id), krisp: (await q.query("select value from platform_settings where key=$1", [krispKey(id)])).rows[0]?.value === true,
-    shortCall: (await q.query("select value from platform_settings where key=$1", [shortCallKey(id)])).rows[0]?.value as { seconds: number; paise: number } | undefined ?? null };
+    shortCall: (await q.query("select value from platform_settings where key=$1", [shortCallKey(id)])).rows[0]?.value as { seconds: number; paise: number } | undefined ?? null,
+    llm: ((await q.query("select value from platform_settings where key=$1", [llmKey(id)])).rows[0]?.value as string | undefined) ?? "sarvam-105b" };
 }
 
 /** This business's own per-minute call rate (paise, before GST), and what applies without one. */
@@ -140,6 +142,24 @@ export async function setNoiseCancel(q: Q, actor: Actor, tenantId: string, level
     await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(n)]);
   }
   await writeAudit(q, { ...actor, tenantId }, "admin.noise_cancellation", "tenant", tenantId, { level: level.trim() === "off" ? null : level.trim() || NOISE_CANCEL_DEFAULT });
+}
+
+/** Which AI writes this business's agent replies. "sarvam-105b" is the default and removes the choice. From the next call. */
+export async function setLlm(q: Q, actor: Actor, tenantId: string, model: string) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  if (!(LLM_CHOICES as readonly string[]).includes(model)) throw new UserError("Choose an AI model.");
+  if (model === "sarvam-105b") await q.query("delete from platform_settings where key=$1", [llmKey(tenantId)]);
+  else await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [llmKey(tenantId), JSON.stringify(model)]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.llm", "tenant", tenantId, { model });
+}
+
+/** How many people one business may have on its team (members plus open invitations). Applies at once. */
+export async function setTenantUsers(q: Q, actor: Actor, tenantId: string, limit: string) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  const n = int(String(limit).trim(), "Team members", 1, 1000);
+  const r = await q.query("update entitlements set max_users=$2 where tenant_id=$1", [tenantId, n]);
+  if (!r.rowCount) throw new UserError("This business has no plan yet. Grant a pack first.");
+  await writeAudit(q, { ...actor, tenantId }, "admin.max_users", "tenant", tenantId, { max_users: n });
 }
 
 /** The price of short answered calls for one business (empty rupees removes it). Applies to calls that finish from now on. */

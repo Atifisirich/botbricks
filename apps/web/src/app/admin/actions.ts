@@ -39,6 +39,14 @@ export async function setNoiseCancelAction(f: FormData) {
   return guarded(to, async () => { const { actor } = await ctx(); const level = str(f, "level"); await admin.setNoiseCancel(pool, actor, id, level);
     return back(to, level === "off" ? "Noise cancellation switched off. It applies from the next call." : "Noise cancellation saved. It applies from the next call."); });
 }
+export async function setLlmAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => { const { actor } = await ctx(); await admin.setLlm(pool, actor, id, str(f, "model")); return back(to, "AI model saved. It applies from the next call."); });
+}
+export async function setTenantUsersAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => { const { actor } = await ctx(); await admin.setTenantUsers(pool, actor, id, str(f, "limit")); return back(to, "Team member limit saved."); });
+}
 export async function setShortCallAction(f: FormData) {
   const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
   return guarded(to, async () => { const { actor } = await ctx(); await admin.setShortCall(pool, actor, id, str(f, "seconds"), str(f, "rupees"));
