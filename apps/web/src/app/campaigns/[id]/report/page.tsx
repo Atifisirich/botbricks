@@ -6,6 +6,7 @@ import { getCampaign } from "@/lib/campaigns/service";
 import { loadPeople, type Bucket, type Person } from "@/lib/dashboards/buckets";
 import { loadCallStats } from "@/lib/dashboards/call-stats";
 import PrintButton from "./PrintButton";
+import { CallbackLog } from "../dashboard/CallsMade";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Campaign report" };
@@ -123,6 +124,8 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
           </tbody></table>
         </div>
       </section>
+
+      {s.callbackLog.length > 0 && <section className="mb-6"><CallbackLog rows={s.callbackLog} open /></section>}
 
       <section className="mb-6">
         <h2 className="mb-2 text-lg font-semibold">What the {answered.length} people who answered said</h2>

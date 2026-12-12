@@ -33,3 +33,15 @@ describe("calling back at the time asked", () => {
     expect(at(null as never)).toBeNull();
   });
 });
+
+describe("call-backs from real calls (11 Dec)", () => {
+  const noon = new Date("2026-12-11T06:41:00Z"); // 12:11 pm IST
+  it("reads '7 to 8' and '7 o'clock' as the evening", () => {
+    expect(at("7 to 8", noon)).toBe(ist("2026-12-11T19:00:00"));
+    expect(at("7 o’clock", noon)).toBe(ist("2026-12-11T19:00:00"));
+  });
+  it("'in 3 hours' (no time given) stays inside calling hours", () => {
+    expect(at("in 3 hours", noon)).toBe(ist("2026-12-11T15:11:00"));
+    expect(at("in 3 hours", new Date("2026-12-11T14:00:00Z"))).toBe(ist("2026-12-12T09:00:00")); // 7:30 pm + 3 h is past 9 pm
+  });
+});

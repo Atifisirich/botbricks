@@ -46,6 +46,33 @@ export function CallsMade({ s }: { s: CallStats }) {
           </ul>
         </div>
       </div>
+      {s.callbackLog.length > 0 && <CallbackLog rows={s.callbackLog} />}
     </section>
+  );
+}
+
+/** Each call-back, so you can check it was made at the time the person asked for. */
+export function CallbackLog({ rows, open = false }: { rows: CallStats["callbackLog"]; open?: boolean }) {
+  const cell = "border-b border-slate-100 py-1.5 pr-3 align-top";
+  return (
+    <details className="mt-4" open={open}>
+      <summary className="cursor-pointer text-sm font-semibold text-brand">Call-back log ({rows.length}): when each was asked for and when it was made</summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-500">
+            <th className="py-1.5 pr-3">Person</th><th className="py-1.5 pr-3">Asked on</th><th className="py-1.5 pr-3">Time they said</th><th className="py-1.5 pr-3">Called back</th><th className="py-1.5 pr-3">Result</th>
+          </tr></thead>
+          <tbody>{rows.map((r, i) => (
+            <tr key={i}>
+              <td className={cell}>{r.name}<span className="block text-xs text-slate-500">{r.phone}</span></td>
+              <td className={cell}>{when(r.askedAt)}</td>
+              <td className={cell}>{r.said ?? <span className="text-slate-400">not given</span>}</td>
+              <td className={cell}>{r.calledAt ? when(r.calledAt) : r.bookedFor ? <span className="text-amber-700">Booked for {when(r.bookedFor)}</span> : <span className="text-red-700">Not booked: call yourself</span>}</td>
+              <td className={cell}>{r.result ?? "-"}</td>
+            </tr>))}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }

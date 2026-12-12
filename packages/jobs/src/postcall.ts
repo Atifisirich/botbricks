@@ -51,7 +51,9 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
       if (cc && !retry && !cc.is_test && r.status === "completed" && /call.?back/i.test(r.outcome ?? "")) {
         const asked = Object.entries(r.extracted ?? {}).find(([k, v]) => /call.?back/i.test(k) && typeof v === "string")?.[1] as string | undefined;
         const before = Number((await client.query("select count(*) n from conversations where campaign_contact_id=$1 and outcome ~* 'call.?back'", [conv.campaign_contact_id])).rows[0].n);
-        if (asked && before <= 2) retry = callbackAt(asked, now, { startHour: cc.window_start, endHour: cc.window_end, days: cc.days });
+        const window = { startHour: cc.window_start, endHour: cc.window_end, days: cc.days };
+        // No time they gave could be read ("call me later"): call back in three hours, or when calling hours open next.
+        if (before <= 2) retry = (asked ? callbackAt(asked, now, window) : null) ?? callbackAt("in 3 hours", now, window);
       }
       await client.query("update campaign_contacts set status=$2, last_outcome=$3, next_attempt_at=$4, locked_until=null where id=$1", [conv.campaign_contact_id, retry ? "retry" : "done", key, retry]);
     }

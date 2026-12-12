@@ -19,9 +19,35 @@ export interface CallStats {
   firstAt: Date | null; lastAt: Date | null;
   /** Total talk time, minutes. */
   minutes: number;
+  /** Every call-back asked for: when, the time they gave, when it was booked for, and when and how it was made. */
+  callbackLog: CallbackRow[];
 }
+export interface CallbackRow { name: string; phone: string; askedAt: Date; said: string | null; bookedFor: Date | null; calledAt: Date | null; result: string | null; state: "done" | "booked" | "not booked" }
 
 const CALLBACK = "call.?back";
+
+async function loadCallbackLog(db: Q, tenantId: string, campaignIds: string[], branchIds?: BranchIds): Promise<CallbackRow[]> {
+  const params: unknown[] = [campaignIds, tenantId];
+  const scope = branchCond(branchIds, "coalesce(v.branch_id, (select a.branch_id from agents a where a.id=v.agent_id))", params);
+  const rows = (await db.query(`
+    select ct.name, ct.phone, coalesce(v.started_at, v.created_at) asked_at,
+      (select value #>> '{}' from jsonb_each(coalesce(er."values", '{}'::jsonb)) where key ~* '${CALLBACK}' and jsonb_typeof(value) = 'string' limit 1) said,
+      nx.at called_at, nx.st || coalesce(' / ' || nx.outcome, '') result, cc.status::text qst, cc.next_attempt_at
+    from conversations v
+    join campaign_contacts cc on cc.id=v.campaign_contact_id join contacts ct on ct.id=cc.contact_id
+    left join extracted_results er on er.conversation_id=v.id
+    left join lateral (select coalesce(v2.started_at, v2.created_at) at, v2.status::text st, v2.outcome from conversations v2
+      where v2.campaign_contact_id=v.campaign_contact_id and v2.created_at > v.created_at order by v2.created_at limit 1) nx on true
+    where v.campaign_id = any($1::uuid[]) and v.tenant_id=$2 and v.outcome ~* '${CALLBACK}' and ${scope}
+    order by v.created_at desc limit 200`, params)).rows;
+  return rows.map(r => {
+    const calledAt = r.called_at ? new Date(r.called_at) : null;
+    const booked = !calledAt && r.qst === "retry" && r.next_attempt_at ? new Date(r.next_attempt_at) : null;
+    return { name: r.name, phone: r.phone, askedAt: new Date(r.asked_at), said: r.said ?? null, bookedFor: booked, calledAt,
+      result: r.result ? r.result.replace(/^completed \/ /, "").replace(/^completed$/, "answered, no clear result").replace(/_/g, " ") : null,
+      state: calledAt ? "done" : booked ? "booked" : "not booked" } as CallbackRow;
+  });
+}
 const UNANSWERED = ["no_answer", "busy", "failed", "voicemail"];
 
 export async function loadCallStats(db: Q, tenantId: string, campaignIds: string[], branchIds?: BranchIds): Promise<CallStats> {
@@ -71,5 +97,6 @@ export async function loadCallStats(db: Q, tenantId: string, campaignIds: string
     callbacks: { asked: r.cb_asked, done: r.cb_done, booked: r.cb_booked, notBooked: Math.max(0, r.cb_asked - r.cb_done - r.cb_booked), nextAt: r.cb_next ? new Date(r.cb_next) : null },
     firstAt: r.first_at ? new Date(r.first_at) : null, lastAt: r.last_at ? new Date(r.last_at) : null,
     minutes: Math.round(r.secs / 60),
+    callbackLog: await loadCallbackLog(db, tenantId, campaignIds, branchIds),
   };
 }
