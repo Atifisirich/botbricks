@@ -510,10 +510,10 @@ describe("a question is waited for", () => {
     expect(f.spoken.slice(1)).toEqual(["Which campus do you want?"]);
     await engine.end("remote_hangup");
   });
-  it("still says what follows a question when the call is not ending", async () => {
-    const { f, engine } = make({ replies: ["Is Sunday fine? It is just two hours."] });
+  it("stops at the question and waits for the answer (12 Dec: intro, facts and a question in one breath)", async () => {
+    const { f, engine } = make({ replies: ["Is Sunday fine? It is just two hours. Which class is your child in?"] });
     void engine.start(); await tick(500); await say(engine); await tick(1500);
-    expect(f.spoken.slice(1)).toEqual(["Is Sunday fine?", "It is just two hours."]);
+    expect(f.spoken.slice(1)).toEqual(["Is Sunday fine?"]);
     await engine.end("remote_hangup");
   });
 });

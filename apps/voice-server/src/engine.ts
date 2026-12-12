@@ -585,8 +585,6 @@ export class CallEngine {
     this.speaking = null;
     // Live voice (when the agent has it on): the whole reply goes over one connection, so it is spoken in one tone.
     const live = this.startLive(signal, spoken, () => clearTimeout(watchdog));
-    /** Statements that follow a question wait until we know whether the model also tried to end the call. */
-    const held: string[] = [];
     const names = [this.d.ctx.businessName, ...this.d.ctx.agent.fields.flatMap((f) => f.options ?? [])];
     const canned = new Set(["…", ...Object.values(REPEAT), ...Object.values(STILL_THERE)]);
     const replies = this.transcript.filter((t) => t.role === "agent" && !canned.has(t.text)).length - 1;
@@ -594,36 +592,38 @@ export class CallEngine {
     // Nor does her first reply after the opening: "Arthamaindi" to a "Hello?" makes no sense.
     let opener = replies <= 0 || isGoAhead([...this.transcript].reverse().find((t) => t.role === "user")?.text ?? "");
     let sentences = 0;
-    const say = (raw: string) => {
+    /** Says one sentence; false when it was dropped (a note, a repeated greeting, past the limit), so it cannot end the turn. */
+    const say = (raw: string): boolean => {
       // The model's notes to itself ("Note: this turn is in Telugu as requested.") are never said aloud (11 Dec call).
-      if (MODEL_NOTE.test(raw.trim())) return;
+      if (MODEL_NOTE.test(raw.trim())) return false;
       // The opening already greeted them: a second "Hello, Ravi garu? Namaskaram" is dropped.
-      if (repeatsGreeting(raw, this.opening, replies <= 0)) return;
+      if (repeatsGreeting(raw, this.opening, replies <= 0)) return false;
       // A question always gets through; past a few sentences, the rest of a speech does not.
-      if (sentences >= MAX_SENTENCES && !QUESTION.test(raw)) return;
+      if (sentences >= MAX_SENTENCES && !QUESTION.test(raw)) return false;
       sentences++;
       let text = spokenTelugu(fixNames(raw, names));
-      if (opener) { opener = false; text = dropAcknowledgement(text); if (!text.trim()) return; }
+      if (opener) { opener = false; text = dropAcknowledgement(text); if (!text.trim()) return false; }
       queued++;
-      if (live) { live.say(text); return; }
+      if (live) { live.say(text); return true; }
       const audio = this.synth(text, signal); audio.catch(() => undefined);
       chain = chain.then(async () => { const a = await audio; if (!signal.aborted) { clearTimeout(watchdog); this.enqueueSpoken(a, text, spoken); } });
       // An interrupted turn may return before awaiting the chain; its failure must not go unhandled.
       chain.catch(() => undefined);
+      return true;
     };
     const flush = (final: boolean) => {
       const r = takeSpeakable(buffer, final); buffer = r.rest;
       if (r.ended) endAfter = true;
       if (r.dnc) this.doNotContact = true;
+      // A question ends the turn: whatever the model wrote after it (more facts, a second question) is not said, so the agent
+      // asks one thing and waits for the answer, like a person (12 Dec: one reply ran intro, facts and a question together).
       for (const s of r.sentences) {
-        if (QUESTION.test(s)) { asked = true; for (const h of held.splice(0)) say(h); say(s); }
-        else if (asked) held.push(s);
-        else say(s);
+        if (asked) continue;
+        if (say(s) && QUESTION.test(s)) asked = true;
       }
       if (!final) return;
       // Having asked something, hear the answer: drop the goodbye and stay on the line.
-      if (asked && endAfter && !this.doNotContact) { endAfter = false; held.length = 0; }
-      for (const h of held.splice(0)) say(h);
+      if (asked && endAfter && !this.doNotContact) endAfter = false;
     };
     try {
       // The introduction should have said the call is recorded. If two replies went by without it, say it ourselves.
