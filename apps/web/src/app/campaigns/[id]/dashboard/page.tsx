@@ -8,6 +8,8 @@ import { applyFilter, loadPeople, readFilter, view } from "@/lib/dashboards/buck
 import { campaignDashboard } from "@/lib/dashboards/campaign";
 import { WidgetBody } from "../../../dashboards/WidgetView";
 import AutoRefresh from "./AutoRefresh";
+import { CallsMade } from "./CallsMade";
+import { loadCallStats } from "@/lib/dashboards/call-stats";
 import { AnswerCharts, AnsweredSplit, Breakdown, CutEarlyReasons, ListsBoard, PeopleList, WhereTheyWent } from "./People";
 import AiPanel from "@/app/agents/[id]/ai-panel";
 import { Guide, listNote, Splits, Summary } from "./Summary";
@@ -24,11 +26,12 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   const { ctx, db } = await requireCtx();
   const c = await getCampaign(db, ctx.tenantId, id, ctx.branchIds);
   if (!c) notFound();
-  const [{ people, buckets, facets, outcomes, charts, goal, board, rules }, widgets, progress, tenant] = await Promise.all([
+  const [{ people, buckets, facets, outcomes, charts, goal, board, rules }, widgets, progress, tenant, callStats] = await Promise.all([
     loadPeople(db, ctx.tenantId, c, ctx.branchIds),
     campaignDashboard(db, ctx.tenantId, c, ctx.branchIds),
     getProgress(db, ctx.tenantId, id, ctx.branchIds),
     db.query("select exports_enabled from tenants where id=$1", [ctx.tenantId]),
+    loadCallStats(db, ctx.tenantId, [c.id], ctx.branchIds),
   ]);
   if (!progress) notFound();
   const live = progress.status === "running" || progress.dialing > 0;
@@ -45,6 +48,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
     <Shell bare title={c.name} back={{ href: `/campaigns/${id}`, label: "Back to the campaign" }} flash={{ error: typeof sp.error === "string" ? sp.error : undefined, ok: typeof sp.ok === "string" ? sp.ok : undefined }}
       subtitle={<><StatusBadge status={progress.status} /> <span className="ml-2">{matching.length === people.length ? `${people.length} people` : `${matching.length} of ${people.length} people`}, {pickedUp} picked up{live ? ". Updates every 20 seconds." : "."}</span></>}>
       {live && <AutoRefresh seconds={20} />}
+      <p className="mb-3"><Link href={`/campaigns/${id}/report`} className="inline-flex items-center rounded-md border border-brand px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand/5">Report for management (print or save as PDF)</Link></p>
       {goal && <p className="mb-3 text-sm text-slate-700"><span className="font-semibold">Goal:</span> {goal}</p>}
       {ctx.team && ctx.role !== "viewer" && !ctx.readOnly && (
         <details className="mb-4">
@@ -52,6 +56,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
           <div className="mt-2 max-w-2xl"><AiPanel agentId={c.agent_id} isLive isNew={false} tested={false} focus={false} place="dashboard" /></div>
         </details>)}
       <Summary board={board} people={matching} />
+      <CallsMade s={callStats} />
       <WhereTheyWent base={base} filter={filter} buckets={counted} people={matching} />
       <AnsweredSplit base={base} filter={filter} buckets={counted} people={matching} />
       <CutEarlyReasons base={base} filter={filter} people={matching} />
