@@ -57,6 +57,8 @@ export interface StreamXmlOptions {
 }
 /** The super admin's noise cancellation strength for one business (a number 60 to 100); no row means off. */
 export const noiseCancelKey = (tenantId: string) => `noise_cancel:${tenantId}`;
+/** The super admin's switch for Krisp voice isolation on one business (true); no row means off. */
+export const krispKey = (tenantId: string) => `krisp:${tenantId}`;
 export const NOISE_CANCEL_MIN = 60, NOISE_CANCEL_MAX = 100, NOISE_CANCEL_DEFAULT = 85;
 /** Answer XML. keepCallAlive makes the stream the whole call: it ends when the WebSocket closes. */
 export function buildStreamXml(o: StreamXmlOptions): string {

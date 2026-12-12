@@ -8,6 +8,7 @@ import { ElevenLabsTts, ElevenLabsTtsStream } from "./elevenlabs";
 import { PlivoTtsStream } from "./plivo-stream";
 import { routedTts, routedTtsStream } from "./tts";
 import { loadSpeechModel } from "./voice-gate";
+import { KrispVoiceIsolation } from "./krisp";
 
 // One call's stray failure must never take down the server and every other call on it.
 process.on("unhandledRejection", (e) => console.error("unhandled rejection", e instanceof Error ? e.stack : e));
@@ -34,8 +35,11 @@ if (missing.length) {
   // The AI speech detector (horns, fans, traffic are not a voice). Without it, loudness alone decides, as before.
   const speech = env.VOICE_AI_VAD === "off" ? undefined : await loadSpeechModel().catch((e) => { console.error("speech model not loaded", e instanceof Error ? e.message : e); return undefined; });
   console.log(`AI speech detector ${speech ? "on" : "off"}`);
+  // Krisp cleans the caller's audio on businesses the super admin switched it on for; without a key it is never used.
+  const krisp = env.KRISP_API_KEY ? new KrispVoiceIsolation({ apiKey: env.KRISP_API_KEY, log: (m, x) => console.log(m, x ?? "") }) : undefined;
+  console.log(`Krisp voice isolation ${krisp ? "available" : "not set up (no KRISP_API_KEY)"}`);
   const srv = createVoiceServer({
-    speech,
+    speech, krisp,
     // The AI voice check and closeness check only watch (and log) unless VOICE_FILTERS=on: 11 Dec, more parents went unheard with them on.
     engineConfig: { filters: env.VOICE_FILTERS === "on" ? "on" : "shadow" },
     secret: env.WEBHOOK_SIGNING_SECRET!, publicUrl: env.VOICE_SERVER_PUBLIC_URL!,

@@ -3,7 +3,7 @@ export type ChannelKind = "voice" | "whatsapp" | "gbp" | "web_chat" | "instagram
 export interface Turn { role: "agent" | "user" | "system"; text: string; at: string }
 export interface UsageReport { unit: "minute" | "conversation" | "message"; rawSeconds: number; connected: boolean; providerCostPaise: number; costParts?: CostParts }
 /** What a call cost the platform, in paise, by item. stt, sarvamVoice and ai are paid to Sarvam; plivoVoice and phone to Plivo. */
-export interface CostParts { stt: number; sarvamVoice: number; plivoVoice: number; /** Paid to ElevenLabs. */ elevenVoice?: number; ai: number; phone: number; voices: "sarvam" | "plivo" | "eleven" }
+export interface CostParts { stt: number; sarvamVoice: number; plivoVoice: number; /** Paid to ElevenLabs. */ elevenVoice?: number; /** Paid to Krisp for cleaning the caller's audio. */ krisp?: number; ai: number; phone: number; voices: "sarvam" | "plivo" | "eleven" }
 export interface ConversationResult {
   providerRef: string; status: "completed" | "failed" | "no_answer" | "busy" | "voicemail";
   turns: Turn[]; extracted: Record<string, unknown>; outcome?: string; sentiment?: number; summary?: string;
@@ -47,6 +47,8 @@ export interface AgentSnapshot {
   voiceId?: string; fields: FieldSpec[]; outcomes: string[]; maxDurationSec: number; transferNumber?: string;
   /** Plivo cleans background noise and voices off the caller's audio at this strength (60 to 100). Absent: off. */
   noiseCancellation?: number;
+  /** Krisp removes background voices and noise from the caller's audio before the agent hears it (super admin's switch). */
+  krisp?: boolean;
   /** Rules the business wrote per outcome; missing ones come from defaultRule(). */
   resultRules?: Record<string, ResultRule>;
   /** When set, results other than `keep` come from the noted answers. */

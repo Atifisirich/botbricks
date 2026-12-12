@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { concurrencyKey, toE164IN } from "@botbricks/core";
 import { PLATFORM } from "@botbricks/config";
-import { femaleTeluguKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
+import { femaleTeluguKey, krispKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
@@ -51,7 +51,7 @@ export async function getTenantDetail(q: Q, id: string) {
     q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
   return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id), concurrency: await concurrencySetting(q, id),
-    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id) };
+    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id), krisp: (await q.query("select value from platform_settings where key=$1", [krispKey(id)])).rows[0]?.value === true };
 }
 
 /** This business's own per-minute call rate (paise, before GST), and what applies without one. */
@@ -139,6 +139,14 @@ export async function setNoiseCancel(q: Q, actor: Actor, tenantId: string, level
     await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(n)]);
   }
   await writeAudit(q, { ...actor, tenantId }, "admin.noise_cancellation", "tenant", tenantId, { level: level.trim() === "off" ? null : level.trim() || NOISE_CANCEL_DEFAULT });
+}
+
+/** Krisp voice isolation for one business: removes background voices from the caller's audio. Costs about Rs 0.29 a call minute. */
+export async function setKrisp(q: Q, actor: Actor, tenantId: string, on: boolean) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  if (on) await q.query("insert into platform_settings(key,value) values ($1,'true'::jsonb) on conflict (key) do update set value='true'::jsonb, updated_at=now()", [krispKey(tenantId)]);
+  else await q.query("delete from platform_settings where key=$1", [krispKey(tenantId)]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.krisp", "tenant", tenantId, { on });
 }
 
 /** Female Telugu voices come from Sarvam and cost more, so the platform admin decides client by client. Off unless set. */

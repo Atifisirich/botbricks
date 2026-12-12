@@ -5,7 +5,7 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setKrispAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
 import Tabs from "@/components/Tabs";
 import Link from "next/link";
 import { businessTabs } from "@/app/studio/businesses/business-tabs";
@@ -106,6 +106,10 @@ export default async function TenantDetail({ params, searchParams }: { params: P
             <input id="ncLevel" name="level" type="number" min={60} max={100} step={1} className={`${inputCls} !w-28`} defaultValue={d.noiseCancel ?? 85} key={d.noiseCancel ?? "off"} /></div>
           <button className={btn}>{d.noiseCancel == null ? "Switch on" : "Save strength"}</button></form>
         {d.noiseCancel != null && <form action={setNoiseCancelAction} className="mt-2"><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="level" value="off" /><button className={btnDanger}>Switch off</button></form>}</section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Krisp background voice removal: {d.krisp ? "On" : "Off"}</h2>
+        <p className="mb-2 text-xs text-slate-500">Krisp removes other people&apos;s voices (TV, family, a video playing) and noise from the caller&apos;s side, keeping only the person on the phone. Stronger than Plivo&apos;s cancellation. Costs about Rs 0.29 per call minute, paid by you. Krisp&apos;s servers are in the US, so replies come about 0.2 to 0.3 seconds later. Up to 10 calls at once on your Krisp plan; any more carry on without it. Needs the Krisp key set on the voice server. Applies from the next call.</p>
+        <form action={setKrispAction}><input type="hidden" name="tenantId" value={id} /><input type="hidden" name="on" value={d.krisp ? "false" : "true"} /><button className={d.krisp ? btnDanger : btn}>{d.krisp ? "Switch off" : "Switch on"}</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Female Telugu voices: {d.femaleTelugu ? "On" : "Off"}</h2>
         <p className="mb-2 text-xs text-slate-500">These come from Sarvam and cost about Rs 0.60 more per call minute than the other voices. When off, this client cannot choose them and agents already using one speak with the automatic voice. Applies to calls through your own pipeline.</p>

@@ -1,3 +1,4 @@
+import type { KrispVoiceIsolation } from "./krisp";
 import type { SpeechModel } from "./voice-gate";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -22,6 +23,8 @@ export interface ServerDeps {
   providersFor: (ctx: CallContext) => VoiceProviders;
   /** The AI speech detector, shared by every call. */
   speech?: SpeechModel;
+  /** Krisp voice isolation (KRISP_API_KEY), used on calls of businesses that have it switched on. */
+  krisp?: KrispVoiceIsolation;
   plivo?: PlivoApi;
   fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void>;
   engineConfig?: Partial<EngineConfig>; now?: () => number;
@@ -183,7 +186,7 @@ export function createVoiceServer(d: ServerDeps) {
         streamId = m.streamId; callId = m.callId;
         if (callId) registry.bindCallId(callId, id);
         engine = new CallEngine({
-          ctx: entry.ctx, providers: d.providersFor(entry.ctx), config: { helloWaitMs: 2_000, ...d.engineConfig }, now: d.now, log, opening: entry.opening, speech: d.speech,
+          ctx: entry.ctx, providers: d.providersFor(entry.ctx), config: { helloWaitMs: 2_000, ...d.engineConfig }, now: d.now, log, opening: entry.opening, speech: d.speech, krisp: d.krisp,
           transport: {
             sendFrame: (fr) => safe(encodePlayAudio(fr, streamId)),
             clearAudio: () => safe(encodeClearAudio(streamId)),

@@ -1,3 +1,4 @@
+import type { Cleaner, KrispVoiceIsolation } from "./krisp";
 import type { SpeechModel, VoiceStream } from "./voice-gate";
 /**
  * CallEngine: one phone call. Generalised from Edcruiter's interviewEngine turn loop (STT -> chat streamed -> TTS
@@ -148,6 +149,8 @@ export interface EngineDeps {
   opening?: Promise<Spoken>;
   /** The AI speech detector: sound that is not a human voice is not taken as the person speaking. */
   speech?: SpeechModel;
+  /** Krisp voice isolation: used when the business has it switched on. */
+  krisp?: KrispVoiceIsolation;
   log?: (msg: string, extra?: unknown) => void;
 }
 
@@ -202,6 +205,8 @@ export class CallEngine {
     // Someone talking in the room is quieter than the person speaking into the phone: under a quarter of their level is ignored.
     this.vad = new TurnDetector({ rate: RATE, minSpeechMs: this.cfg.minSpeechMs, endSilenceMs: this.cfg.endSilenceMs, nearFactor: this.cfg.nearVoice ?? 0.25, shadow: this.cfg.filters !== "on" });
     this.voiceAi = d.speech?.open();
+    // Background voices and noise come off the caller's audio before anything here listens to it.
+    if (d.krisp && d.ctx.agent.krisp) this.cleaner = d.krisp.open((pcm) => this.hearAudio(pcm));
     this.lang = d.ctx.agent.languages[0] ?? "en";
     this.opening = openingLine(d.ctx);
     this.owesNotice = noticePending(d.ctx, this.opening);
@@ -276,6 +281,13 @@ export class CallEngine {
   // --- incoming audio -----------------------------------------------------------------------------
 
   onAudio(pcm: Int16Array): void {
+    if (this.ended || !this.started) return;
+    if (this.cleaner) this.cleaner.push(pcm); else this.hearAudio(pcm);
+  }
+
+  private cleaner?: Cleaner;
+  /** The caller's audio as the call hears it: cleaned by Krisp when that is on, otherwise as it came. */
+  private hearAudio(pcm: Int16Array): void {
     if (this.ended || !this.started) return;
     this.vad.startMsOverride = this.agentBusy && !this.greeting ? this.cfg.bargeInMs : null;
     const live = this.liveListening;
@@ -774,7 +786,7 @@ export class CallEngine {
     this.d.log?.("call audio", JSON.stringify({ conversation: this.d.ctx.conversationId, reason, filters: this.cfg.filters ?? "shadow", userTurns: this.userTurns,
       noiseFloor: Math.round(this.vad.noise), voiceLevel: this.vad.voice === null ? null : Math.round(this.vad.voice), ai: !!this.voiceAi, ...this.vad.stats }));
     for (const t of [this.silenceTimer, this.maxTimer, this.graceTimer]) if (t) clearTimeout(t);
-    this.turn?.ctl.abort(); this.turn = null; this.trimSpoken(); this.stopHearing(); this.player.clear();
+    this.turn?.ctl.abort(); this.turn = null; this.trimSpoken(); this.stopHearing(); this.player.clear(); this.cleaner?.close();
     if (reason !== "remote_hangup") this.d.transport.hangup();
     const endedAtMs = this.now(), startedAtMs = this.startedAtMs || endedAtMs;
     this.usage.streamSeconds = (endedAtMs - startedAtMs) / 1000;
@@ -788,6 +800,8 @@ export class CallEngine {
     this.usage.llmCachedTokens = tokens.reduce((n, t) => n + (t.cached ?? 0), 0);
     this.usage.llmEstimated = tokens.some((t) => t.estimated);
     const cost = costOf(this.usage, this.d.rates ?? rateCard("sarvam"));
+    // Krisp bills per hour of audio streamed: $0.18 on Starter (KRISP_INR_PER_HOUR to change), in rupees.
+    const krispRupees = this.cleaner ? (this.cleaner.seconds / 3600) * (Number(process.env.KRISP_INR_PER_HOUR) || 0.18 * 95) : 0;
     const status: ConversationResult["status"] = this.voicemail ? "voicemail" : reason === "error" && this.userTurns === 0 ? "failed" : "completed";
     // The person spoke but the notes could not be written: say so. Otherwise the call looks like a hang-up and the feedback is lost without a trace.
     const notesFailed = this.userTurns > 0 && !this.voicemail && !this.doNotContact && !ext?.ok;
@@ -796,10 +810,11 @@ export class CallEngine {
       providerRef: this.d.ctx.conversationId, status, turns: this.transcript, extracted: { ...(ext?.extracted ?? {}), ...(notesFailed ? { _notes_failed: true } : {}) },
       ...(outcome ? { outcome } : {}), ...(ext?.said && outcome === ext.outcome ? { said: ext.said } : {}), ...(ext?.sentiment !== undefined ? { sentiment: ext.sentiment } : {}),
       ...(ext?.summary ? { summary: ext.summary } : notesFailed ? { summary: "The notes for this call could not be written. Please listen to the call." } : {}),
-      usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round(cost.total * 100),
+      usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round((cost.total + krispRupees) * 100),
         // Rupees to paise. Female Telugu and "automatic" calls can mix suppliers, so the voices label follows what spoke most.
         costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo - cost.ttsEleven) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),
           ...(this.usage.ttsElevenChars ? { elevenVoice: Math.round(cost.ttsEleven * 100) } : {}),
+          ...(krispRupees ? { krisp: Math.round(krispRupees * 100) } : {}),
           ai: Math.round(cost.llm * 100), phone: Math.round(cost.phone * 100),
           voices: this.usage.ttsElevenChars > this.usage.ttsChars + this.usage.ttsMultiChars && this.usage.ttsElevenChars >= this.usage.ttsKoyalChars ? "eleven"
             : this.usage.ttsKoyalChars >= this.usage.ttsChars + this.usage.ttsMultiChars ? "plivo" : "sarvam" } },
