@@ -25,6 +25,14 @@ export function chargeUsage(billed: number, bundledRemaining: number, ratePaise:
   return { billedMinutes: billed, bundledUsed, chargedMinutes, amountPaise: Math.round(chargedMinutes * ratePaise) };
 }
 
+/** A business's price for short answered calls: under `seconds`, the call costs `paise` instead of its per-minute charge. */
+export interface ShortCallRule { seconds: number; paise: number }
+/** The charge for one call once the short-call price is applied. Never more than the normal charge; free stays free. */
+export function applyShortCall(amountPaise: number, durationSec: number, connected: boolean, rule: ShortCallRule | null | undefined): number {
+  if (!rule || !connected || amountPaise <= 0 || durationSec <= 0 || durationSec >= rule.seconds) return amountPaise;
+  return Math.min(amountPaise, Math.max(0, Math.round(rule.paise)));
+}
+
 export interface Wallet { balancePaise: number; creditLimitPaise: number }
 /** Minimum spendable balance (balance + credit limit) needed to START a call or campaign: PLATFORM.minPerMinuteFloorInr (Rs 5), the lowest per-minute rate. */
 export const MIN_BALANCE_TO_CALL_PAISE = inrToPaise(PLATFORM.minPerMinuteFloorInr);

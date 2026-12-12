@@ -5,7 +5,7 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setKrispAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setKrispAction, setShortCallAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
 import Tabs from "@/components/Tabs";
 import Link from "next/link";
 import { businessTabs } from "@/app/studio/businesses/business-tabs";
@@ -87,6 +87,15 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         <form action={setTenantCallRateAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
           <div><label className={labelCls} htmlFor="rateRupees">Rs per minute, before GST</label>
             <input id="rateRupees" name="rateRupees" inputMode="decimal" className={`${inputCls} !w-32`} defaultValue={d.callRate.ownPaise == null ? "" : (d.callRate.ownPaise / 100).toFixed(2)} key={d.callRate.ownPaise ?? "platform"} placeholder={(d.callRate.defaultPaise / 100).toFixed(2)} /></div>
+          <button className={btn}>Save</button></form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Short calls: {d.shortCall ? `under ${d.shortCall.seconds} seconds cost Rs ${(d.shortCall.paise / 100).toFixed(2)} + GST` : "charged at the normal rate"}</h2>
+        <p className="mb-2 text-xs text-slate-500">An answered call shorter than this is charged this amount instead of the per-minute rate (never more than the normal charge). Leave the price empty to charge short calls at the normal rate. Applies to calls that finish from now on.</p>
+        <form action={setShortCallAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
+          <div><label className={labelCls} htmlFor="scSeconds">Shorter than (seconds)</label>
+            <input id="scSeconds" name="seconds" type="number" min={5} max={59} className={`${inputCls} !w-24`} defaultValue={d.shortCall?.seconds ?? 30} key={`s${d.shortCall?.seconds ?? "none"}`} /></div>
+          <div><label className={labelCls} htmlFor="scRupees">Rs per call, before GST</label>
+            <input id="scRupees" name="rupees" inputMode="decimal" className={`${inputCls} !w-28`} defaultValue={d.shortCall ? (d.shortCall.paise / 100).toFixed(2) : ""} key={`r${d.shortCall?.paise ?? "none"}`} placeholder="e.g. 3.00" /></div>
           <button className={btn}>Save</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Voice engine: {(d.voiceEngine ?? d.voiceEngineDefault) === "sarvam" ? "Sarvam" : "Plivo"}</h2>

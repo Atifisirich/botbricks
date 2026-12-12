@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { concurrencyKey, toE164IN } from "@botbricks/core";
 import { PLATFORM } from "@botbricks/config";
-import { femaleTeluguKey, krispKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
+import { femaleTeluguKey, krispKey, shortCallKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
@@ -51,7 +51,8 @@ export async function getTenantDetail(q: Q, id: string) {
     q.query("select p.id,p.e164,p.provider,p.direction,p.number_type,a.name as agent_name from phone_numbers p left join agents a on a.id=p.agent_id where p.tenant_id=$1 order by p.e164", [id]),
   ]);
   return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id), concurrency: await concurrencySetting(q, id),
-    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id), krisp: (await q.query("select value from platform_settings where key=$1", [krispKey(id)])).rows[0]?.value === true };
+    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id), krisp: (await q.query("select value from platform_settings where key=$1", [krispKey(id)])).rows[0]?.value === true,
+    shortCall: (await q.query("select value from platform_settings where key=$1", [shortCallKey(id)])).rows[0]?.value as { seconds: number; paise: number } | undefined ?? null };
 }
 
 /** This business's own per-minute call rate (paise, before GST), and what applies without one. */
@@ -139,6 +140,23 @@ export async function setNoiseCancel(q: Q, actor: Actor, tenantId: string, level
     await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(n)]);
   }
   await writeAudit(q, { ...actor, tenantId }, "admin.noise_cancellation", "tenant", tenantId, { level: level.trim() === "off" ? null : level.trim() || NOISE_CANCEL_DEFAULT });
+}
+
+/** The price of short answered calls for one business (empty rupees removes it). Applies to calls that finish from now on. */
+export async function setShortCall(q: Q, actor: Actor, tenantId: string, seconds: string, rupees: string) {
+  if (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount) throw new UserError("Unknown tenant.");
+  const key = shortCallKey(tenantId);
+  if (!rupees.trim()) {
+    await q.query("delete from platform_settings where key=$1", [key]);
+    await writeAudit(q, { ...actor, tenantId }, "admin.short_call_price", "tenant", tenantId, { removed: true });
+    return;
+  }
+  const secs = int(seconds.trim() || "30", "Seconds", 5, 59);
+  const paise = Number(rupeesToPaise(rupees, "Price"));
+  if (!(paise >= 0) || paise > 100_000) throw new UserError("Enter a price between Rs 0 and Rs 1,000.");
+  const value = { seconds: secs, paise };
+  await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(value)]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.short_call_price", "tenant", tenantId, value);
 }
 
 /** Krisp voice isolation for one business: removes background voices from the caller's audio. Costs about Rs 0.29 a call minute. */

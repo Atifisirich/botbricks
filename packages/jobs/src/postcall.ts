@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
-import { billedMinutes, callbackAt, chargeUsage, nextRetryAt } from "@botbricks/core";
+import { applyShortCall, billedMinutes, callbackAt, chargeUsage, nextRetryAt, type ShortCallRule } from "@botbricks/core";
 import type { ConversationResult } from "@botbricks/channels";
-import { isOptOut } from "@botbricks/channels";
+import { isOptOut, shortCallKey } from "@botbricks/channels";
 import { mailerFromEnv, type Mailer } from "./mailer";
 
 const DEFAULT_RATE = { ratePaise: 700, floorPaise: 500, pulseSeconds: 60, chargeUnanswered: false };
@@ -32,6 +32,9 @@ export async function processResult(pool: Pool, conversationId: string, r: Conve
     const mins = isTest ? 0 : billedMinutes(r.usage.rawSeconds, connected, { pulseSeconds: rate.pulseSeconds, chargeUnanswered: rate.chargeUnanswered });
     const ent = (await client.query("select bundled_remaining from entitlements where tenant_id=$1 and product_id=$2 for update", [conv.tenant_id, conv.product_id])).rows[0];
     const ch = chargeUsage(mins, Number(ent?.bundled_remaining ?? 0), rate.ratePaise);
+    // A short answered call has its own price when the business has one (Sloka: under 30 seconds, Rs 3).
+    const short = (await client.query("select value from platform_settings where key=$1", [shortCallKey(conv.tenant_id)])).rows[0]?.value as ShortCallRule | undefined;
+    ch.amountPaise = applyShortCall(ch.amountPaise, r.usage.rawSeconds, connected, short && Number(short.seconds) > 0 ? { seconds: Number(short.seconds), paise: Number(short.paise) } : null);
     const ins = await client.query(`insert into usage_records(tenant_id,product_id,conversation_id,unit,raw_seconds,billed_units,bundled_used,amount_paise,provider_cost_paise,provider,cost_parts)
        values ($1,$2,$3,'minute',$4,$5,$6,$7,$8,$9,$10) on conflict (conversation_id, product_id) do nothing returning id`,
       [conv.tenant_id, conv.product_id, conversationId, r.usage.rawSeconds, ch.billedMinutes, ch.bundledUsed, ch.amountPaise, r.usage.providerCostPaise, conv.provider, r.usage.costParts ? JSON.stringify(r.usage.costParts) : null]);

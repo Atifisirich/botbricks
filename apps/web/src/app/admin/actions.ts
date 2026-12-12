@@ -39,6 +39,11 @@ export async function setNoiseCancelAction(f: FormData) {
   return guarded(to, async () => { const { actor } = await ctx(); const level = str(f, "level"); await admin.setNoiseCancel(pool, actor, id, level);
     return back(to, level === "off" ? "Noise cancellation switched off. It applies from the next call." : "Noise cancellation saved. It applies from the next call."); });
 }
+export async function setShortCallAction(f: FormData) {
+  const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
+  return guarded(to, async () => { const { actor } = await ctx(); await admin.setShortCall(pool, actor, id, str(f, "seconds"), str(f, "rupees"));
+    return back(to, str(f, "rupees") ? "Short-call price saved. It applies to calls that finish from now on." : "Short-call price removed."); });
+}
 export async function setKrispAction(f: FormData) {
   const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
   return guarded(to, async () => { const { actor } = await ctx(); const on = bool(f, "on"); await admin.setKrisp(pool, actor, id, on);

@@ -57,6 +57,8 @@ export interface StreamXmlOptions {
 }
 /** The super admin's noise cancellation strength for one business (a number 60 to 100); no row means off. */
 export const noiseCancelKey = (tenantId: string) => `noise_cancel:${tenantId}`;
+/** The super admin's price for short answered calls on one business: {"seconds": 30, "paise": 300}; no row means none. */
+export const shortCallKey = (tenantId: string) => `short_call:${tenantId}`;
 /** The super admin's switch for Krisp voice isolation on one business (true); no row means off. */
 export const krispKey = (tenantId: string) => `krisp:${tenantId}`;
 export const NOISE_CANCEL_MIN = 60, NOISE_CANCEL_MAX = 100, NOISE_CANCEL_DEFAULT = 85;
