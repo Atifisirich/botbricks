@@ -59,7 +59,10 @@ if (missing.length) {
         ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 })
         : new SarvamChat({ apiKey, model: ctx?.agent?.llm && ctx.agent.llm.startsWith("sarvam-") ? ctx.agent.llm : env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
       // The answers to a long questionnaire were cut off at the spoken-reply limit, and the whole call was lost.
-      notes: new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 }),
+      // The after-call notes (class, WhatsApp, campus, result) are read by the same AI the business chose for the replies.
+      notes: ctx?.agent?.llm === "gemini" && env.GEMINI_API_KEY
+        ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 })
+        : new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 }),
     }),
   });
   await srv.listen(port);

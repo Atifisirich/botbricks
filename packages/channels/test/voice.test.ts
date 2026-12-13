@@ -32,3 +32,17 @@ describe("mock provider", () => {
 describe("disclosure wording", () => {
   it("accepts 'automated AI assistant'", () => { expect(hasDisclosure("Hello, this is an automated AI assistant calling.")).toBe(true); });
 });
+
+import { callerSaid } from "../src";
+describe("the caller's words, in whatever letters", () => {
+  const turns = [{ role: "agent" as const, text: "ఈ నంబర్ కే వాట్సాప్ ఉందా అండి?", at: "" }, { role: "user" as const, text: "Undandi.", at: "" }, { role: "user" as const, text: "Aa undi sir, undi undi.", at: "" }];
+  it("finds a Telugu-letter quote of what was written in English letters (12 Dec)", () => {
+    expect(callerSaid("ఉందండి", turns)).toBe("Undandi.");
+    expect(callerSaid("ఆ ఉంది", turns)).toBe("Aa undi sir, undi undi.");
+    expect(callerSaid("Undandi", turns)).toBe("Undandi.");
+  });
+  it("still never takes the agent's words or something not said", () => {
+    expect(callerSaid("వాట్సాప్ ఉందా", turns)).toBeUndefined();
+    expect(callerSaid("లేదు", turns)).toBeUndefined();
+  });
+});

@@ -3,6 +3,7 @@
  * both use this, so a result is judged the same way wherever it is decided.
  */
 import type { FieldSpec, ResultCond, ResultLogic, ResultRule, Turn } from "./types";
+import { toEnglishLetters } from "./translit";
 
 /** Given when no result is clearly proven. A person checks these. */
 export const UNCLEAR = "Unclear";
@@ -38,6 +39,12 @@ export const rulesPrompt = (outcomes: string[], rules?: Record<string, ResultRul
 
 const plain = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
+/**
+ * How words sound, whatever letters they were written in: "ఉందండి" and "Undandi" are the same answer. Telugu and Hindi go to
+ * English letters, then doubled letters and the "h" of aspirates are dropped, so "undi"/"undhi" and "aa"/"a" agree.
+ */
+const sound = (s: string) => plain(toEnglishLetters(s)).replace(/([a-z])\1+/g, "$1").replace(/([bcdgjkpt])h/g, "$1");
+
 /** The caller's own sentence that contains the quote, or undefined when they never said it. */
 export function callerSaid(quote: string | undefined, turns: Turn[]): string | undefined {
   const q = plain(quote ?? "");
@@ -45,7 +52,12 @@ export function callerSaid(quote: string | undefined, turns: Turn[]): string | u
   const mine = turns.filter(t => t.role === "user" && t.text?.trim());
   // Whole words only, so "no" is not found inside "now".
   const hit = mine.find(t => ` ${plain(t.text)} `.includes(` ${q} `));
-  return hit?.text.trim().slice(0, 300);
+  if (hit) return hit.text.trim().slice(0, 300);
+  // The reader quoted the caller in other letters than the recogniser wrote them (12 Dec: "ఉందండి" for "Undandi"). Match by sound.
+  const qs = sound(quote ?? "");
+  if (qs.length < 2) return undefined;
+  const near = mine.find(t => ` ${sound(t.text)} `.includes(` ${qs} `));
+  return near?.text.trim().slice(0, 300);
 }
 
 /** Words people use to put a call off, in the languages we call in. A callback needs one of these in what they said. */
