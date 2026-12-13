@@ -54,3 +54,16 @@ describe("after-call notes fall back to the faster model", () => {
     expect(out).toEqual(["quick"]);
   });
 });
+
+import { llmRupees, rateCard } from "../src/cost";
+describe("the cost of reading a call", () => {
+  it("counts Gemini's thinking as output, even when it is only in the total", async () => {
+    const chat = new GeminiChat({ apiKey: "k", model: "gemini-usage-test", fetchImpl: (async () => sse([{ choices: [{ delta: { content: "ok" } }], usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 400 } }])) as any });
+    let out = 0;
+    for await (const d of chat.stream([{ role: "user", content: "hi" }])) if (d.usage) out = d.usage.output;
+    expect(out).toBe(300);
+  });
+  it("prices notes at full Flash rates", () => {
+    expect(llmRupees([{ input: 1_000_000, output: 1_000_000 }], rateCard("gemini-notes", {}))).toBeCloseTo((0.75 + 3.75) * 95, 5);
+  });
+});

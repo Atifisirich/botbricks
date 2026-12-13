@@ -96,14 +96,15 @@ export default async function TenantDetail({ params, searchParams }: { params: P
             <input id="maxUsers" name="limit" type="number" min={1} max={1000} className={`${inputCls} !w-24`} defaultValue={d.entitlements[0]?.max_users ?? 3} key={`u${d.entitlements[0]?.max_users ?? ""}`} /></div>
           <button className={btn}>Save</button></form></section>
 
-      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">AI model for replies: {d.llm === "gemini" ? "Google Gemini" : d.llm === "sarvam-105b-conversations" ? "Sarvam 105B Conversations" : "Sarvam 105B"}</h2>
-        <p className="mb-2 text-xs text-slate-500">Which AI writes the agent&apos;s replies on this business&apos;s calls. Hearing and the voice do not change. Gemini needs the Gemini key set on the voice server; without it calls stay on Sarvam. Applies from the next call, test calls included.</p>
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">AI model: {d.llm === "gemini" ? "Google Gemini" : d.llm === "gemini-notes" ? "Sarvam talks, Gemini reads the call" : d.llm === "sarvam-105b-conversations" ? "Sarvam 105B Conversations" : "Sarvam 105B"}</h2>
+        <p className="mb-2 text-xs text-slate-500">Which AI writes the agent&apos;s replies on this business&apos;s calls, and which reads each call afterwards to fill in the result. Hearing and the voice do not change. Gemini needs the Gemini key set on the voice server; without it calls stay on Sarvam. Applies from the next call, test calls included.</p>
         <form action={setLlmAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="tenantId" value={id} />
           <div><label className={labelCls} htmlFor="llm">AI model</label>
             <select id="llm" name="model" className={inputCls} defaultValue={d.llm} key={d.llm}>
               <option value="sarvam-105b">Sarvam 105B (default)</option>
               <option value="sarvam-105b-conversations">Sarvam 105B Conversations</option>
-              <option value="gemini">Google Gemini (Flash)</option>
+              <option value="gemini-notes">Sarvam 105B talks, Gemini reads the call afterwards</option>
+              <option value="gemini">Google Gemini for both</option>
             </select></div>
           <button className={btn}>Save</button></form></section>
 

@@ -59,7 +59,7 @@ export class GeminiChat implements ChatProvider {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '', written = '';
-    let reported: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | undefined;
+    let reported: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | undefined;
     try {
       for (;;) {
         const { done, value } = await reader.read();
@@ -85,7 +85,8 @@ export class GeminiChat implements ChatProvider {
       reader.cancel().catch(() => undefined);
     }
     if (reported && typeof reported.prompt_tokens === 'number') {
-      yield { usage: { input: reported.prompt_tokens, output: reported.completion_tokens ?? 0, cached: reported.prompt_tokens_details?.cached_tokens } };
+      yield { usage: { input: reported.prompt_tokens, // Thinking is billed as output but may be left out of completion_tokens; the total has it.
+        output: Math.max(reported.completion_tokens ?? 0, (reported.total_tokens ?? 0) - reported.prompt_tokens), cached: reported.prompt_tokens_details?.cached_tokens } };
     } else {
       yield { usage: { input: estimateTokens(messages.map((m) => m.content).join('\n')), output: estimateTokens(written), estimated: true } };
     }

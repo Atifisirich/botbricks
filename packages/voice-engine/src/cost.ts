@@ -31,7 +31,8 @@ export interface RateCard {
   telephonyStepSec: number;
 }
 
-export type Brain = 'sarvam' | 'gemini';
+/** 'gemini-notes' is full Flash, used to read a call afterwards. */
+export type Brain = 'sarvam' | 'gemini' | 'gemini-notes';
 
 const num = (v: string | undefined, fallback: number): number => {
   const n = Number(v);
@@ -41,6 +42,8 @@ const num = (v: string | undefined, fallback: number): number => {
 export function rateCard(brain: Brain, env: Record<string, string | undefined> = process.env): RateCard {
   const usdInr = num(env.USD_INR, 95);
   const sarvam = brain === 'sarvam';
+  // Dollars per million tokens [in, cached, out]. 3.8 Flash doubles on 1 January 2027: set GEMINI_NOTES_USD then.
+  const usd = brain === 'gemini-notes' ? (env.GEMINI_NOTES_USD?.split(',').map(Number) ?? [0.75, 0.075, 3.75]) : [0.3, 0.03, 2.5];
   return {
     sttPerMinute: num(env.VOICE_STT_INR_PER_MIN, 0.49),
     ttsPer1kChars: num(env.VOICE_TTS_INR_PER_1K, 2.0),
@@ -49,9 +52,9 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
     ttsElevenPer1kChars: num(env.VOICE_TTS_ELEVEN_INR_PER_1K, 0.04 * usdInr),
     // Sarvam 105B (introductory price, promised through the end of 2026): Rs 10 in, 0.25 cached, 25 out per million tokens.
     // Gemini 3.5 Flash-Lite: $0.30 in, $0.03 cached, $2.50 out per million tokens.
-    llmInputPerM: num(env.VOICE_LLM_IN_INR_PER_M, sarvam ? 10 : 0.3 * usdInr),
-    llmCachedPerM: num(env.VOICE_LLM_CACHED_INR_PER_M, sarvam ? 0.25 : 0.03 * usdInr),
-    llmOutputPerM: num(env.VOICE_LLM_OUT_INR_PER_M, sarvam ? 25 : 2.5 * usdInr),
+    llmInputPerM: num(env.VOICE_LLM_IN_INR_PER_M, sarvam ? 10 : usd[0]! * usdInr),
+    llmCachedPerM: num(env.VOICE_LLM_CACHED_INR_PER_M, sarvam ? 0.25 : usd[1]! * usdInr),
+    llmOutputPerM: num(env.VOICE_LLM_OUT_INR_PER_M, sarvam ? 25 : usd[2]! * usdInr),
     telephonyPerMinute: num(env.PLIVO_VOICE_INR_PER_MIN, 0.38),
     streamingPerMinute: num(env.PLIVO_STREAM_INR_PER_MIN, 0.0034 * usdInr),
     telephonyStepSec: num(env.PLIVO_BILLING_STEP_SEC, 60) || 60,
@@ -73,6 +76,11 @@ export interface CostBreakdown {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Rupees for a list of AI replies at one model's prices. */
+export function llmRupees(tokens: { input: number; output: number; cached?: number }[], card: RateCard): number {
+  return tokens.reduce((n, t) => n + (Math.max(0, t.input - (t.cached ?? 0)) * card.llmInputPerM + (t.cached ?? 0) * card.llmCachedPerM + t.output * card.llmOutputPerM) / 1_000_000, 0);
+}
 
 export function costOf(usage: Usage, card: RateCard): CostBreakdown {
   const stt = (usage.sttSeconds / 60) * card.sttPerMinute;

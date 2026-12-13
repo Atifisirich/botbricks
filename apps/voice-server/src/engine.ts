@@ -11,7 +11,7 @@ import {
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
-  costOf, emptyUsage, pcmToBytes, rateCard, TurnDetector,
+  costOf, emptyUsage, pcmToBytes, llmRupees, rateCard, TurnDetector,
   type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
@@ -799,7 +799,17 @@ export class CallEngine {
     this.usage.llmOutputTokens = tokens.reduce((n, t) => n + t.output, 0);
     this.usage.llmCachedTokens = tokens.reduce((n, t) => n + (t.cached ?? 0), 0);
     this.usage.llmEstimated = tokens.some((t) => t.estimated);
-    const cost = costOf(this.usage, this.d.rates ?? rateCard(this.d.providers.chat.model.startsWith("gemini") ? "gemini" : "sarvam"));
+    const card = this.d.rates ?? rateCard(this.d.providers.chat.model.startsWith("gemini") ? "gemini" : "sarvam");
+    const cost = costOf(this.usage, card);
+    // The notes may be read by a different AI (Gemini) from the one that talked: price each at its own rate.
+    const notesModel = (this.d.providers.notes ?? this.d.providers.chat).model;
+    if (ext?.usage.length && !this.d.rates) {
+      const notesRupees = llmRupees(ext.usage, rateCard(notesModel.startsWith("gemini") ? "gemini-notes" : "sarvam"));
+      const llm = llmRupees(this.llm, card) + notesRupees;
+      cost.total += llm - cost.llm; cost.llm = llm;
+      this.d.log?.("call notes cost", JSON.stringify({ conversation: this.d.ctx.conversationId, model: notesModel,
+        input: ext.usage.reduce((n, t) => n + t.input, 0), output: ext.usage.reduce((n, t) => n + t.output, 0), paise: Math.round(notesRupees * 10000) / 100 }));
+    }
     // Krisp bills per hour of audio streamed: $0.18 on Starter (KRISP_INR_PER_HOUR to change), in rupees.
     const krispRupees = this.cleaner ? (this.cleaner.seconds / 3600) * (Number(process.env.KRISP_INR_PER_HOUR) || 0.18 * 95) : 0;
     const status: ConversationResult["status"] = this.voicemail ? "voicemail" : reason === "error" && this.userTurns === 0 ? "failed" : "completed";

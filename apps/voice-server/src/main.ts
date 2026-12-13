@@ -74,8 +74,8 @@ if (missing.length) {
         ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: REPLY_MODEL, effort: "minimal", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 })
         : new SarvamChat({ apiKey, model: ctx?.agent?.llm && ctx.agent.llm.startsWith("sarvam-") ? ctx.agent.llm : env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
       // The answers to a long questionnaire were cut off at the spoken-reply limit, and the whole call was lost.
-      // The after-call notes (class, WhatsApp, campus, result) are read by the same AI the business chose for the replies.
-      notes: ctx?.agent?.llm === "gemini" && env.GEMINI_API_KEY
+      // The after-call notes (class, WhatsApp, campus, result) are read by Gemini when the business chose it, for the replies or only for this.
+      notes: (ctx?.agent?.llm === "gemini" || ctx?.agent?.llm === "gemini-notes") && env.GEMINI_API_KEY
         ? new FallbackChat(
             new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: NOTES_MODEL, effort: "low", temperature: 0.1, maxTokens: 8000, timeoutMs: 55_000 }),
             new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: REPLY_MODEL, effort: "low", temperature: 0.1, maxTokens: 4000, timeoutMs: 25_000 }),
