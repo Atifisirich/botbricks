@@ -15,9 +15,9 @@ process.on("unhandledRejection", (e) => console.error("unhandled rejection", e i
 
 const env = process.env;
 /** Gemini models, measured 13 Dec from this server: full Flash always thinks first (6-12 s a reply), Flash-Lite answers in about 0.5 s.
- *  So the live conversation uses Flash-Lite; the after-call notes, where nobody waits, use full Flash for careful reading. */
+ *  So both use Flash-Lite. On 25 reviewed Sloka calls it read 23 fully correctly, at about 7 paise and 1.3 s a call. */
 const REPLY_MODEL = env.GEMINI_REPLY_MODEL || "gemini-3.5-flash-lite";
-const NOTES_MODEL = env.GEMINI_MODEL || "gemini-3.8-flash";
+const NOTES_MODEL = env.GEMINI_MODEL || REPLY_MODEL;
 const port = Number(env.PORT) || 8080;
 const REQUIRED = ["SARVAM_API_KEY", "WEBHOOK_SIGNING_SECRET", "VOICE_SERVER_PUBLIC_URL", "RESULT_WEBHOOK_URL"];
 const missing = REQUIRED.filter((k) => !env[k]);
@@ -77,9 +77,9 @@ if (missing.length) {
       // The after-call notes (class, WhatsApp, campus, result) are read by Gemini when the business chose it, for the replies or only for this.
       notes: (ctx?.agent?.llm === "gemini" || ctx?.agent?.llm === "gemini-notes") && env.GEMINI_API_KEY
         ? new FallbackChat(
-            new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: NOTES_MODEL, effort: "low", temperature: 0.1, maxTokens: 8000, timeoutMs: 55_000 }),
-            new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: REPLY_MODEL, effort: "low", temperature: 0.1, maxTokens: 4000, timeoutMs: 25_000 }),
-            30_000)
+            new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: NOTES_MODEL, effort: "low", temperature: 0.1, maxTokens: 4000, timeoutMs: 25_000 }),
+            new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 30_000 }),
+            15_000)
         : new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 }),
     }),
   });

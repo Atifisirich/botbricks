@@ -48,6 +48,13 @@ describe("after-call notes fall back to the faster model", () => {
     for await (const d of new FallbackChat(slow as any, fast as any, 50).stream([])) if (d.text) out.push(d.text);
     expect(out).toEqual(["quick"]);
   });
+  it("names the model that answered, so it is priced rightly, and takes over when the first refuses", async () => {
+    const refused = { model: "refused", async *stream() { throw new Error("429"); } };
+    const chat = new FallbackChat(refused as any, fast as any, 50);
+    const out: string[] = [];
+    for await (const d of chat.stream([])) if (d.text) out.push(d.text);
+    expect([out, chat.model]).toEqual([["quick"], "fast"]);
+  });
   it("keeps the first model's answer when it is in time", async () => {
     const out: string[] = [];
     for await (const d of new FallbackChat(fast as any, slow as any, 50).stream([])) if (d.text) out.push(d.text);

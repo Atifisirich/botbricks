@@ -804,7 +804,7 @@ export class CallEngine {
     // The notes may be read by a different AI (Gemini) from the one that talked: price each at its own rate.
     const notesModel = (this.d.providers.notes ?? this.d.providers.chat).model;
     if (ext?.usage.length && !this.d.rates) {
-      const notesRupees = llmRupees(ext.usage, rateCard(notesModel.startsWith("gemini") ? "gemini-notes" : "sarvam"));
+      const notesRupees = llmRupees(ext.usage, rateCard(!notesModel.startsWith("gemini") ? "sarvam" : notesModel.includes("flash-lite") ? "gemini" : "gemini-notes"));
       const llm = llmRupees(this.llm, card) + notesRupees;
       cost.total += llm - cost.llm; cost.llm = llm;
       this.d.log?.("call notes cost", JSON.stringify({ conversation: this.d.ctx.conversationId, model: notesModel,
