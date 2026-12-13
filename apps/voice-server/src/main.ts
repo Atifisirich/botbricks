@@ -39,14 +39,22 @@ if (missing.length) {
   const krisp = env.KRISP_API_KEY ? new KrispVoiceIsolation({ apiKey: env.KRISP_API_KEY, log: (m, x) => console.log(m, x ?? "") }) : undefined;
   console.log(`Krisp voice isolation ${krisp ? "available" : "not set up (no KRISP_API_KEY)"}`);
   console.log(`Gemini ${env.GEMINI_API_KEY ? `available (${env.GEMINI_MODEL || "gemini-flash-latest"})` : "not set up (no GEMINI_API_KEY)"}`);
-  // Time one short reply at start-up, so the log shows how fast Gemini answers before any caller depends on it.
+  // Time one short reply per Gemini model and thinking level at start-up, so the log shows which answer fast enough for a phone call.
   if (env.GEMINI_API_KEY) void (async () => {
-    const g = new GeminiChat({ apiKey: env.GEMINI_API_KEY!, model: env.GEMINI_MODEL || undefined, temperature: 0.4, maxTokens: 60, timeoutMs: 20_000 });
-    const t0 = Date.now(); let first = 0, text = "";
-    try {
-      for await (const d of g.stream([{ role: "user", content: "Reply in one short Telugu sentence: say hello to a parent." }])) if (d.text) { first ||= Date.now() - t0; text += d.text; }
-      console.log("Gemini speed check", { model: g.model, thinking: GeminiChat.efforts.get(g.model) || "model default", firstWordMs: first, totalMs: Date.now() - t0, chars: text.length });
-    } catch (e) { console.log("Gemini speed check failed", { model: g.model, ms: Date.now() - t0, error: String(e).slice(0, 300) }); }
+    const models = [...new Set([env.GEMINI_MODEL || "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])];
+    for (const model of models) for (const effort of ["none", "minimal", "low"]) {
+      const t0 = Date.now();
+      try {
+        const res = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
+          method: "POST", signal: AbortSignal.timeout(15_000),
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GEMINI_API_KEY}` },
+          body: JSON.stringify({ model, reasoning_effort: effort, max_tokens: 200, messages: [{ role: "user", content: "Reply in one short Telugu sentence: say hello to a parent." }] }),
+        });
+        const headersMs = Date.now() - t0;
+        const body = await res.text();
+        console.log("Gemini speed check", JSON.stringify({ model, effort, status: res.status, headersMs, totalMs: Date.now() - t0, reply: body.slice(0, 160) }));
+      } catch (e) { console.log("Gemini speed check", JSON.stringify({ model, effort, failedAfterMs: Date.now() - t0, error: String(e).slice(0, 160) })); }
+    }
   })();
   const srv = createVoiceServer({
     speech, krisp,
