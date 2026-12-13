@@ -9,6 +9,8 @@ const URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/comple
 
 export interface GeminiConfig {
   apiKey: string; model?: string; temperature?: number; maxTokens?: number; timeoutMs?: number;
+  /** How much the model thinks first: 'none' (default), 'minimal', 'low'. Full Flash cannot go below 'low' (13 Dec: 6-12 s a reply). */
+  effort?: 'none' | 'minimal' | 'low';
   /** Test hook. */
   fetchImpl?: typeof fetch;
 }
@@ -31,7 +33,7 @@ export class GeminiChat implements ChatProvider {
       // A phone reply is a sentence or two. The cap only stops a runaway answer.
       max_tokens: this.cfg.maxTokens ?? 400,
       // Flash models think before answering unless told not to: that is seconds of silence on a phone line.
-      reasoning_effort: 'none',
+      reasoning_effort: this.cfg.effort ?? 'none',
     };
     const timeout = AbortSignal.timeout(this.cfg.timeoutMs ?? 20_000);
     const send = (b: Record<string, unknown>) => doFetch(URL, {
@@ -46,7 +48,7 @@ export class GeminiChat implements ChatProvider {
     for (const next of ['minimal', 'low', ''] as const) {
       if (res.status !== 400) break;
       const text = await res.text().catch(() => '');
-      if (!/reasoning|thinking|budget|effort/i.test(text)) throw new GeminiError(`Gemini refused the request (400): ${text.slice(0, 200)}`);
+      if (!/reasoning|thinking|budget|effort|invalid argument/i.test(text)) throw new GeminiError(`Gemini refused the request (400): ${text.slice(0, 200)}`);
       if (next) body.reasoning_effort = next; else delete body.reasoning_effort;
       res = await send(body);
     }

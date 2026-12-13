@@ -14,6 +14,10 @@ import { KrispVoiceIsolation } from "./krisp";
 process.on("unhandledRejection", (e) => console.error("unhandled rejection", e instanceof Error ? e.stack : e));
 
 const env = process.env;
+/** Gemini models, measured 13 Dec from this server: full Flash always thinks first (6-12 s a reply), Flash-Lite answers in about 0.5 s.
+ *  So the live conversation uses Flash-Lite; the after-call notes, where nobody waits, use full Flash for careful reading. */
+const REPLY_MODEL = env.GEMINI_REPLY_MODEL || "gemini-3.5-flash-lite";
+const NOTES_MODEL = env.GEMINI_MODEL || "gemini-3.8-flash";
 const port = Number(env.PORT) || 8080;
 const REQUIRED = ["SARVAM_API_KEY", "WEBHOOK_SIGNING_SECRET", "VOICE_SERVER_PUBLIC_URL", "RESULT_WEBHOOK_URL"];
 const missing = REQUIRED.filter((k) => !env[k]);
@@ -38,22 +42,16 @@ if (missing.length) {
   // Krisp cleans the caller's audio on businesses the super admin switched it on for; without a key it is never used.
   const krisp = env.KRISP_API_KEY ? new KrispVoiceIsolation({ apiKey: env.KRISP_API_KEY, log: (m, x) => console.log(m, x ?? "") }) : undefined;
   console.log(`Krisp voice isolation ${krisp ? "available" : "not set up (no KRISP_API_KEY)"}`);
-  console.log(`Gemini ${env.GEMINI_API_KEY ? `available (${env.GEMINI_MODEL || "gemini-flash-latest"})` : "not set up (no GEMINI_API_KEY)"}`);
-  // Time one short reply per Gemini model and thinking level at start-up, so the log shows which answer fast enough for a phone call.
+  console.log(`Gemini ${env.GEMINI_API_KEY ? `available (replies ${REPLY_MODEL}, after-call notes ${NOTES_MODEL})` : "not set up (no GEMINI_API_KEY)"}`);
+  // Time one short reply from each Gemini model in use at start-up, so the log shows the speed before a caller depends on it.
   if (env.GEMINI_API_KEY) void (async () => {
-    const models = [...new Set([env.GEMINI_MODEL || "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])];
-    for (const model of models) for (const effort of ["none", "minimal", "low"]) {
-      const t0 = Date.now();
+    for (const [use, g] of [["replies", new GeminiChat({ apiKey: env.GEMINI_API_KEY!, model: REPLY_MODEL, effort: "minimal", maxTokens: 300, timeoutMs: 20_000 })],
+                            ["after-call notes", new GeminiChat({ apiKey: env.GEMINI_API_KEY!, model: NOTES_MODEL, effort: "low", maxTokens: 8000, timeoutMs: 60_000 })]] as const) {
+      const t0 = Date.now(); let first = 0;
       try {
-        const res = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
-          method: "POST", signal: AbortSignal.timeout(15_000),
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GEMINI_API_KEY}` },
-          body: JSON.stringify({ model, reasoning_effort: effort, max_tokens: 200, messages: [{ role: "user", content: "Reply in one short Telugu sentence: say hello to a parent." }] }),
-        });
-        const headersMs = Date.now() - t0;
-        const body = await res.text();
-        console.log("Gemini speed check", JSON.stringify({ model, effort, status: res.status, headersMs, totalMs: Date.now() - t0, reply: body.slice(0, 160) }));
-      } catch (e) { console.log("Gemini speed check", JSON.stringify({ model, effort, failedAfterMs: Date.now() - t0, error: String(e).slice(0, 160) })); }
+        for await (const d of g.stream([{ role: "user", content: "Reply in one short Telugu sentence: say hello to a parent." }])) if (d.text) first ||= Date.now() - t0;
+        console.log("Gemini speed check", JSON.stringify({ use, model: g.model, firstWordMs: first, totalMs: Date.now() - t0 }));
+      } catch (e) { console.log("Gemini speed check failed", JSON.stringify({ use, model: g.model, ms: Date.now() - t0, error: String(e).slice(0, 200) })); }
     }
   })();
   const srv = createVoiceServer({
@@ -73,12 +71,12 @@ if (missing.length) {
         koyal && plivo ? new PlivoTtsStream({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace, log: (m, x) => console.log(m, x ?? "") }) : undefined),
       // The business's chosen AI writes the replies: Gemini when picked and a key is set, otherwise the chosen Sarvam model.
       chat: ctx?.agent?.llm === "gemini" && env.GEMINI_API_KEY
-        ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 })
+        ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: REPLY_MODEL, effort: "minimal", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 })
         : new SarvamChat({ apiKey, model: ctx?.agent?.llm && ctx.agent.llm.startsWith("sarvam-") ? ctx.agent.llm : env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 }),
       // The answers to a long questionnaire were cut off at the spoken-reply limit, and the whole call was lost.
       // The after-call notes (class, WhatsApp, campus, result) are read by the same AI the business chose for the replies.
       notes: ctx?.agent?.llm === "gemini" && env.GEMINI_API_KEY
-        ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 })
+        ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: NOTES_MODEL, effort: "low", temperature: 0.1, maxTokens: 8000, timeoutMs: 90_000 })
         : new SarvamChat({ apiKey, model: env.VOICE_LLM_MODEL || "sarvam-105b", temperature: 0.1, maxTokens: 2000, timeoutMs: 40_000 }),
     }),
   });
