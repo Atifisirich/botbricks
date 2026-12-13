@@ -91,3 +91,27 @@ export class GeminiChat implements ChatProvider {
     }
   }
 }
+
+/**
+ * Asks `first`; if it has written nothing within `waitMs` (or fails before writing), asks `then` instead.
+ * For after-call notes: full Flash reads best but can take most of a minute when busy (13 Dec: 46 s); Flash-Lite answers in seconds.
+ */
+export class FallbackChat implements ChatProvider {
+  constructor(private readonly first: ChatProvider, private readonly then: ChatProvider, private readonly waitMs: number) {}
+  get model() { return this.first.model; }
+  async *stream(messages: ChatMessage[], signal?: AbortSignal): AsyncIterable<ChatDelta> {
+    const giveUp = new AbortController();
+    const timer = setTimeout(() => giveUp.abort(), this.waitMs);
+    let wrote = false;
+    try {
+      for await (const d of this.first.stream(messages, signal ? AbortSignal.any([signal, giveUp.signal]) : giveUp.signal)) {
+        if (d.text && !wrote) { wrote = true; clearTimeout(timer); }
+        yield d;
+      }
+      return;
+    } catch (e) {
+      if (wrote || signal?.aborted) throw e;
+    } finally { clearTimeout(timer); }
+    yield* this.then.stream(messages, signal);
+  }
+}

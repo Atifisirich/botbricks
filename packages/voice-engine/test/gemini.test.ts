@@ -38,3 +38,19 @@ describe("Gemini as the agent's brain", () => {
     expect(bodies.map(b => b.reasoning_effort)).toEqual(["none", "minimal"]);
   });
 });
+
+import { FallbackChat } from "../src/gemini";
+describe("after-call notes fall back to the faster model", () => {
+  const slow = { model: "slow", async *stream(_m: unknown, signal?: AbortSignal) { await new Promise((r, j) => { const t = setTimeout(r, 5000); signal?.addEventListener("abort", () => { clearTimeout(t); j(new Error("aborted")); }); }); yield { text: "late" }; } };
+  const fast = { model: "fast", async *stream() { yield { text: "quick" }; } };
+  it("uses the second model when the first writes nothing in time", async () => {
+    const out: string[] = [];
+    for await (const d of new FallbackChat(slow as any, fast as any, 50).stream([])) if (d.text) out.push(d.text);
+    expect(out).toEqual(["quick"]);
+  });
+  it("keeps the first model's answer when it is in time", async () => {
+    const out: string[] = [];
+    for await (const d of new FallbackChat(fast as any, slow as any, 50).stream([])) if (d.text) out.push(d.text);
+    expect(out).toEqual(["quick"]);
+  });
+});
