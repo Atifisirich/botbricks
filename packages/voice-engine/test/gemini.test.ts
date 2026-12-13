@@ -24,6 +24,17 @@ describe("Gemini as the agent's brain", () => {
     const text: string[] = [];
     for await (const d of chat.stream([{ role: "user", content: "hi" }])) if (d.text) text.push(d.text);
     expect(text).toEqual(["ok"]);
-    expect(bodies).toHaveLength(2);
+    expect(bodies.map(b => b.reasoning_effort)).toEqual(["none", "minimal", "low", undefined]);
+    // Learned once: the next call goes straight to what worked.
+    bodies.length = 0;
+    for await (const _ of chat.stream([{ role: "user", content: "hi" }])) { /* drain */ }
+    expect(bodies).toHaveLength(1);
+  });
+  it("uses the least thinking a model accepts (13 Dec: full thinking timed out every reply)", async () => {
+    const bodies: any[] = [];
+    const chat = new GeminiChat({ apiKey: "k", model: "gemini-3-flash-test", fetchImpl: (async (_u: string, init: any) => { const b = JSON.parse(init.body); bodies.push(b);
+      return b.reasoning_effort === "none" ? new Response("thinking cannot be disabled for this model", { status: 400 }) : sse([{ choices: [{ delta: { content: "ok" } }] }]); }) as any });
+    for await (const _ of chat.stream([{ role: "user", content: "hi" }])) { /* drain */ }
+    expect(bodies.map(b => b.reasoning_effort)).toEqual(["none", "minimal"]);
   });
 });

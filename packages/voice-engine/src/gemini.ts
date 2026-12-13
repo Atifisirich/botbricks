@@ -17,6 +17,8 @@ export class GeminiError extends Error {}
 
 export class GeminiChat implements ChatProvider {
   readonly model: string;
+  /** The least thinking each model accepted ('' = the model's own default), learned once and kept for every later call. */
+  static readonly efforts = new Map<string, string>();
   constructor(private readonly cfg: GeminiConfig) {
     this.model = cfg.model ?? 'gemini-flash-latest';
   }
@@ -36,13 +38,19 @@ export class GeminiChat implements ChatProvider {
       method: 'POST', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.cfg.apiKey}` }, body: JSON.stringify(b),
     });
+    // Newer Flash models cannot switch thinking off and refuse "none"; their full thinking is seconds of silence on a phone line
+    // (13 Dec: every reply timed out). Ask for the least thinking each model accepts, and remember it for the next turn.
+    const known = GeminiChat.efforts.get(this.model);
+    if (known !== undefined) { if (known) body.reasoning_effort = known; else delete body.reasoning_effort; }
     let res = await send(body);
-    // A model that cannot switch thinking off refuses the setting: ask again without it.
-    if (res.status === 400) {
+    for (const next of ['minimal', 'low', ''] as const) {
+      if (res.status !== 400) break;
       const text = await res.text().catch(() => '');
-      if (/reasoning|thinking/i.test(text)) { delete body.reasoning_effort; res = await send(body); }
-      else throw new GeminiError(`Gemini refused the request (400): ${text.slice(0, 200)}`);
+      if (!/reasoning|thinking|budget|effort/i.test(text)) throw new GeminiError(`Gemini refused the request (400): ${text.slice(0, 200)}`);
+      if (next) body.reasoning_effort = next; else delete body.reasoning_effort;
+      res = await send(body);
     }
+    if (res.ok) GeminiChat.efforts.set(this.model, typeof body.reasoning_effort === 'string' ? body.reasoning_effort : '');
     if (!res.ok) throw new GeminiError(`Gemini chat failed (${res.status}): ${(await res.text().catch(() => '')).slice(0, 200)}`);
     if (!res.body) throw new GeminiError('Gemini chat returned no stream');
 

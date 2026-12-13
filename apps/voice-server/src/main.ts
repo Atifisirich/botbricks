@@ -39,6 +39,15 @@ if (missing.length) {
   const krisp = env.KRISP_API_KEY ? new KrispVoiceIsolation({ apiKey: env.KRISP_API_KEY, log: (m, x) => console.log(m, x ?? "") }) : undefined;
   console.log(`Krisp voice isolation ${krisp ? "available" : "not set up (no KRISP_API_KEY)"}`);
   console.log(`Gemini ${env.GEMINI_API_KEY ? `available (${env.GEMINI_MODEL || "gemini-flash-latest"})` : "not set up (no GEMINI_API_KEY)"}`);
+  // Time one short reply at start-up, so the log shows how fast Gemini answers before any caller depends on it.
+  if (env.GEMINI_API_KEY) void (async () => {
+    const g = new GeminiChat({ apiKey: env.GEMINI_API_KEY!, model: env.GEMINI_MODEL || undefined, temperature: 0.4, maxTokens: 60, timeoutMs: 20_000 });
+    const t0 = Date.now(); let first = 0, text = "";
+    try {
+      for await (const d of g.stream([{ role: "user", content: "Reply in one short Telugu sentence: say hello to a parent." }])) if (d.text) { first ||= Date.now() - t0; text += d.text; }
+      console.log("Gemini speed check", { model: g.model, thinking: GeminiChat.efforts.get(g.model) || "model default", firstWordMs: first, totalMs: Date.now() - t0, chars: text.length });
+    } catch (e) { console.log("Gemini speed check failed", { model: g.model, ms: Date.now() - t0, error: String(e).slice(0, 300) }); }
+  })();
   const srv = createVoiceServer({
     speech, krisp,
     // The AI voice check and closeness check only watch (and log) unless VOICE_FILTERS=on: 11 Dec, more parents went unheard with them on.
