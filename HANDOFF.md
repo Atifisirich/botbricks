@@ -215,3 +215,35 @@ After a push, wait for the Vercel deployment to be READY. Then open the live sit
 Give it the repo, then say: *"Read HANDOFF.md, README.md and DECISIONS.md. Then do section 7B one item at a time, verify per section 8, and push after each."*
 
 It will need access to the GitHub repo, the Vercel project (`atif60002-9526s-projects/botbricks`) and the Supabase project (`hjzispyoyrcognyharjo`). Provide any key through its secure credential form, never pasted into chat.
+
+## 12. Meta Tech Provider, WhatsApp (added 14 Dec 2026)
+
+This section is newer than the rest of this file; where they differ (for example the domain is now https://botbricks.in), trust this one. Full steps, video scripts and review answers: `docs/meta-tech-provider.md`.
+
+### Where the work is
+Branch `claude/epic-fermi-e96f8a` (commit `ff91394` and later). It is **not** merged into production.
+
+### Done
+- Meta app **BotBricks** created on 14 Dec 2026: app ID `1128967763431167`, business portfolio "Edcruiter" (`1640107981147635`), WhatsApp use case. Business verification shows Approved.
+- "Connect with Meta" button (Embedded Signup v4), server code, a "WhatsApp and Meta" section on the privacy page, and tests. Typecheck, the new tests and `next build` passed on this branch. Never tried with a real Facebook popup or a real database.
+
+### State on Meta, 14 Dec 2026
+- App Review page says **Not submitted** (the onboarding page shows an "In review" badge; nothing was sent). App is Unpublished.
+- App settings are empty: icon (1024x1024), category, privacy policy URL, terms URL, data deletion URL.
+- No API test calls (all permissions show 0), no videos.
+
+### To do, in order
+1. Merge production (`claude/funny-cannon-q7u6u3`) into the branch. One conflict: `apps/web/src/app/whatsapp/actions.ts`.
+2. Fix two data deletion gaps: `apps/web/src/lib/compliance/purge.ts` leaves the WhatsApp channel, token and threads; `packages/jobs/src/retention.ts` does not delete WhatsApp message text (`conversation_events`).
+3. Let a school's own admin see the Connect button. On production `WhatsAppSettings.tsx` returns nothing unless `ctx.team` (BotBricks staff), but the school must sign in with its own Facebook.
+4. Ask the owner, then push to production.
+5. Vercel env: `WHATSAPP_ENABLED=on`, `WHATSAPP_APP_SECRET` (the **BotBricks** app's secret; the owner types it), `WHATSAPP_VERIFY_TOKEN`, `META_APP_ID`, `META_WA_SIGNUP_CONFIG_ID`, `WHATSAPP_GRAPH_VERSION=v27.0`.
+6. In Meta: webhook `https://botbricks.in/api/webhooks/whatsapp` (fields `messages`, `account_update`), Facebook Login for Business configuration (token expiry **Never**), then the app settings (privacy `https://botbricks.in/legal/privacy`, terms `/legal/terms`, data deletion `/legal/privacy`).
+7. Make API test calls (Meta can take 24 hours to count them). Testing the button needs a number that is not already on WhatsApp.
+8. Record two videos: sending a message from BotBricks; creating a template (WhatsApp Manager is allowed).
+9. Give reviewers a test login, then submit. A submission cannot be edited or cancelled while in review.
+
+### Rules
+- Do not click "Become a Tech Provider" or change anything on the live "edcruiter" Meta app, its templates or its number.
+- The owner reads and accepts Meta's terms and types all secrets and passwords. Ask before submitting or publishing.
+- Meta pages are opened in the owner's Chrome profile that holds the business's Meta login (the one named "Work").
