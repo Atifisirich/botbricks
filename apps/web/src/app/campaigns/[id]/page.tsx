@@ -19,6 +19,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   if (!progress) notFound();
   const status = progress.status;
   const canWrite = ctx.role !== "viewer";
+  const canExport = !!(await db.query("select exports_enabled from tenants where id=$1", [ctx.tenantId])).rows[0]?.exports_enabled;
   const maxAtOnce = await getPackMaxConcurrent(db, ctx.tenantId);
   const talking = Number((await db.query("select count(*)::int n from conversations where campaign_id=$1 and tenant_id=$2 and status in ('queued','in_progress')", [id, ctx.tenantId])).rows[0]?.n ?? 0);
   const Ctl = ({ action, label, cls }: { action: string; label: string; cls: string }) => (
@@ -28,6 +29,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
       subtitle={<><StatusBadge status={status} /> <span className="ml-2">Agent {c.agent_name} (v{c.agent_version}) · List {c.list_name}</span></>}
       actions={<>
         <Link className={btn} href={`/campaigns/${id}/dashboard`}>Dashboard</Link>
+        {canExport && !c.is_test && <a className={btnGhost} href={`/campaigns/counsellor-list?campaign=${id}`}>Counsellor call list (Excel)</a>}
         {canWrite && (status === "draft" || status === "scheduled") && <Ctl action="start" label="Start" cls={btn} />}
         {canWrite && status === "running" && <Ctl action="pause" label="Pause" cls={btnGhost} />}
         {canWrite && status === "paused" && <Ctl action="resume" label="Resume" cls={btn} />}
