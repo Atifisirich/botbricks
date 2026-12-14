@@ -28,7 +28,7 @@ export function requestedLanguage(text: string): string | undefined {
 /** Everyday Hindi and Telugu words, as they come out when the recogniser writes them in English letters. */
 const ROMAN: Record<string, RegExp> = {
   hi: /\b(hai|hain|kya|kyun|kyon|nahi|nahin|haan|bataiye|batao|boliye|bolo|samajh|samjha|samjhi|aap|aapka|kar|karo|raha|rahe|rahi|mein|mera|meri|mere|accha|achha|acha|theek|thik|bilkul|chahiye|kitna|kaise|kaun|kab|matlab|lekin|abhi)\b/gi,
-  te: /\b(andi|unnaru|unnaaru|unnadu|undi|ledu|ledhu|avunu|avnu|sare|cheppandi|chepandi|matladandi|pampeyandi|pampandi|emi|enti|ela|naaku|naku|meeru|mee|nenu|telidu|kaadu|kavali|vaddu|ippudu|ekkada|enduku|baagundi|cheyandi|cheyyandi|chestanu|chesthanu|vastanu|vasthanu|repu|ardham|telusu|pillalu|abbayi|ammayi|chaduvutunnadu|chaduvutundi|vaallu|vallu|peru|kaani|ante|cheptunnav|cheptunnaru|avvaledu|artham|ade|ide|adi|idi|anni|kuda|kooda|cheppu|pampiyandi|pampinchandi|okkate|chalu)\b/gi,
+  te: /\b(andi|unnaru|unnaaru|unnadu|undi|ledu|ledhu|avunu|avnu|sare|cheppandi|chepandi|matladandi|pampeyandi|pampandi|emi|enti|ela|naaku|naku|meeru|mee|nenu|telidu|kaadu|kavali|vaddu|ippudu|ekkada|enduku|baagundi|cheyandi|cheyyandi|chestanu|chesthanu|vastanu|vasthanu|repu|ardham|telusu|pillalu|abbayi|ammayi|chaduvutunnadu|chaduvutundi|vaallu|vallu|peru|kaani|ante|cheptunnav|cheptunnaru|avvaledu|artham|ade|ide|adi|idi|anni|kuda|kooda|cheppu|pampiyandi|pampinchandi|okkate|chalu|adigi|adugutanu|adugutha|cheptanu|cheptanandi|chepthanu|chepthanandi|chepta|cheptha|chesi|valla|lerandi|levandi|leda|memu|emo|choostaanu|chustanu|vadileseyandi|vadhileyandi|cheyoddu|entha)\b/gi,
 };
 /** Hindi or Telugu written in English letters: the language and how many of its everyday words the text has. */
 export function romanIndic(text: string): { lang: string; words: number } | undefined {
@@ -49,6 +49,14 @@ function withoutKnown(text: string, known: string[]): string {
 }
 const wordsOf = (t: string) => t.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w));
 const isLatin = (t: string) => !/[^\u0000-\u024f\s]/.test(t);
+
+/**
+ * Words only real English uses in passing. The recogniser often writes Telugu in English letters and calls it English
+ * ("Adigi cheptanandi valla daddy-ni" moved a call to English), so its label alone is not believed. Words Indians drop into
+ * their own language (call, send, school, daddy) and ones that are also Hindi or Telugu words (me, to, do) are not here.
+ */
+const ENGLISH_GRAMMAR = /\b(i|i'm|i'll|am|is|are|was|were|you|your|my|we|our|they|their|his|it|this|that|the|what|who|why|how|when|where|which|will|can|could|would|should|have|has|don't|can't|not|with|about|of|and|there|please)\b/i;
+const INDIC_LETTERS = /[\u0900-\u0d7f]/;
 
 /** The new language, or undefined to stay as we are. `detected` is the recogniser's code, e.g. "te-IN". */
 export function nextLanguage(allowed: string[], text: string, detected: string | undefined, known: string[] = [], asked?: string): string | undefined {
@@ -73,6 +81,7 @@ export function nextLanguage(allowed: string[], text: string, detected: string |
   // Hindi or Telugu letters: two words are a reply in that language ("ఆ అవును", "हाँ बोलिए"). English letters need a real sentence.
   const need = picking ? PICK_WORDS : latin ? MIN_WORDS + 1 : SHORT_WORDS;
   const code = !(latin && named) && words.length >= need ? detected?.slice(0, 2).toLowerCase() : undefined;
+  if (code === "en" && (INDIC_LETTERS.test(rest) || !ENGLISH_GRAMMAR.test(rest))) return undefined;
   return code && allowed.includes(code) ? code : undefined;
 }
 

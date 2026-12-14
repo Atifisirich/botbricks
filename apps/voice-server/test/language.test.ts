@@ -176,3 +176,15 @@ describe("no 'sare andi' after a mere 'cheppandi' (10 Dec)", () => {
     expect(dropAcknowledgement("నేను Priya ని.")).toBe("నేను Priya ని.");
   });
 });
+
+describe("Telugu written in English letters is not English", () => {
+  const all = ["te", "en", "hi"];
+  it("stays in Telugu, whatever the recogniser calls it", () => {
+    for (const t of ["Adigi cheptanandi valla daddy-ni.", "Ha e padena va.", "Mahesh Yadav Thare.", "Online-లా లేకపోతే అక్కడికి వచ్చా?"])
+      expect(nextLanguage(all, t, "en-IN"), t).not.toBe("en");
+  });
+  it("still moves to English for real English", () => {
+    for (const t of ["Who is this calling me?", "Please stay on the line.", "I stay in the old city."])
+      expect(nextLanguage(all, t, "en-IN"), t).toBe("en");
+  });
+});
