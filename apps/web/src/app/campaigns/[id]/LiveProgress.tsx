@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { formatInr } from "@botbricks/core";
 
 export interface ProgressData {
@@ -29,7 +30,7 @@ export default function LiveProgress({ id, initial }: { id: string; initial: Pro
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-6">
         <Stat k="Contacts to call" v={callable} /><Stat k="Waiting" v={p.pending} /><Stat k="Retry later" v={p.retry} /><Stat k="On a call" v={p.dialing} /><Stat k="Finished" v={p.done} /><Stat k="Skipped (do not contact)" v={p.skippedDnc} />
         <Stat k="Calls placed" v={p.callsPlaced} /><Stat k="Answered" v={p.answered} />
-        <div><dt className="text-slate-500">Spent so far</dt><dd className="text-lg font-semibold">{inr(p.spentPaise)} <span className="text-xs font-normal text-slate-500">excl. GST</span></dd></div>
+        <div><dt className="text-slate-500">Spent so far</dt><dd className="text-lg font-semibold"><Link href={`/billing/spend?campaign=${id}`} className="text-brand underline">{inr(p.spentPaise)}</Link> <span className="text-xs font-normal text-slate-500">excl. GST</span></dd></div>
       </dl>
     </section>
   );

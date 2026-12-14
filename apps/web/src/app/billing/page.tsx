@@ -80,6 +80,7 @@ export default async function BillingPage() {
         <h2 id="wallet" className="mb-2 text-lg font-medium">Wallet</h2>
         <div className="rounded-lg border bg-white p-4 shadow-sm">
           <div className="text-2xl font-semibold">{formatInr(ov.wallet.balancePaise)}</div>
+          {!(session.isTeam && !session.isPlatformAdmin) && <Link href="/billing/spend" className="text-sm font-medium text-brand underline">See where the money went</Link>}
           {low && <p className="text-sm text-red-700">Low balance. New calls stop at zero (running calls finish).</p>}
           <p className="text-xs text-slate-500">Calls are billed in 60-second pulses, rounded up. Wallet credit excludes GST; GST is added at payment.</p>
           <div className="mt-3 flex flex-wrap gap-2">
