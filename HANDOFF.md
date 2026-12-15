@@ -233,15 +233,42 @@ Branch `claude/epic-fermi-e96f8a` (commit `ff91394` and later). It is **not** me
 - No API test calls (all permissions show 0), no videos.
 
 ### To do, in order
-1. Merge production (`claude/funny-cannon-q7u6u3`) into the branch. One conflict: `apps/web/src/app/whatsapp/actions.ts`.
-2. Fix two data deletion gaps: `apps/web/src/lib/compliance/purge.ts` leaves the WhatsApp channel, token and threads; `packages/jobs/src/retention.ts` does not delete WhatsApp message text (`conversation_events`).
-3. Let a school's own admin see the Connect button. On production `WhatsAppSettings.tsx` returns nothing unless `ctx.team` (BotBricks staff), but the school must sign in with its own Facebook.
-4. Ask the owner, then push to production.
-5. Vercel env: `WHATSAPP_ENABLED=on`, `WHATSAPP_APP_SECRET` (the **BotBricks** app's secret; the owner types it), `WHATSAPP_VERIFY_TOKEN`, `META_APP_ID`, `META_WA_SIGNUP_CONFIG_ID`, `WHATSAPP_GRAPH_VERSION=v27.0`.
-6. In Meta: webhook `https://botbricks.in/api/webhooks/whatsapp` (fields `messages`, `account_update`), Facebook Login for Business configuration (token expiry **Never**), then the app settings (privacy `https://botbricks.in/legal/privacy`, terms `/legal/terms`, data deletion `/legal/privacy`).
-7. Make API test calls (Meta can take 24 hours to count them). Testing the button needs a number that is not already on WhatsApp.
-8. Record two videos: sending a message from BotBricks; creating a template (WhatsApp Manager is allowed).
-9. Give reviewers a test login, then submit. A submission cannot be edited or cancelled while in review.
+"Claude" means the assistant can do it; "Owner" means only the owner can.
+
+**Code**
+1. Claude: merge production (`claude/funny-cannon-q7u6u3`) into the branch. One conflict on 14 Dec: `apps/web/src/app/whatsapp/actions.ts`.
+2. Claude: fix two data deletion gaps: `apps/web/src/lib/compliance/purge.ts` leaves the WhatsApp channel, token and threads; `packages/jobs/src/retention.ts` does not delete WhatsApp message text (`conversation_events`).
+3. Claude: let a school's own admin see the Connect button. On production `WhatsAppSettings.tsx` returns nothing unless `ctx.team` (BotBricks staff), but the school must sign in with its own Facebook.
+4. Claude: typecheck, tests and build.
+5. Owner says yes, then Claude pushes to production.
+
+**Connect botbricks.in to Meta**
+6. Vercel env (Claude guides, owner types the secrets): `WHATSAPP_ENABLED=on`, `WHATSAPP_APP_SECRET` (the **BotBricks** app's secret), `WHATSAPP_VERIFY_TOKEN`, `META_APP_ID`, `META_WA_SIGNUP_CONFIG_ID`, `WHATSAPP_GRAPH_VERSION=v27.0`. Redeploy.
+7. Claude: webhook `https://botbricks.in/api/webhooks/whatsapp`, fields `messages` and `account_update`.
+8. Claude: Facebook Login for Business settings (allowed domain botbricks.in) and configuration, token expiry **Never**; its ID is `META_WA_SIGNUP_CONFIG_ID`.
+
+**App details on Meta**
+9. Claude: icon (1024x1024), category, app domain `botbricks.in`, privacy `https://botbricks.in/legal/privacy`, terms `https://botbricks.in/legal/terms`, data deletion `https://botbricks.in/legal/privacy`.
+10. Claude checks: on 5 Dec the legal pages had a "draft" banner (section 7A item 9). If still there, the owner gets them reviewed and it is removed.
+
+**Test**
+11. Owner: keep a spare phone number that is not on WhatsApp.
+12. Claude and owner: switch WhatsApp on for a test business, connect that number, send a message.
+13. Claude: make Meta's API test calls (Meta can take 24 hours to count them).
+
+**Submit**
+14. Owner records video 1: sending a message from BotBricks and receiving it on a phone.
+15. Owner records video 2: creating a message template (WhatsApp Manager is allowed).
+16. Claude writes the reviewer test instructions and finalises the answers (drafts in `docs/meta-tech-provider.md`).
+17. Owner creates the reviewers' test login.
+18. Owner checks everything, accepts Meta's terms and submits. A submission cannot be edited or cancelled while in review.
+
+**After submitting**
+- Wait for Meta (usually under a week). If something is rejected, fix it and resubmit.
+- Once approved, publish the app (make it live).
+- Each school connects its own number and adds its own payment method to WhatsApp.
+- Set real WhatsApp prices (the ones in the app are placeholders).
+- Complete Meta's yearly Data Use Checkup.
 
 ### Rules
 - Do not click "Become a Tech Provider" or change anything on the live "edcruiter" Meta app, its templates or its number.
