@@ -8,7 +8,7 @@ import { loadPeople } from "@/lib/dashboards/buckets";
 import { getCallDetail } from "@/lib/results/queries";
 import { dateTimeIst } from "@/lib/billing/format";
 import { correctResultAction, followUpAction } from "../../actions";
-import { Ticks } from "../../People";
+import { ChildrenLines, Ticks } from "../../People";
 import { listNote } from "../../Summary";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +41,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         <h2 className="card-title">Why they are in this list</h2>
         {note && <p className="mt-1 text-sm text-slate-700">{note.when}</p>}
         {p.said && <p className="mt-2 rounded-lg bg-slate-50 p-3 text-sm">Their words: &ldquo;{p.said}&rdquo;</p>}
+        <ChildrenLines person={p} />
         {note && <p className="mt-2 text-sm"><b>What to do:</b> {note.todo}</p>}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {bucket?.group !== "no" && !p.onDncList && <a className="btn-primary" href={`tel:${p.phone}`}>Call {p.phone}</a>}

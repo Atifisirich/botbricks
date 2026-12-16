@@ -24,8 +24,13 @@ export const calledPersonDetail = <T extends { key: string }>(details: T[]): T |
 export const placeholdersIn = (...texts: string[]): string[] => [...new Set(texts.flatMap(t => [...t.matchAll(PLACEHOLDER)].map(m => m[1]!)))];
 /** The same filling a real call does: an unknown or empty value becomes nothing. */
 export const fillPlaceholders = (text: string, vars: Record<string, string>) => text.replace(PLACEHOLDER, (_, k: string) => vars[k] ?? "");
+/**
+ * Placeholders worked out from another column on every call (see familyVars in @botbricks/core): {{children}} pairs each name in
+ * child_name with its class in stage, so the sheet only needs the child_name column.
+ */
+const FROM_COLUMN = (k: string): string => /^(children|child_count|child_[1-6])$/.test(k) ? "child_name" : /^stage_[1-6]$/.test(k) ? "stage" : k;
 /** Column placeholders (not filled automatically) used by an agent. */
-export const columnVarsIn = (...texts: string[]) => placeholdersIn(...texts).filter(k => !(BUILT_IN_VARS as readonly string[]).includes(k));
+export const columnVarsIn = (...texts: string[]) => [...new Set(placeholdersIn(...texts).filter(k => !(BUILT_IN_VARS as readonly string[]).includes(k)).map(FROM_COLUMN))];
 
 /** What the business wants to see after the calls. */
 export interface DashboardPlan { goal: string; breakdowns: string[] }

@@ -1,4 +1,4 @@
-import type { ImportRow } from "@botbricks/core";
+import { MAX_CHILDREN, familyColumns, familyOf, toE164IN, type Child, type ImportRow } from "@botbricks/core";
 import { UserError } from "../campaigns/common";
 
 export interface ColumnMapping {
@@ -78,16 +78,47 @@ export function normalizeTags(input: string | string[] | undefined | null): stri
  * Scripts and the dashboard read them as {{child_name}} and {{stage}}, listed in the same order.
  */
 export function joinSiblings(row: Record<string, string>): void {
-  const kids: { name: string; stage: string }[] = [];
-  for (let n = 1; n <= 6; n++) {
+  const kids: Child[] = [];
+  for (let n = 1; n <= MAX_CHILDREN; n++) {
     const name = row[`student_${n}`] || row[`child_${n}`];
     if (name) kids.push({ name, stage: row[`stage_${n}`] || row[`class_${n}`] || "" });
   }
-  if (!kids.length) return;
-  const names = kids.map(k => k.name);
-  if (!row.child_name) row.child_name = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]!;
-  const stages = kids.map(k => k.stage).filter(Boolean);
-  if (!row.stage && stages.length) row.stage = stages.join(", ");
+  if (!kids.length || row.child_name) return;
+  const cols = familyColumns(kids);
+  row.child_name = cols.child_name;
+  if (!row.stage && cols.stage) row.stage = cols.stage;
+}
+
+/**
+ * A sheet with one row per child repeats the parent's number. Those rows are one family: they become one contact with all the
+ * children (child_name and stage listed in the same order), instead of the later rows being skipped as repeated numbers.
+ * Rows with no child name are left alone, so ordinary repeated numbers are still caught. Returns the rows to import and how many
+ * rows were folded into an earlier one.
+ */
+export function mergeFamilies<T extends ImportRow>(rows: T[]): { rows: T[]; folded: number } {
+  const first = new Map<string, { row: T; kids: Child[] }>();
+  const out: T[] = [];
+  let folded = 0;
+  for (const r of rows) {
+    const vars = r as unknown as Record<string, string>;
+    const kids = familyOf(vars);
+    const key = toE164IN(r.phone ?? "") ?? "";
+    const seen = key && kids.length ? first.get(key) : undefined;
+    if (!seen) {
+      out.push(r);
+      if (key && kids.length && !first.has(key)) first.set(key, { row: r, kids });
+      continue;
+    }
+    for (const k of kids) if (seen.kids.length < MAX_CHILDREN && !seen.kids.some(s => s.name.toLowerCase() === k.name.toLowerCase())) seen.kids.push(k);
+    const target = seen.row as unknown as Record<string, string>;
+    // Fill what the first row left empty (a parent name on the second row, a branch, ...).
+    for (const [k, v] of Object.entries(vars)) if (k !== "__tags" && typeof v === "string" && v && !target[k]) target[k] = v;
+    const cols = familyColumns(seen.kids);
+    target.child_name = cols.child_name;
+    if (cols.stage) target.stage = cols.stage; else delete target.stage;
+    folded++;
+  }
+  return { rows: out, folded };
 }
 
 export interface MappedRow extends ImportRow { __tags: string }

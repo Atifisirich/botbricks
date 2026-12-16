@@ -5,8 +5,8 @@ import { useState } from "react";
 interface Mapping { name: string; phone: string; tags?: string; custom: Record<string, string> }
 interface Parsed { headers: string[]; total: number; truncated: boolean; sample: Record<string, string>[]; mapping: Mapping }
 interface Problem { row: number; name: string; phone: string; reason: string }
-interface Preview { total: number; willImport: number; invalid: number; duplicates: number; dnc: number; problems: Problem[] }
-interface Done { listId: string; imported: number; alreadyInList: number; invalid: number; duplicates: number; dnc: number; problems: Problem[] }
+interface Preview { total: number; willImport: number; invalid: number; duplicates: number; dnc: number; folded?: number; withSiblings?: number; problems: Problem[] }
+interface Done { listId: string; imported: number; alreadyInList: number; invalid: number; duplicates: number; dnc: number; folded?: number; withSiblings?: number; problems: Problem[] }
 
 const inputCls = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand";
 const btn = "inline-flex items-center justify-center rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50";
@@ -41,6 +41,7 @@ export default function ImportWizard({ lists, initialListId, branches = [], rest
       <h2 className="text-lg font-medium">Import finished</h2>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
         <li><b>{done.imported}</b> contacts imported</li>
+        {!!done.withSiblings && <li>{done.withSiblings} {done.withSiblings === 1 ? "parent has" : "parents have"} more than one child: one call covers all their children{done.folded ? ` (${done.folded} extra child ${done.folded === 1 ? "row was" : "rows were"} joined to their parent)` : ""}</li>}
         {done.alreadyInList > 0 && <li>{done.alreadyInList} were already in the list</li>}
         {done.invalid > 0 && <li>{done.invalid} skipped: missing name or invalid phone number</li>}
         {done.duplicates > 0 && <li>{done.duplicates} skipped: repeated number in the file</li>}
@@ -97,6 +98,7 @@ export default function ImportWizard({ lists, initialListId, branches = [], rest
           <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             <Stat n={preview.willImport} label="will be imported" good /><Stat n={preview.invalid} label="invalid (skipped)" /><Stat n={preview.duplicates} label="repeated numbers (skipped)" /><Stat n={preview.dnc} label="on do-not-contact (skipped)" />
           </div>
+          {!!preview.withSiblings && <p className="mt-2 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">{preview.withSiblings} {preview.withSiblings === 1 ? "parent has" : "parents have"} more than one child. Each parent gets one call about all their children{preview.folded ? `: ${preview.folded} extra child ${preview.folded === 1 ? "row was" : "rows were"} joined to the parent's first row` : ""}.</p>}
           <ProblemTable problems={preview.problems} />
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div><label className="mb-1 block text-sm font-medium" htmlFor="target">Add to</label>

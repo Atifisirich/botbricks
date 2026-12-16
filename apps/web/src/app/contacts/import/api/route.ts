@@ -35,13 +35,13 @@ export async function POST(req: Request) {
 
     if (intent === "preview") {
       const plan = await planImport(db, ctx.tenantId, rows);
-      return NextResponse.json({ total: rows.length, willImport: plan.valid.length, invalid: plan.invalid.length, duplicates: plan.duplicates.length, dnc: plan.dncBlocked.length,
+      return NextResponse.json({ total: rows.length, willImport: plan.valid.length, invalid: plan.invalid.length, duplicates: plan.duplicates.length, dnc: plan.dncBlocked.length, folded: plan.folded, withSiblings: plan.withSiblings,
         problems: [...plan.invalid, ...plan.duplicates].sort((a, b) => a.row - b.row).slice(0, LIMIT) });
     }
     if (intent === "import") {
       const listId = String(form.get("listId") ?? "") || undefined;
       const r = await importContacts(db, ctx, { listId, branchId: String(form.get("branchId") ?? "") || null, newListName: String(form.get("newListName") ?? ""), listTags: normalizeTags(String(form.get("listTags") ?? "")), contactTags: normalizeTags(String(form.get("contactTags") ?? "")), rows });
-      return NextResponse.json({ listId: r.listId, imported: r.imported, alreadyInList: r.alreadyInList, invalid: r.invalid.length, duplicates: r.duplicates.length, dnc: r.dncBlocked.length,
+      return NextResponse.json({ listId: r.listId, imported: r.imported, alreadyInList: r.alreadyInList, invalid: r.invalid.length, duplicates: r.duplicates.length, dnc: r.dncBlocked.length, folded: r.folded, withSiblings: r.withSiblings,
         problems: [...r.invalid, ...r.duplicates].sort((a, b) => a.row - b.row).slice(0, LIMIT) });
     }
     throw new UserError("Unknown step.");

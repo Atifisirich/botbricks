@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { allocateSlots, callLimitSql, canPlaceCall, filterDnc, isWithinWindow, type CampaignDemand } from "@botbricks/core";
+import { allocateSlots, callLimitSql, canPlaceCall, familyVars, filterDnc, isWithinWindow, type CampaignDemand } from "@botbricks/core";
 import type { VoiceProvider } from "@botbricks/channels";
 import { loadAgentSnapshot } from "./snapshot";
 
@@ -109,7 +109,8 @@ export async function dispatchTick(pool: Pool, provider: VoiceProvider, o: Dispa
     for (const a of claimed) {
       try {
         const { providerRef } = await provider.start({ tenantId: c.tenant_id, conversationId: a.conversationId, to: a.phone, fromNumber, agent: snapshot,
-          vars: { ...Object.fromEntries(Object.entries(a.custom ?? {}).map(([k, v]) => [k, String(v)])), contact_name: spokenName(a.name), name: spokenName(a.name), business_name: bizName,
+          // A parent with several children: {{children}} pairs each child with their class (see familyVars).
+          vars: { ...Object.fromEntries(Object.entries(a.custom ?? {}).map(([k, v]) => [k, String(v)])), ...familyVars(a.custom ?? {}), contact_name: spokenName(a.name), name: spokenName(a.name), business_name: bizName,
             // The person asked for this call: the agent says so instead of starting over as if they had never spoken.
             ...(/call.?back/i.test(a.last_outcome ?? "") ? { _callback: "yes" } : {}) } });
         await pool.query("update conversations set provider_ref=$2, status='in_progress' where id=$1", [a.conversationId, providerRef]);

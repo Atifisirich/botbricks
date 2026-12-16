@@ -3,6 +3,7 @@ import { useRef, useState, useTransition } from "react";
 import { FIELD_TYPES, FIELD_TYPE_LABELS, LANGUAGES, MAX_DURATION_MAX, MAX_DURATION_MIN, VOICEMAIL_LABELS, VOICEMAIL_MODES, columnVarsIn, fillPlaceholders, slugifyKey, type FieldType, type VoicemailMode } from "@/lib/agents/constants";
 import { saveAgentAction, voiceSampleAction, type SaveResult } from "../actions";
 import LibraryPicker from "./voice-library";
+import { familyVars } from "@botbricks/core/src/family";
 
 /** Said for languages the opening line is not written in. */
 const SAMPLE: Record<string, string> = {
@@ -157,7 +158,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
     setV(p => ({ ...p, outcomes: p.outcomes.map((o, j) => j === i ? name : o), resultRules: rules })); setRes(null);
   };
   const setRule = (name: string, patch: Partial<Rule>) => set("resultRules", { ...v.resultRules, [name]: { ...(v.resultRules[name] ?? NEW_RULE), ...patch } });
-  const previewVars = { ...(sampleContact?.custom ?? {}), ...examples, contact_name: sampleContact?.name ?? "Mrs. Rao", name: sampleContact?.name ?? "Mrs. Rao", business_name: businessName };
+  const previewVars = { ...(sampleContact?.custom ?? {}), ...examples, ...familyVars({ ...(sampleContact?.custom ?? {}), ...examples }), contact_name: sampleContact?.name ?? "Mrs. Rao", name: sampleContact?.name ?? "Mrs. Rao", business_name: businessName };
 
   const setField = (i: number, patch: Partial<FieldRow>) => set("fields", v.fields.map((f, j) => j === i ? { ...f, ...patch } : f));
   const save = () => start(async () => {

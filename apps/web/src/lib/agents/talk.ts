@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { callToken, plivoPipelineConfig, signedHeaders, type CallContext } from "@botbricks/channels";
 import { loadAgentSnapshot, TEST_MAX_SECONDS } from "@botbricks/jobs";
+import { familyVars } from "@botbricks/core";
 import { pool } from "../db";
 import { AppError, assertCanWrite } from "./schema";
 import type { Ctx } from "./store";
@@ -27,7 +28,7 @@ export async function startBrowserTalk(ctx: Ctx, input: { agentId: string; vars:
   const businessName = (await pool.query<{ name: string }>("select name from tenants where id=$1", [ctx.tenantId])).rows[0]?.name ?? "the business";
   const vars: Record<string, string> = Object.fromEntries(Object.entries(input.vars).map(([k, v]): [string, string] => [k.slice(0, 60), String(v).slice(0, 200)]).filter(([k]) => /^\w+$/.test(k)));
   const conversationId = `talk-${randomUUID()}`;
-  const talk: CallContext = { tenantId: ctx.tenantId, conversationId, to: "browser", agent: snapshot, vars: { ...vars, business_name: vars.business_name || businessName }, businessName, recording: false, browser: true };
+  const talk: CallContext = { tenantId: ctx.tenantId, conversationId, to: "browser", agent: snapshot, vars: { ...vars, ...familyVars(vars), business_name: vars.business_name || businessName }, businessName, recording: false, browser: true };
   const body = JSON.stringify(talk);
   const base = cfg.voiceServerUrl.replace(/\/$/, "");
   const r = await fetchImpl(`${base}/internal/calls`, { method: "POST", headers: signedHeaders(cfg.webhookSecret, body), body }).catch(() => null);

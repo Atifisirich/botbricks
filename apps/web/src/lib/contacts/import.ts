@@ -1,6 +1,6 @@
-import { filterDnc, normalizeImport, toE164IN } from "@botbricks/core";
+import { familyOf, filterDnc, normalizeImport, toE164IN } from "@botbricks/core";
 import { UserError, assertWrite, audit, tx, type Ctx, type Db, type Q } from "../campaigns/common";
-import { normalizeTags, type MappedRow } from "./mapping";
+import { mergeFamilies, normalizeTags, type MappedRow } from "./mapping";
 import { listAccessible, resolveListBranch } from "./lists";
 
 export interface SkippedRow { row: number; name: string; phone: string; reason: string }
@@ -10,6 +10,10 @@ export interface ImportPlan {
   invalid: SkippedRow[];
   duplicates: SkippedRow[];
   dncBlocked: SkippedRow[];
+  /** rows that were another child of a parent already in the file, added to that parent's contact */
+  folded: number;
+  /** contacts that will be called about more than one child */
+  withSiblings: number;
 }
 
 const REASONS: Record<string, string> = {
@@ -28,7 +32,9 @@ export async function loadDncSets(db: Q, tenantId: string) {
  */
 export function planImportRows(rows: MappedRow[], dnc: { tenant: Set<string>; global: Set<string> }): ImportPlan {
   const index = new Map<MappedRow, number>(rows.map((r, i) => [r, i + 2]));
-  const res = normalizeImport(rows);
+  // One row per child: the same parent's rows become one family before repeated numbers are looked for.
+  const families = mergeFamilies(rows);
+  const res = normalizeImport(families.rows);
   const skip = (row: MappedRow, reason: string): SkippedRow => ({ row: index.get(row) ?? 0, name: row.name, phone: row.phone, reason });
   const { allowed, blocked } = filterDnc(res.valid, dnc.tenant, dnc.global);
   return {
@@ -36,6 +42,8 @@ export function planImportRows(rows: MappedRow[], dnc: { tenant: Set<string>; gl
     invalid: res.invalid.map(i => skip(i.row, REASONS[i.reason] ?? i.reason)),
     duplicates: res.duplicates.map(d => skip(d, "Same number appears earlier in the file")),
     dncBlocked: blocked.map(b => ({ row: 0, name: b.name, phone: b.phone, reason: "On a do-not-contact list" })),
+    folded: families.folded,
+    withSiblings: (allowed as MappedRow[]).filter(r => familyOf(r as unknown as Record<string, string>).length > 1).length,
   };
 }
 
@@ -45,7 +53,7 @@ export async function planImport(db: Q, tenantId: string, rows: MappedRow[]): Pr
 
 export interface ImportSummary {
   listId: string; imported: number; alreadyInList: number;
-  invalid: SkippedRow[]; duplicates: SkippedRow[]; dncBlocked: SkippedRow[];
+  invalid: SkippedRow[]; duplicates: SkippedRow[]; dncBlocked: SkippedRow[]; folded: number; withSiblings: number;
 }
 export interface ImportInput { listId?: string; newListName?: string; branchId?: string | null; listTags?: string[]; contactTags?: string[]; rows: MappedRow[] }
 
@@ -85,8 +93,8 @@ export async function importContacts(db: Db, ctx: Ctx, input: ImportInput): Prom
       imported += r.rowCount ?? 0;
     }
     const alreadyInList = plan.valid.length - imported;
-    await audit(c, ctx, "contacts.import", "contact_list", listId, { imported, invalid: plan.invalid.length, duplicates: plan.duplicates.length, dnc: plan.dncBlocked.length, alreadyInList });
-    return { listId: listId!, imported, alreadyInList, invalid: plan.invalid, duplicates: plan.duplicates, dncBlocked: plan.dncBlocked };
+    await audit(c, ctx, "contacts.import", "contact_list", listId, { imported, invalid: plan.invalid.length, duplicates: plan.duplicates.length, dnc: plan.dncBlocked.length, alreadyInList, folded: plan.folded, withSiblings: plan.withSiblings });
+    return { listId: listId!, imported, alreadyInList, invalid: plan.invalid, duplicates: plan.duplicates, dncBlocked: plan.dncBlocked, folded: plan.folded, withSiblings: plan.withSiblings };
   });
 }
 

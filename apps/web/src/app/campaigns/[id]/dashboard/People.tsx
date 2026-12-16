@@ -8,6 +8,7 @@ import type { Board } from "@/lib/dashboards/board";
 import type { ResultRule } from "@botbricks/channels";
 import { listNote } from "./Summary";
 import { UNCLEAR as UNCLEAR_LABEL } from "@botbricks/channels";
+import { familyOf } from "@botbricks/core";
 
 const PAGE = 25;
 // Side by side on a wide screen, two to a row on a phone.
@@ -346,6 +347,7 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
                   </p>
                   {board.splits.length > 0 && b?.group === "act" && <p className="mt-1 break-words text-sm text-slate-600">{board.splits.map(s => `${s.label}: ${p.values[s.key] ?? "Not known"}`).join(", ")}</p>}
                   {board.row.length > 0 && (() => { const shown = p.answers.filter(a => a.key && board.row.includes(a.key)); return shown.length ? <p className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-slate-800">{shown.map(a => <span key={a.key}><span className="text-slate-500">{a.label}:</span> {a.value}</span>)}</p> : null; })()}
+                  <ChildrenLines person={p} />
                   {p.why && <p className="mt-1 break-words text-sm font-medium text-slate-700">Why here: {p.why}</p>}
                   {p.said ? <p className="mt-1 break-words text-sm text-slate-800">They said: &ldquo;{p.said}&rdquo;</p>
                     : p.summary ? <p className="mt-1 break-words text-sm text-slate-700">{p.summary}</p> : null}
@@ -396,6 +398,31 @@ export function PeopleList({ base, campaignId, board, filter, buckets, facets, o
         </nav>)}
     </section>
   );
+}
+
+const HAPPY_TONE: Record<string, string> = { Yes: "bg-green-50 text-green-800 ring-green-200", Somewhat: "bg-amber-50 text-amber-800 ring-amber-200", No: "bg-red-50 text-red-800 ring-red-200" };
+/**
+ * A parent called about several children: one line per child, with what the parent said about that child, so the Principal sees
+ * exactly which child needs attention. The rating and updates stay one answer for the family.
+ */
+export function ChildrenLines({ person }: { person: Person }) {
+  const kids = familyOf(person.details);
+  const said = (i: number) => ({ happy: person.values[`child${i + 1}_happy`], notes: person.values[`child${i + 1}_notes`] });
+  if (kids.length < 2 || !kids.some((_, i) => said(i).happy || said(i).notes)) return null;
+  return (
+    <ul aria-label={`Children of ${person.name}`} className="mt-2 space-y-1 rounded-lg bg-slate-50 p-2 text-sm">
+      {kids.map((k, i) => {
+        const { happy, notes } = said(i);
+        return (
+          <li key={`${k.name}-${i}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="font-medium text-slate-800">{k.name}</span>
+            {k.stage && <span className="text-xs text-slate-500">{k.stage}</span>}
+            {happy ? <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${HAPPY_TONE[happy] ?? "bg-white text-slate-700 ring-slate-200"}`}>{happy === "Yes" ? "Happy" : happy === "No" ? "Not happy" : "Somewhat happy"}</span>
+              : <span className="text-xs text-slate-500">Not asked</span>}
+            {notes && <span className="min-w-0 break-words text-slate-700">{notes}</span>}
+          </li>);
+      })}
+    </ul>);
 }
 
 /** The staff ticks, e.g. "Link sent". Pressing a ticked one takes it off. */
