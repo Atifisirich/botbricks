@@ -1,6 +1,6 @@
 /** "Hear it" in the agent builder: the voice and settings a call would use for one language, made by the voice server. */
 import { allowedLanguageVoices, parseLibraryVoice, plivoEngineVoice, plivoPipelineConfig, previewVoice, sarvamEngineVoice, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage, voiceLibrary, type LibraryVoiceInfo, type VoicePreview } from "@botbricks/channels";
-import { femaleTeluguAllowed, premiumFor, voiceEngineFor } from "@botbricks/jobs";
+import { agentEngine, femaleTeluguAllowed, premiumFor, voiceEngineFor } from "@botbricks/jobs";
 import { pool } from "../db";
 import { AppError, assertCanWrite, LANGUAGES } from "./schema";
 import type { Ctx } from "./store";
@@ -12,6 +12,8 @@ export interface PreviewInput {
   voiceId: string; languageVoices?: Record<string, string>; languages: string[]; language: string; text: string; tune?: VoicePreview["tune"]; phone: boolean;
   /** A Cartesia or Inworld library voice to try before choosing it. */
   speaker?: string;
+  /** The Standard tab chosen in the builder (Standard 1 Plivo, Standard 2 Sarvam), saved or not. */
+  voiceEngine?: string;
 }
 
 /** The whole voice library of a premium company this business has, for the agent builder's voice browser. */
@@ -40,7 +42,7 @@ export async function voiceSample(ctx: Ctx, input: PreviewInput, send: typeof pr
 
   const chosen = input.voiceId && input.voiceId !== SARVAM_DEFAULT_VOICE_ID ? input.voiceId : undefined;
   const languages = input.languages.filter(l => codes.includes(l));
-  const engine = await voiceEngineFor(pool, ctx.tenantId);
+  const engine = agentEngine(input.voiceEngine) ?? await voiceEngineFor(pool, ctx.tenantId);
   const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, languages) : plivoEngineVoice(chosen, languages);
   const premium = await premiumFor(pool, ctx.tenantId);
   // A voice being tried in the voice library, before it is chosen: only from a company this business has.

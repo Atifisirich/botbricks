@@ -232,10 +232,13 @@ export async function saveAgent(ctx: Ctx, agentId: string, raw: AgentInput): Pro
     if (a.status === "archived") throw new AppError("This agent is archived and cannot be edited.");
     if (raw.baseStamp && raw.baseStamp !== await currentStamp(c, ctx.tenantId, agentId)) throw new AppError("This agent was changed after you opened this page. Your change was not saved, so nothing newer was undone. Reload the page, then make your change again.", "validation");
     const n = normalizeAgentInput(raw, { businessName: await businessName(c, ctx.tenantId), providerLanguages: langs });
-    // Cartesia and Inworld have their own female Telugu voices, so that permission (about Plivo's missing one) does not apply to them.
-    if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && !/^(cartesia|inworld):/.test(n.config.voiceId ?? "") && (await voiceEngineFor(c, ctx.tenantId)) !== "sarvam" && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose a male voice, or untick Telugu.");
     // The form does not send the dashboard plan, the result logic or the proof flags, so saving the form must not wipe them.
     const before = (await q<{ config: AgentConfig }>(c, "select config from agent_versions where agent_id=$1 and tenant_id=$2 and version=$3", [agentId, ctx.tenantId, a.current_version]))[0]?.config;
+    // The assistant's saves do not send Standard 1 or 2, so the agent keeps the one chosen before.
+    if (!n.config.voiceEngine && before?.voiceEngine) n.config.voiceEngine = before.voiceEngine;
+    const engine = n.config.voiceEngine ?? await voiceEngineFor(c, ctx.tenantId);
+    // Cartesia and Inworld have their own female Telugu voices, so that permission (about Plivo's missing one) does not apply to them.
+    if (needsFemaleTelugu(n.config.voiceId, n.config.languages) && !/^(cartesia|inworld):/.test(n.config.voiceId ?? "") && engine !== "sarvam" && !(await femaleTeluguAllowed(c, ctx.tenantId))) throw new AppError("Female Telugu voices are not switched on for your account. Choose a male voice, or untick Telugu.");
     if (raw.dashboard === undefined && before?.dashboard) n.config.dashboard = before.dashboard;
     if (before?.resultLogic) n.config.resultLogic = before.resultLogic;
     const proofKeys = new Set((before?.fields ?? []).filter(f => f.proof).map(f => f.key));

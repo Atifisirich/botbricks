@@ -21,6 +21,8 @@ export interface BuilderInitial {
   name: string; job: string; description: string; voiceId: string; languages: string[]; openingLine: string; instructions: string; overview: string; style: string; rules: string; knowledgeText: string;
   voiceTuning: Tuning;
   languageVoices: Record<string, string>;
+  /** Standard 1 (Plivo) or Standard 2 (Sarvam); unset follows the business's setting. */
+  voiceEngine?: "plivo" | "sarvam";
   details: Detail[]; resultRules: Record<string, Rule>;
   fields: FieldRow[]; outcomes: string[]; transferNumber: string; voicemail: VoicemailMode; maxDurationSec: number;
   /** What this page was opened on; saving is refused once the agent has changed since. */
@@ -68,24 +70,27 @@ function InsertBar({ details, columns, onPick }: { details: Detail[]; columns: s
   );
 }
 
-export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, voicePlans, voiceEngine, voiceOptions, contactColumns, sampleContact }:
+type Plans = { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> } | null;
+export default function BuilderForm({ agentId, initial, voices, providerLanguages, readOnly, isLive, businessName, voicePlans, voiceEngine, femaleTelugu, voiceOptions, contactColumns, sampleContact }:
   { agentId: string; initial: BuilderInitial; voices: VoiceOption[]; providerLanguages: string[]; readOnly: boolean; isLive: boolean; businessName: string;
-    voicePlans: { withTelugu: Record<string, Record<string, string>>; without: Record<string, Record<string, string>> } | null; voiceEngine?: "plivo" | "sarvam"; voiceOptions?: Record<string, LanguageVoiceOption[]> | null; contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
+    voicePlans: { plivo: Plans; sarvam: Plans }; voiceEngine?: "plivo" | "sarvam"; femaleTelugu?: boolean; voiceOptions?: Record<string, LanguageVoiceOption[]> | null; contactColumns: string[]; sampleContact: { name: string; custom: Record<string, string> } | null }) {
   const [v, setV] = useState<BuilderInitial>(initial);
   const [res, setRes] = useState<SaveResult | null>(null);
   const [pending, start] = useTransition();
   const audio = useRef<HTMLAudioElement>(null);
   const set = <K extends keyof BuilderInitial>(k: K, val: BuilderInitial[K]) => { setV(p => ({ ...p, [k]: val })); setRes(null); };
   const voice = voices.find(x => x.id === v.voiceId);
-  const plan = voicePlans?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
-  const sarvamVoice = voiceEngine === "sarvam" || v.voiceId.startsWith("multi:") || v.voiceId.startsWith("set:");
+  // Standard 1 is Plivo, Standard 2 Sarvam: the agent's own choice, else the business's setting.
+  const standard: "plivo" | "sarvam" = v.voiceEngine ?? voiceEngine ?? "plivo";
+  const plan = voicePlans[standard]?.[v.languages.includes("te") ? "withTelugu" : "without"][v.voiceId];
+  const sarvamVoice = standard === "sarvam" || v.voiceId.startsWith("multi:") || v.voiceId.startsWith("set:");
   const tune = (k: keyof Sliders) => (n: number | undefined) => set("voiceTuning", { ...v.voiceTuning, [k]: n });
   const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(""), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
   const mixed = new Set(v.languages.map(l => voiceOptions?.[l]?.find(o => o.id === v.languageVoices[l])?.gender).filter(Boolean)).size > 1;
-  // Standard, then Premium 1 (ElevenLabs), 2 (Cartesia) and 3 (Inworld), as far as the platform owner has given this
-  // business each one. Which company Standard is (Sarvam or Plivo) is the business's voice engine. Voices are never mixed
-  // across companies, except that Plivo has no female Telugu voice, so Sarvam's fills that one gap.
+  // Standard 1 (Plivo), Standard 2 (Sarvam), then Premium 1 (ElevenLabs), 2 (Cartesia) and 3 (Inworld), as far as the
+  // platform owner has given this business each premium. Voices are never mixed across companies, except that Plivo has
+  // no female Telugu voice, so Sarvam's fills that one gap where the business has that permission.
   type Premium = "eleven" | "cartesia" | "inworld";
   type Provider = "sarvam" | "plivo" | Premium;
   const PREMIUM_TABS: [Premium, string][] = [["eleven", "Premium 1"], ["cartesia", "Premium 2"], ["inworld", "Premium 3"]];
@@ -94,7 +99,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const isEleven = (id?: string) => companyOf(id) === "eleven";
   const isKoyal = (id?: string) => !!id?.startsWith("koyal:");
   const isPremTab = (p: Provider): p is Premium => p !== "sarvam" && p !== "plivo";
-  const standard: Provider = voiceEngine === "sarvam" ? "sarvam" : "plivo";
+  const STANDARD_TABS: ["plivo" | "sarvam", string][] = [["plivo", "Standard 1"], ["sarvam", "Standard 2"]];
   // Only the premiums this business has are offered.
   const premiumTabs = PREMIUM_TABS.filter(([c]) => Object.values(voiceOptions ?? {}).some(opts => opts.some(o => companyOf(o.id) === c)));
   // A Cartesia or Inworld main voice decides the tab too: it can be chosen with no per-language voice at all.
@@ -104,12 +109,16 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   // ElevenLabs voices each speak every language, so one is chosen for all; Cartesia and Inworld have a voice per language.
   const oneForAll = provider === "eleven";
   const fits = (p: Provider, l: string, o: LanguageVoiceOption) =>
-    isPremTab(p) ? companyOf(o.id) === p : p === "plivo" ? isKoyal(o.id) || (l === "te" && !isPrem(o.id) && o.gender === "female") : !isPrem(o.id) && !isKoyal(o.id);
+    isPremTab(p) ? companyOf(o.id) === p
+      // Plivo has no female Telugu voice: there, a Sarvam one or a Plivo voice reading Telugu, only with the permission.
+      : p === "plivo" ? (l === "te" && o.gender === "female" ? !!femaleTelugu && !isPrem(o.id) : isKoyal(o.id))
+      : !isPrem(o.id) && !isKoyal(o.id);
   const elevenChoices = (voiceOptions?.[v.languages[0] ?? "en"] ?? []).filter(o => isEleven(o.id) && v.languages.every(l => voiceOptions?.[l]?.some(x => x.id === o.id)));
   const elevenPicked = v.languages.map(l => v.languageVoices[l]).find(isEleven);
   const elevenMissing = oneForAll && elevenPicked ? v.languages.filter(l => v.languageVoices[l] !== elevenPicked) : [];
   const chooseProvider = (p: Provider) => {
     setProvider(p);
+    if (p === "plivo" || p === "sarvam") set("voiceEngine", p);
     // A Cartesia or Inworld main voice belongs to its tab: leaving it for another company or Standard drops it.
     // "sarvam-default" is the automatic voice (same gender in every language), so the agent is never left without one.
     if (isLibraryMain(v.voiceId) && companyOf(v.voiceId) !== p) set("voiceId", "sarvam-default");
@@ -132,7 +141,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const hear = async (heard: string) => {
     setHearing(heard); setHearError("");
     const text = heard === v.languages[0] && v.openingLine.trim() ? fillPlaceholders(v.openingLine, previewVars) : SAMPLE[heard] ?? SAMPLE.en!;
-    const r = await voiceSampleAction({ voiceId: v.voiceId, languageVoices: v.languageVoices, languages: v.languages, language: heard, text, tune: v.voiceTuning, phone: onPhone }).catch(() => ({ ok: false as const, message: "We could not make that sample just now. Please try again." }));
+    const r = await voiceSampleAction({ voiceId: v.voiceId, languageVoices: v.languageVoices, languages: v.languages, language: heard, text, tune: v.voiceTuning, phone: onPhone, voiceEngine: standard }).catch(() => ({ ok: false as const, message: "We could not make that sample just now. Please try again." }));
     setHearing("");
     if (!r.ok) { setHearError(r.message); return; }
     if (audio.current) { audio.current.src = r.audio; void audio.current.play().catch(() => setHearError("Your browser blocked the sound. Press Hear it again.")); }
@@ -164,7 +173,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const save = () => start(async () => {
     const r = await saveAgentAction(agentId, {
       name: v.name, job: v.job, description: v.description, voiceId: v.voiceId, languages: v.languages as never, openingLine: v.openingLine, instructions: v.instructions,
-      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, languageVoices: v.languageVoices, knowledgeText: v.knowledgeText, outcomes: v.outcomes.map(o => o.trim()).filter(Boolean), details: v.details.filter(d => d.label.trim()), resultRules: v.resultRules, transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec, baseStamp: v.baseStamp,
+      overview: v.overview, style: v.style, rules: v.rules, voiceTuning: v.voiceTuning, languageVoices: v.languageVoices, voiceEngine: v.voiceEngine, knowledgeText: v.knowledgeText, outcomes: v.outcomes.map(o => o.trim()).filter(Boolean), details: v.details.filter(d => d.label.trim()), resultRules: v.resultRules, transferNumber: v.transferNumber, voicemail: v.voicemail, maxDurationSec: v.maxDurationSec, baseStamp: v.baseStamp,
       fields: v.fields.map(f => ({ key: f.key, label: f.label, type: f.type, options: f.type === "choice" ? (f.options ?? []).filter(o => o.trim()) : undefined, required: f.required })),
     });
     setRes(r);
@@ -191,11 +200,12 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 <fieldset>
                   <legend className={label}>Voice type</legend>
                   <div className="mt-1 inline-flex rounded-md border border-slate-300 p-0.5" role="radiogroup">
-                    {([[standard, "Standard"], ...premiumTabs] as [Provider, string][]).map(([k, t]) => (
+                    {([...STANDARD_TABS, ...premiumTabs] as [Provider, string][]).map(([k, t]) => (
                       <button key={k} type="button" role="radio" aria-checked={provider === k} onClick={() => chooseProvider(k)}
                         className={`rounded px-3 py-1.5 text-sm ${provider === k ? "bg-brand text-white" : "text-slate-700 hover:bg-slate-50"}`}>{t}</button>
                     ))}
                   </div>
+                  {!isPremTab(provider) && <p className="mt-1 text-xs text-slate-500">{provider === "plivo" ? "Standard 1: Plivo voices, one per language. The lowest cost." : "Standard 2: Sarvam voices, including female Telugu. Costs a little more than Standard 1."}</p>}
                 </fieldset>
                 {oneForAll ? (
                   <div>

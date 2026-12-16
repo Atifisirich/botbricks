@@ -38,6 +38,9 @@ export async function voiceEngineFor(db: Q, tenantId: string): Promise<VoiceEngi
   return (of(voiceEngineKey(tenantId)) ?? of(VOICE_ENGINE_DEFAULT_KEY)) === "sarvam" ? "sarvam" : "plivo";
 }
 
+/** The Standard voice company an agent chose itself (Standard 1 Plivo, Standard 2 Sarvam), or undefined to follow the business. */
+export const agentEngine = (v: unknown): VoiceEngine | undefined => (v === "plivo" || v === "sarvam" ? v : undefined);
+
 /** Build the immutable agent snapshot a campaign runs with (agent_versions.config + collect_fields + knowledge). */
 export async function loadAgentSnapshot(db: Q, agentId: string, version: number): Promise<AgentSnapshot> {
   const a = (await db.query("select a.id, a.name, a.tenant_id, v.config from agents a join agent_versions v on v.agent_id=a.id and v.version=$2 where a.id=$1", [agentId, version])).rows[0];
@@ -53,7 +56,8 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   const latest = (await db.query("select v.config->'resultRules' as rules from agents a join agent_versions v on v.agent_id=a.id and v.version=a.current_version where a.id=$1", [agentId])).rows[0]?.rules;
   // The voice engine is read at dial time, not pinned in the version, so a super admin's switch applies from the next call.
   // On Sarvam the female Telugu permission does not apply: the admin chose Sarvam for everything.
-  const sarvam = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" && (await voiceEngineFor(db, a.tenant_id)) === "sarvam";
+  // An agent that chose Standard 1 (Plivo) or Standard 2 (Sarvam) uses that; otherwise the business's engine.
+  const sarvam = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" && (agentEngine(c.voiceEngine) ?? await voiceEngineFor(db, a.tenant_id)) === "sarvam";
   // Switched off after the agent was saved: calls go back to the automatic voice.
   const femaleTelugu = !sarvam && (await femaleTeluguAllowed(db, a.tenant_id));
   const pipeline = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline";

@@ -43,7 +43,10 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const engine = await voiceEngineFor(pool, s.tenantId);
   const femaleTelugu = await femaleTeluguAllowed(pool, s.tenantId);
   const premium = await premiumFor(pool, s.tenantId);
-  const voiceOptions = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" ? Object.fromEntries(LANGUAGES.map(l => [l.code, languageVoiceOptions(l.code, engine, femaleTelugu, premium)])) : null;
+  // Every Standard voice of both companies (Sarvam's female Telugu included); the builder keeps each to its own tab
+  // and leaves out Plivo-side female Telugu unless the business has that permission.
+  const voiceOptions = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" ? Object.fromEntries(LANGUAGES.map(l => [l.code, languageVoiceOptions(l.code, "sarvam", femaleTelugu, premium)])) : null;
+  const planLangs = LANGUAGES.filter(l => l.code !== "ur").map(l => l.code);
   const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
   const c = agent.config;
   const initial: BuilderInitial = {
@@ -51,7 +54,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
     overview: c.overview ?? "", style: c.style ?? "", rules: c.rules ?? "",
     // Older agents have no saved details: suggest the ones their script already uses.
     details: c.details ?? columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "").map(k => ({ key: k, label: k.replaceAll("_", " "), example: vars.sample?.custom[k] ?? "" })),
-    resultRules: Object.fromEntries(c.outcomes.map(o => { const r = ruleFor(o, c.resultRules); return [o, { group: r.group, when: r.when, notWhen: r.notWhen ?? "", proof: r.proof }]; })), voiceTuning: c.voiceTuning ?? {}, languageVoices: c.languageVoices ?? {}, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
+    resultRules: Object.fromEntries(c.outcomes.map(o => { const r = ruleFor(o, c.resultRules); return [o, { group: r.group, when: r.when, notWhen: r.notWhen ?? "", proof: r.proof }]; })), voiceTuning: c.voiceTuning ?? {}, languageVoices: c.languageVoices ?? {}, voiceEngine: c.voiceEngine, knowledgeText: agent.knowledgeText, fields: agent.fields.map(f => ({ ...f, required: !!f.required })), outcomes: c.outcomes, transferNumber: c.transferNumber ?? "", voicemail: c.voicemail, maxDurationSec: c.maxDurationSec,
     baseStamp: agent.stamp,
   };
   // Anything the builder shows has changed (a saved suggestion, say), so it must start again from the saved values.
@@ -93,7 +96,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
 
       <AgentTabs initial={tab}>
         <div>
-          <BuilderForm key={revision} agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={voicePlans(voices, LANGUAGES.filter(l => l.code !== "ur").map(l => l.code), engine)} voiceEngine={engine} voiceOptions={voiceOptions} contactColumns={vars.columns} sampleContact={vars.sample} />
+          <BuilderForm key={revision} agentId={agent.id} initial={initial} voices={voices} providerLanguages={langs} readOnly={readOnly} isLive={isLive} businessName={tenant[0]?.name ?? ""} voicePlans={{ plivo: voicePlans(voices, planLangs, "plivo"), sarvam: voicePlans(voices, planLangs, "sarvam") }} voiceEngine={engine} femaleTelugu={femaleTelugu} voiceOptions={voiceOptions} contactColumns={vars.columns} sampleContact={vars.sample} />
         </div>
 
         <section data-pane="script" className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">

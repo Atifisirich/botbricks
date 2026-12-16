@@ -58,6 +58,8 @@ export const agentInputSchema = z.object({
   rules: optionalText(3000, "Always and never"),
   knowledgeText: optionalText(200_000, "Knowledge base text"),
   languageVoices: z.record(z.string(), z.string().max(200)).default({}),
+  /** Which company speaks the Standard voices: Standard 1 is Plivo, Standard 2 Sarvam. Unset follows the business's setting. */
+  voiceEngine: z.enum(["plivo", "sarvam"]).optional(),
   voiceTuning: z.object({
     pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1), streaming: z.boolean(), smartTurns: z.boolean(),
   }).partial().default({}),
@@ -81,6 +83,8 @@ export interface AgentConfig {
   overview?: string; style?: string; rules?: string;
   /** Only the settings moved away from the voice's own. */
   languageVoices?: Record<string, string>;
+  /** Standard 1 (Plivo) or Standard 2 (Sarvam). Unset follows the business's voice engine. */
+  voiceEngine?: "plivo" | "sarvam";
   voiceTuning?: { pace?: number; volume?: number; pitch?: number; expressiveness?: number; streaming?: boolean; smartTurns?: boolean };
   outcomes: string[]; transferNumber?: string; voicemail: (typeof VOICEMAIL_MODES)[number]; maxDurationSec: number;
   fields: FieldInput[];
@@ -157,6 +161,7 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
       job: d.job, voiceId: mainVoiceOf(d.voiceId, d.languageVoices, d.languages), languages: [...new Set(d.languages)],
       languageVoices: Object.fromEntries(Object.entries(d.languageVoices).filter(([l, id]) => id && d.languages.includes(l as never))), openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true, d.instructions),
       ...(d.dashboard ? { dashboard: d.dashboard } : {}),
+      ...(d.voiceEngine ? { voiceEngine: d.voiceEngine } : {}),
       instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields, details: d.details,
       // A rule with nothing written in it falls back to the standard one.
       resultRules: Object.fromEntries(outcomes.flatMap(o => d.resultRules[o]?.when ? [[o, d.resultRules[o]!]] : [])),
