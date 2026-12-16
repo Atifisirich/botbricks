@@ -79,6 +79,8 @@ export function createVoiceServer(d: ServerDeps) {
     if (entry.finalized) return;
     entry.finalized = true;
     sessions.delete(entry.ctx.conversationId);
+    // A practice talk in the builder is not a call: nothing to report back, only what it cost, in the log.
+    if (entry.ctx.browser) { log("browser talk ended", { tenant: entry.ctx.tenantId, agent: entry.ctx.agent.agentId, seconds: end.result.usage.rawSeconds, costPaise: end.result.usage.providerCostPaise }); return; }
     const result = entry.recordingUrl ? { ...end.result, recordingUrl: entry.recordingUrl } : end.result;
     await deliver({ type: "call.ended", conversationId: entry.ctx.conversationId, result, doNotContact: end.doNotContact });
   };
@@ -183,9 +185,12 @@ export function createVoiceServer(d: ServerDeps) {
   http.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://x");
     const id = url.searchParams.get("c"), tok = url.searchParams.get("t") ?? "";
-    // The token is required: without it nobody can open a stream onto a call.
-    if (url.pathname !== "/ws" || !id || !callTokenValid(d.secret, id, tok) || !registry.get(id)) { socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n"); socket.destroy(); return; }
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, id));
+    // The token is required: without it nobody can open a stream onto a call. A browser talk only on its own path, and
+    // a phone call never on that one.
+    const entry = id && callTokenValid(d.secret, id, tok) ? registry.get(id) : undefined;
+    const browser = url.pathname === "/browser";
+    if (!entry || (url.pathname !== "/ws" && !browser) || browser !== !!entry.ctx.browser) { socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n"); socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => (browser ? onBrowser(ws, id!) : onConnection(ws, id!)));
   });
 
   function onConnection(ws: WebSocket, id: string) {
@@ -218,6 +223,42 @@ export function createVoiceServer(d: ServerDeps) {
     });
     ws.on("close", () => { void engine?.end("remote_hangup"); });
     ws.on("error", () => { void engine?.end("remote_hangup"); });
+  }
+
+  /**
+   * A practice talk from the agent builder. The browser sends the microphone as 16-bit, 16 kHz mono samples (binary
+   * messages) and gets the agent's voice back the same way; text messages carry "clear" (stop what is playing: the person
+   * spoke over her) and the words so far, so the page can show them.
+   */
+  function onBrowser(ws: WebSocket, id: string) {
+    const entry = registry.get(id)!;
+    if (sessions.has(id) || entry.finalized) { ws.close(1008, "already used"); return; }
+    const pcm = new PcmReader();
+    const safe = (m: string | Uint8Array) => { if (ws.readyState === ws.OPEN) ws.send(m); };
+    const engine = new CallEngine({
+      ctx: entry.ctx, providers: d.providersFor(entry.ctx), config: { helloWaitMs: 1_000, ...d.engineConfig }, now: d.now, log, speech: d.speech,
+      transport: {
+        sendFrame: (fr) => safe(fr),
+        clearAudio: () => safe(JSON.stringify({ type: "clear" })),
+        hangup: () => { setTimeout(() => { safe(JSON.stringify({ type: "ended" })); ws.close(); }, 1500).unref(); },
+      },
+    });
+    sessions.set(id, { engine, ws });
+    let shown = "";
+    const showWords = () => {
+      const msg = JSON.stringify({ type: "transcript", turns: engine.transcript.filter((x) => x.role !== "system").map((x) => ({ role: x.role, text: x.text })) });
+      if (msg !== shown) { shown = msg; safe(msg); }
+    };
+    const words = setInterval(showWords, 400);
+    void engine.done.then((end) => { clearInterval(words); showWords(); return finalize(entry, end); });
+    engine.start().catch((e: unknown) => log("browser talk failed to start", e instanceof Error ? e.message : e));
+    ws.on("message", (data, binary) => {
+      if (!binary) { try { if ((JSON.parse(data.toString()) as { type?: string }).type === "stop") void engine.end("remote_hangup"); } catch { /* ignore */ } return; }
+      const b = data as Buffer;
+      engine.onAudio(pcm.read(new Uint8Array(b.buffer, b.byteOffset, b.byteLength)));
+    });
+    ws.on("close", () => { clearInterval(words); void engine.end("remote_hangup"); });
+    ws.on("error", () => { clearInterval(words); void engine.end("remote_hangup"); });
   }
 
   return {

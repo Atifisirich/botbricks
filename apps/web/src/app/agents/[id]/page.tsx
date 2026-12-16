@@ -9,6 +9,7 @@ import { Banner } from "../ui";
 import BuilderForm, { type BuilderInitial } from "./builder-form";
 import TestPanel from "./test-panel";
 import CallMyPhone from "./call-my-phone";
+import TalkToAgent from "./talk-to-agent";
 import AiPanel from "./ai-panel";
 import { ruleFor } from "@botbricks/channels";
 import { contactVars } from "@/lib/agents/contact-vars";
@@ -118,6 +119,9 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
           {!readOnly && agent.status !== "archived" && <SharePanel tenantId={s.tenantId} businessName={tenant[0]?.name ?? "the business"} agentId={agent.id} agentName={agent.name} currentVersion={agent.currentVersion}
             liveVersion={live} status={agent.status} versions={agent.versions.map(v => ({ version: v.version, createdAt: new Date(v.createdAt).toISOString() }))} owner={s.isPlatformAdmin} userId={s.userId} />}
           <div id="rehearse" className="scroll-mt-4 space-y-6">
+            {!readOnly && agent.status !== "archived" && (
+              <TalkToAgent agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "")} sample={{ ...vars.sample?.custom, ...Object.fromEntries(initial.details.filter(d => d.example).map(d => [d.key, d.example])) }} />
+            )}
             {!readOnly && agent.status !== "paused" && agent.status !== "archived" && (
               <CallMyPhone agentId={agent.id} columns={columnVarsIn(c.openingLine, c.instructions, c.overview ?? "", c.style ?? "", c.rules ?? "")} sample={{ ...vars.sample?.custom, ...Object.fromEntries(initial.details.filter(d => d.example).map(d => [d.key, d.example])) }} anyHour={s.isPlatformAdmin} />
             )}

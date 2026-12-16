@@ -196,3 +196,36 @@ describe("audio byte order", () => {
     expect(Array.from(r.read(bytes))).toEqual(Array.from(samples));
   });
 });
+
+describe("a practice talk in the browser", () => {
+  const open = (path: string, id: string) => new Promise<{ ws: WebSocket; status?: number }>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${path}${qs(id)}`);
+    ws.on("open", () => resolve({ ws }));
+    ws.on("unexpected-response", (_q, r) => resolve({ ws, status: r.statusCode }));
+    ws.on("error", () => undefined);
+  });
+  it("opens only on its own path, and a phone call never on that one", async () => {
+    await register({ conversationId: "talk1", browser: true });
+    await register({ conversationId: "phone1" });
+    expect((await open("/ws", "talk1")).status).toBe(401);
+    expect((await open("/browser", "phone1")).status).toBe(401);
+    const bad = await new Promise<number | undefined>((r) => { const w = new WebSocket(`ws://127.0.0.1:${port}/browser${qs("talk1", "bad")}`); w.on("unexpected-response", (_q, x) => r(x.statusCode)); w.on("error", () => undefined); });
+    expect(bad).toBe(401);
+  });
+  it("speaks to the browser, hears it, shows the words, and reports nothing back", async () => {
+    await register({ conversationId: "talk2", browser: true });
+    const { ws } = await open("/browser", "talk2");
+    let audio = 0; const texts: string[] = [];
+    ws.on("message", (m, binary) => { if (binary) audio += (m as Buffer).length; else texts.push(m.toString()); });
+    await until(() => audio > 0, 5000); // the opening line
+    await wait(300); // let it finish, then the person speaks
+    const bytes = (p: Int16Array) => Buffer.from(p.buffer, p.byteOffset, p.byteLength);
+    for (let i = 0; i < 25; i++) ws.send(bytes(speechFrame()));
+    for (let i = 0; i < 60; i++) ws.send(bytes(silenceFrame()));
+    await until(() => texts.some((t) => t.includes("I will pay on Monday")), 8000);
+    ws.send(JSON.stringify({ type: "stop" }));
+    await wait(300);
+    expect(hooks.filter((h) => h.env.conversationId === "talk2")).toHaveLength(0);
+    ws.close();
+  }, 20_000);
+});

@@ -13,6 +13,7 @@ import { TEAM_ONLY } from "@/lib/studio";
 import { query } from "@/lib/db";
 import { createOnDemandCall } from "@/lib/campaigns/service";
 import { dialNow } from "@/lib/campaigns/dial";
+import { startBrowserTalk } from "@/lib/agents/talk";
 import { applyProposal, chatTurn, type Attached, type ChatMessage, type Proposal } from "@/lib/agents/builder-chat";
 
 /** Tenant scope comes ONLY from the session; ids from forms are just row ids and are always re-checked against the tenant. */
@@ -118,6 +119,14 @@ export async function applyProposalAction(agentId: string, patch: Proposal["patc
     revalidatePath(`/agents/${agentId}`); revalidatePath("/agents");
     const note = r.dashboard ? " The dashboard design is updated as a draft: check it on the Dashboard tab." : "";
     return { ok: true, message: (r.newVersion ? `Saved as version ${r.version}. Running campaigns keep their current version.` : "Saved. Now make a test call before switching it on.") + note };
+  } catch (e) { return { ok: false, message: plain(e) }; }
+}
+
+/** Talk to the saved agent through the computer's microphone: returns where the browser connects to the voice server. */
+export async function browserTalkAction(agentId: string, vars: Record<string, string>): Promise<{ ok: true; url: string; seconds: number } | { ok: false; message: string }> {
+  try {
+    const { ctx } = await requireBuilder();
+    return { ok: true, ...(await startBrowserTalk(ctx, { agentId, vars })) };
   } catch (e) { return { ok: false, message: plain(e) }; }
 }
 

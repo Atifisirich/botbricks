@@ -79,6 +79,8 @@ export function buildStreamXml(o: StreamXmlOptions): string {
 export interface CallContext {
   tenantId: string; conversationId: string; to: string; fromNumber?: string;
   agent: AgentSnapshot; vars: Record<string, string>; businessName: string; recording: boolean;
+  /** A practice talk in the agent builder, over the browser's microphone: no phone, nothing saved, no result sent back. */
+  browser?: boolean;
 }
 /** What the voice server POSTs to the BotBricks webhook. */
 export interface VoiceResultEnvelope {
