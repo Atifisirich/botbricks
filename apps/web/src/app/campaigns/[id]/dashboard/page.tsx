@@ -42,6 +42,8 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
   const counted = buckets.map(b => ({ ...b, count: matching.filter(p => p.bucket === b.key).length }));
   const custom = board.kind !== "feedback" && (board.splits.length > 0 || !!board.yes);
   const branch = facets.find(f => /branch|campus|centre|center|location/i.test(f.key));
+  // A school reads its results class by class.
+  const klass = facets.find(f => /^(stage|class|grade|standard)$/i.test(f.key));
   const chosen = counted.find(b => b.key === filter.bucket);
   const pickedUp = matching.filter(p => p.calls > 0 && !NOT_PICKED_UP.has(p.bucket)).length;
   return (
@@ -61,6 +63,7 @@ export default async function CampaignDashboardPage({ params, searchParams }: { 
       <AnsweredSplit base={base} filter={filter} buckets={counted} people={matching} />
       <CutEarlyReasons base={base} filter={filter} people={matching} />
       <ListsBoard base={base} filter={filter} buckets={counted} people={matching} board={board} rules={rules} />
+      {klass && <Breakdown base={base} filter={filter} facet={klass} buckets={buckets} people={people} open />}
       <PeopleList base={base} campaignId={id} board={board} filter={filter} buckets={counted} facets={facets} outcomes={outcomes} people={view(matching, buckets, filter)} page={Number(sp.page) || 1}
         canWrite={ctx.role !== "viewer" && !ctx.readOnly} canExport={!!tenant.rows[0]?.exports_enabled} todoNote={chosen ? listNote(board, rules, chosen).todo : undefined} agentName={c.agent_name} />
       {custom ? <Splits board={board} people={matching} /> : <AnswerCharts base={base} filter={filter} charts={charts} people={matching} />}

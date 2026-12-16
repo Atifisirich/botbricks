@@ -1,6 +1,13 @@
 import type { Pool, PoolClient } from "pg";
-import { allowedLanguageVoices, femaleTeluguKey, krispKey, llmKey, noiseCancelKey, needsFemaleTelugu, plivoEngineVoice, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type VoiceEngine } from "@botbricks/channels";
+import { allowedLanguageVoices, backupVoiceFor, femaleTeluguKey, krispKey, llmKey, noiseCancelKey, needsFemaleTelugu, parsePremiums, plivoEngineVoice, PREMIUM_ALL, PREMIUM_DEFAULT_KEY, premiumKey, premiumOf, SARVAM_DEFAULT_VOICE_ID, sarvamEngineVoice, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type AgentSnapshot, type FieldSpec, type PremiumCompany, type VoiceEngine } from "@botbricks/channels";
 type Q = Pool | PoolClient;
+
+/** The premium voice companies this business may use: its own setting, else the platform's, else all three. */
+export async function premiumFor(db: Q, tenantId: string): Promise<PremiumCompany[]> {
+  const rows = (await db.query("select key, value from platform_settings where key = any($1)", [[premiumKey(tenantId), PREMIUM_DEFAULT_KEY]])).rows;
+  const own = parsePremiums(rows.find(r => r.key === premiumKey(tenantId))?.value), all = parsePremiums(rows.find(r => r.key === PREMIUM_DEFAULT_KEY)?.value);
+  return own ?? all ?? PREMIUM_ALL;
+}
 
 /** Has the platform admin switched female Telugu voices on for this client? */
 export async function femaleTeluguAllowed(db: Q, tenantId: string): Promise<boolean> {
@@ -50,11 +57,18 @@ export async function loadAgentSnapshot(db: Q, agentId: string, version: number)
   // Switched off after the agent was saved: calls go back to the automatic voice.
   const femaleTelugu = !sarvam && (await femaleTeluguAllowed(db, a.tenant_id));
   const pipeline = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline";
-  const voiceId = sarvam ? sarvamEngineVoice(c.voiceId, c.languages ?? [])
-    : needsFemaleTelugu(c.voiceId, c.languages ?? []) && !femaleTelugu ? SARVAM_DEFAULT_VOICE_ID
-    : pipeline ? plivoEngineVoice(c.voiceId, c.languages ?? []) : c.voiceId;
+  // A premium voice from a company the super admin has not given this business (or has taken away) gives way to a
+  // standard voice of the same gender.
+  const premium = await premiumFor(db, a.tenant_id);
+  const company = premiumOf(c.voiceId);
+  const chosen: string | undefined = company && !premium.includes(company) ? backupVoiceFor(c.voiceId!) : c.voiceId;
+  const voiceId = sarvam ? sarvamEngineVoice(chosen, c.languages ?? [])
+    // Cartesia and Inworld have their own female Telugu voices, so that permission (about Plivo's missing one) does not apply.
+    : premiumOf(chosen) === "cartesia" || premiumOf(chosen) === "inworld" ? chosen
+    : needsFemaleTelugu(chosen, c.languages ?? []) && !femaleTelugu ? SARVAM_DEFAULT_VOICE_ID
+    : pipeline ? plivoEngineVoice(chosen, c.languages ?? []) : chosen;
   // A voice picked for one language that these calls cannot use is dropped; that language follows voiceId.
-  const languageVoices = allowedLanguageVoices(c.languageVoices, c.languages ?? [], sarvam ? "sarvam" : "plivo", femaleTelugu);
+  const languageVoices = allowedLanguageVoices(c.languageVoices, c.languages ?? [], sarvam ? "sarvam" : "plivo", femaleTelugu, premium);
   return { agentId, version, name: a.name, openingLine: c.openingLine ?? "", instructions: c.instructions ?? "", overview: c.overview, style: c.style, rules: c.rules, voiceTuning: c.voiceTuning, languageVoices, languages: c.languages ?? ["en"], voiceId,
     fields, outcomes: c.outcomes ?? [], resultRules: latest ?? undefined,
     // Unlike the rules above, the answer-based results are pinned to the version being run, so a draft version never changes a live call.

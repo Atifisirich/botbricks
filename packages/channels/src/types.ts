@@ -3,7 +3,10 @@ export type ChannelKind = "voice" | "whatsapp" | "gbp" | "web_chat" | "instagram
 export interface Turn { role: "agent" | "user" | "system"; text: string; at: string }
 export interface UsageReport { unit: "minute" | "conversation" | "message"; rawSeconds: number; connected: boolean; providerCostPaise: number; costParts?: CostParts }
 /** What a call cost the platform, in paise, by item. stt, sarvamVoice and ai are paid to Sarvam; plivoVoice and phone to Plivo. */
-export interface CostParts { stt: number; sarvamVoice: number; plivoVoice: number; /** Paid to ElevenLabs. */ elevenVoice?: number; /** Paid to Krisp for cleaning the caller's audio. */ krisp?: number; ai: number; phone: number; voices: "sarvam" | "plivo" | "eleven" }
+export interface CostParts { stt: number; sarvamVoice: number; plivoVoice: number; /** Paid to ElevenLabs (Premium 1). */ elevenVoice?: number;
+  /** Paid to Cartesia (Premium 2). */ cartesiaVoice?: number; /** Paid to Inworld (Premium 3). */ inworldVoice?: number;
+  /** Characters each company spoke, to check against its own usage page. */ chars?: { sarvam: number; plivo: number; eleven: number; cartesia: number; inworld: number };
+  /** Paid to Krisp for cleaning the caller's audio. */ krisp?: number; ai: number; phone: number; voices: "sarvam" | "plivo" | "eleven" | "cartesia" | "inworld" }
 export interface ConversationResult {
   providerRef: string; status: "completed" | "failed" | "no_answer" | "busy" | "voicemail";
   turns: Turn[]; extracted: Record<string, unknown>; outcome?: string; sentiment?: number; summary?: string;

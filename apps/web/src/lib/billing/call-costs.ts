@@ -32,6 +32,8 @@ const CALLS = `from usage_records u
 const part = (k: string) => `coalesce((u.cost_parts->>'${k}')::numeric, 0)`;
 const SARVAM = `(${part("stt")} + ${part("sarvamVoice")} + ${part("ai")})`;
 const PLIVO = `(${part("plivoVoice")} + ${part("phone")})`;
+/** Paid to the premium voice companies (ElevenLabs, Cartesia, Inworld). */
+const PREMIUM = `(${part("elevenVoice")} + ${part("cartesiaVoice")} + ${part("inworldVoice")})`;
 
 export interface CostTotals {
   calls: number; seconds: number; costPaise: number; chargedPaise: number;
@@ -88,6 +90,8 @@ export interface CallCost {
   at: Date; business: string; phone: string; status: string; seconds: number; voices: string | null;
   sttPaise: number | null; voicePaise: number | null; aiPaise: number | null; phonePaise: number | null;
   sarvamPaise: number | null; plivoPaise: number | null; costPaise: number; chargedPaise: number;
+  /** The premium voice companies' shares: ElevenLabs (Premium 1), Cartesia (Premium 2), Inworld (Premium 3). */
+  elevenPaise: number | null; cartesiaPaise: number | null; inworldPaise: number | null;
 }
 
 export async function costSummary(r: CostRange): Promise<{ all: CostTotals; businesses: BusinessCost[] }> {
@@ -105,19 +109,26 @@ export async function costSummary(r: CostRange): Promise<{ all: CostTotals; busi
 export async function callLog(r: CostRange, limit: number, offset = 0): Promise<CallCost[]> {
   const rows = (await pool.query(`select u.created_at, t.name as business, ct.phone, c.status, u.raw_seconds, u.provider_cost_paise::float as cost, u.amount_paise::float as charged,
       u.cost_parts->>'voices' as voices, u.cost_parts is not null as split, ${part("stt")}::float as stt,
-      (${part("sarvamVoice")} + ${part("plivoVoice")} + ${part("elevenVoice")})::float as voice, ${part("ai")}::float as ai, ${part("phone")}::float as line,
-      ${SARVAM}::float as sarvam, ${PLIVO}::float as plivo
+      (${part("sarvamVoice")} + ${part("plivoVoice")} + ${PREMIUM})::float as voice, ${part("ai")}::float as ai, ${part("phone")}::float as line,
+      ${SARVAM}::float as sarvam, ${PLIVO}::float as plivo,
+      ${part("elevenVoice")}::float as eleven, ${part("cartesiaVoice")}::float as cartesia, ${part("inworldVoice")}::float as inworld
     ${CALLS.replace("join tenants t on t.id = u.tenant_id", "join tenants t on t.id = u.tenant_id left join contacts ct on ct.id = c.contact_id")}
     order by u.created_at desc, u.id limit $4 offset $5`, [r.from, r.to, r.tenantId, limit, offset])).rows;
   return rows.map(x => {
     const s = (v: number) => (x.split ? v : null);
     return { at: x.created_at, business: x.business, phone: x.phone ?? "", status: x.status, seconds: Number(x.raw_seconds), voices: x.voices, sttPaise: s(x.stt), voicePaise: s(x.voice),
-      aiPaise: s(x.ai), phonePaise: s(x.line), sarvamPaise: s(x.sarvam), plivoPaise: s(x.plivo), costPaise: x.cost, chargedPaise: x.charged };
+      aiPaise: s(x.ai), phonePaise: s(x.line), sarvamPaise: s(x.sarvam), plivoPaise: s(x.plivo), costPaise: x.cost, chargedPaise: x.charged,
+      elevenPaise: s(x.eleven), cartesiaPaise: s(x.cartesia), inworldPaise: s(x.inworld) };
   });
 }
 
+/** Who spoke, by the voices label: premium calls say which premium. */
+export const VOICES_LABEL: Record<string, string> = { sarvam: "Sarvam", plivo: "Plivo", eleven: "Premium 1 (ElevenLabs)", cartesia: "Premium 2 (Cartesia)", inworld: "Premium 3 (Inworld)" };
+
 const rs = (p: number | null) => (p === null ? "" : (p / 100).toFixed(2));
 export const callLogCsv = (rows: CallCost[]) => toCsv(
-  ["time_ist", "business", "number", "status", "seconds", "voices", "listening_inr", "speaking_inr", "ai_inr", "phone_line_inr", "sarvam_inr", "plivo_inr", "your_cost_inr", "charged_inr", "profit_inr"],
-  rows.map(c => [new Date(c.at.getTime() + 330 * 60000).toISOString().slice(0, 19).replace("T", " "), c.business, c.phone, c.status, c.seconds, c.voices ?? "",
-    rs(c.sttPaise), rs(c.voicePaise), rs(c.aiPaise), rs(c.phonePaise), rs(c.sarvamPaise), rs(c.plivoPaise), rs(c.costPaise), rs(c.chargedPaise), rs(c.chargedPaise - c.costPaise)]));
+  ["time_ist", "business", "number", "status", "seconds", "voices", "listening_inr", "speaking_inr", "ai_inr", "phone_line_inr", "sarvam_inr", "plivo_inr",
+    "elevenlabs_inr", "cartesia_inr", "inworld_inr", "your_cost_inr", "charged_inr", "profit_inr"],
+  rows.map(c => [new Date(c.at.getTime() + 330 * 60000).toISOString().slice(0, 19).replace("T", " "), c.business, c.phone, c.status, c.seconds, c.voices ? VOICES_LABEL[c.voices] ?? c.voices : "",
+    rs(c.sttPaise), rs(c.voicePaise), rs(c.aiPaise), rs(c.phonePaise), rs(c.sarvamPaise), rs(c.plivoPaise),
+    rs(c.elevenPaise), rs(c.cartesiaPaise), rs(c.inworldPaise), rs(c.costPaise), rs(c.chargedPaise), rs(c.chargedPaise - c.costPaise)]));

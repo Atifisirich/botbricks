@@ -2,8 +2,9 @@ import Link from "next/link";
 import { requirePlatformAdminSession } from "@/lib/session";
 import { pool } from "@/lib/db";
 import { Field, Page, btnGhost, cardCls, one, type SP } from "@/lib/auth/ui";
-import { updateProviderAction, setVoiceEngineAction } from "../actions";
-import { voiceEngineSetting } from "@/lib/auth/admin";
+import { updateProviderAction, setPremiumAction, setVoiceEngineAction } from "../actions";
+import { premiumSetting, voiceEngineSetting } from "@/lib/auth/admin";
+import { PREMIUM_ALL, PREMIUM_COMPANIES } from "@botbricks/channels";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export default async function ProvidersPage({ searchParams }: { searchParams: SP
   const sp = await searchParams;
   const rows = (await pool.query("select * from provider_configs order by provider")).rows;
   const engine = (await voiceEngineSetting(pool, null)) ?? "plivo";
+  const premium = (await premiumSetting(pool, null)) ?? PREMIUM_ALL;
   const businesses = (await pool.query(`select t.id, t.name, s.value #>> '{}' as engine from tenants t
     left join platform_settings s on s.key = 'voice_engine:' || t.id::text order by t.name`)).rows as { id: string; name: string; engine: string | null }[];
   const label = (e: string) => (e === "sarvam" ? "Sarvam" : "Plivo");
@@ -37,6 +39,16 @@ export default async function ProvidersPage({ searchParams }: { searchParams: SP
         <div className="flex flex-wrap items-center gap-3">
           <label className="text-sm" htmlFor="engine">Speak with</label>
           <select id="engine" name="engine" className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm" defaultValue={engine} key={engine}><option value="plivo">Plivo</option><option value="sarvam">Sarvam</option></select>
+          <button className={btnGhost}>Save</button>
+        </div>
+      </form>
+      <form action={setPremiumAction} className={`${cardCls} mb-4`}>
+        <h2 className="font-medium">Premium voices: default for businesses not set one by one</h2>
+        <p className="mb-2 mt-1 text-xs text-slate-500">Each one ticked shows as its own choice beside Standard in the agent builder. Set a business on its own page to give it different ones.</p>
+        <div className="flex flex-wrap items-center gap-4" key={premium.join()}>
+          {PREMIUM_COMPANIES.map(p => (
+            <label key={p.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="premium" value={p.id} defaultChecked={premium.includes(p.id)} /> {p.label}: {p.company}</label>
+          ))}
           <button className={btnGhost}>Save</button>
         </div>
       </form>

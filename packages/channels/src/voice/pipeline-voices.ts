@@ -25,6 +25,78 @@ const ELEVEN: [id: string, name: string, gender: "female" | "male"][] = [
   ["sXXU5CoXEMsIqocfPUh2", "Yash", "male"],
 ];
 export const isElevenVoice = (voiceId: string | undefined): boolean => !!voiceId?.startsWith(ELEVEN_PREFIX);
+
+/** Cartesia voices ("cartesia:<voice id>"), spoken by Sonic. Each is made for one language; any can read another. */
+export const CARTESIA_PREFIX = "cartesia:";
+/** Inworld voices ("inworld:<voice id>"), spoken by Inworld TTS-2. Each is made for one language; any can read another. */
+export const INWORLD_PREFIX = "inworld:";
+type PremiumEntry = [id: string, name: string, gender: "female" | "male", lang: string];
+/** Cartesia's Indian voices (its voice library through the API, 16 Dec 2026), made for one language each. */
+const CARTESIA: PremiumEntry[] = [
+  ["a81fccdc-5595-4dfc-ae76-4de6a515b8a2", "Meera", "female", "hi"], ["4459a9a5-69d6-4680-b970-e13dc51845b6", "Siya", "female", "hi"],
+  ["0f14d8cb-f039-41fe-a813-a9b4bee7eed8", "Nisha", "female", "hi"], ["6b02ffe5-e3cb-48c0-a023-c72f85953375", "Sneha", "female", "hi"],
+  ["47f3bbb1-e98f-4e0c-92c5-5f0325e1e206", "Neha", "female", "hi"], ["e6b71342-48f1-4c70-a13a-d197b176ff24", "Sana", "female", "hi"],
+  ["910fb75e-1d20-4840-ac63-ac6b26a71bdc", "Dev", "male", "hi"], ["cb9c954d-bcaa-43ed-82bf-aeb5e88a3cb5", "Kabir", "male", "hi"],
+  ["4877b818-c7fe-4c89-b1cf-eadf8e23da72", "Rohan", "male", "hi"], ["4cd9f881-58f7-4969-876a-00983214c362", "Varun", "male", "hi"],
+  ["6303e5fb-a0a7-48f9-bb1a-dd42c216dc5d", "Sagar", "male", "hi"], ["7e8cb11d-37af-476b-ab8f-25da99b18644", "Anuj", "male", "hi"],
+  ["07bc462a-c644-49f1-baf7-82d5599131be", "Sindhu", "female", "te"], ["4418bb06-8329-49a1-bb11-53bb64ca0547", "Shanti", "female", "te"],
+  ["3a8e6fea-81e5-4d4d-8755-86093146cdb8", "Vidya", "female", "te"], ["76961778-5ce4-4aa9-9cdf-66a029d61a8f", "Bhavani", "female", "te"],
+  ["cf061d8b-a752-4865-81a2-57570a6e0565", "Ramya", "female", "te"], ["062c17da-6ab6-4ecc-9f8a-d2a3dace8003", "Deepthi", "female", "te"],
+  ["82c2afc8-ebbc-4802-8ccf-036dc0fa1e3b", "Charan", "male", "te"], ["ebecd063-10f4-422e-a8ff-556ce5c4d4e4", "Pavan", "male", "te"],
+  ["38bded0a-3ab4-42d1-8e47-2e0b6b10ced9", "Vikram", "male", "te"],
+  // Indian English: Cartesia has two men; its women here are Indian voices that Cartesia lists as speaking English too.
+  ["39d518b7-fd0b-4676-9b8b-29d64ff31e12", "Aarav", "male", "en"], ["c63361f8-d142-4c62-8da7-8f8149d973d6", "Krishna", "male", "en"],
+  ["07bc462a-c644-49f1-baf7-82d5599131be", "Sindhu", "female", "en"], ["7c6219d2-e8d2-462c-89d8-7ecba7c75d65", "Divya", "female", "en"],
+];
+/** Inworld's Indian system voices (its voices API, 16 Dec 2026). The id is the voice's name. */
+const INWORLD: PremiumEntry[] = [
+  ...(["Aanya", "Ishita", "Meher", "Riya", "Seema", "Shreya", "Sunita"] as const).map((n): PremiumEntry => [n, n, "female", "hi"]),
+  ...(["Aarav", "Manoj", "Suresh"] as const).map((n): PremiumEntry => [n, n, "male", "hi"]),
+  ["Janani", "Janani", "female", "te"], ["Lavanya", "Lavanya", "female", "te"], ["Karthik", "Karthik", "male", "te"], ["Srinivas", "Srinivas", "male", "te"],
+  ["Anjali", "Anjali", "female", "en"], ["Saanvi", "Saanvi", "female", "en"],
+  ...(["Aditya", "Arjun", "Dhruv", "Ishaan", "Kabir", "Nikhil", "Vikram", "Yash"] as const).map((n): PremiumEntry => [n, n, "male", "en"]),
+];
+/**
+ * The premium voice companies: Premium 1 is ElevenLabs, Premium 2 Cartesia, Premium 3 Inworld. A business may have any
+ * of them (the super admin ticks which); the agent builder then switches between Standard and each one it has.
+ */
+export type PremiumCompany = "eleven" | "cartesia" | "inworld";
+export const PREMIUM_COMPANIES: { id: PremiumCompany; label: string; company: string }[] = [
+  { id: "eleven", label: "Premium 1", company: "ElevenLabs" },
+  { id: "cartesia", label: "Premium 2", company: "Cartesia" },
+  { id: "inworld", label: "Premium 3", company: "Inworld" },
+];
+/** Every premium company: what a business has when nothing is saved for it or for the platform. */
+export const PREMIUM_ALL: PremiumCompany[] = PREMIUM_COMPANIES.map((p) => p.id);
+export const isPremiumCompany = (v: unknown): v is PremiumCompany => PREMIUM_COMPANIES.some((p) => p.id === v);
+/** A saved setting as a list of companies (in Premium order), or null when it is not a valid setting. */
+export function parsePremiums(v: unknown): PremiumCompany[] | null {
+  if (Array.isArray(v)) return PREMIUM_ALL.filter((c) => v.includes(c));
+  if (v === "none") return [];
+  return isPremiumCompany(v) ? [v] : null;
+}
+/** platform_settings: the default for every business, and one business's own choice. Nothing saved means all three. */
+export const PREMIUM_DEFAULT_KEY = "premium_voice";
+export const premiumKey = (tenantId: string) => `premium_voice:${tenantId}`;
+const PREMIUM_CATALOGUE: Record<"cartesia" | "inworld", { prefix: string; voices: PremiumEntry[] }> = {
+  cartesia: { prefix: CARTESIA_PREFIX, voices: CARTESIA }, inworld: { prefix: INWORLD_PREFIX, voices: INWORLD },
+};
+/** Which premium company a voice belongs to, or undefined for a standard voice. */
+export function premiumOf(voiceId: string | undefined): PremiumCompany | undefined {
+  if (!voiceId) return undefined;
+  if (voiceId.startsWith(ELEVEN_PREFIX)) return "eleven";
+  if (voiceId.startsWith(CARTESIA_PREFIX)) return "cartesia";
+  if (voiceId.startsWith(INWORLD_PREFIX)) return "inworld";
+  return undefined;
+}
+export const isPremiumVoice = (voiceId: string | undefined): boolean => premiumOf(voiceId) !== undefined;
+/** Every entry for a Cartesia or Inworld voice id (one voice can be offered for two languages). */
+function premiumEntries(voiceId: string | undefined): { company: "cartesia" | "inworld"; entries: PremiumEntry[] } | undefined {
+  const company = premiumOf(voiceId);
+  if (company !== "cartesia" && company !== "inworld") return undefined;
+  const c = PREMIUM_CATALOGUE[company];
+  return { company, entries: c.voices.filter(([id]) => c.prefix + id === voiceId) };
+}
 export const MULTI_MALE = `${MULTI_PREFIX}shubh`;
 export const MULTI_FEMALE = `${MULTI_PREFIX}ishita`;
 
@@ -164,6 +236,8 @@ export function voiceGender(chosen: string | undefined, languages: string[]): Ge
   if (isFemaleTeluguVoice(chosen)) return "female";
   const eleven = ELEVEN.find(([id]) => ELEVEN_PREFIX + id === chosen);
   if (eleven) return eleven[2];
+  const prem = premiumEntries(chosen)?.entries[0];
+  if (prem) return prem[2];
   const sarvam = SARVAM_VOICES.find((v) => v.id === chosen);
   if (sarvam) return sarvam.gender;
   const multi = multiGender(chosen);
@@ -184,6 +258,14 @@ const FEMALE_TELUGU_DEFAULT = "kavitha_te_conversation";
  */
 export function voiceForLanguage(chosen: string | undefined, lang: string, languages: string[]): string {
   if (isElevenVoice(chosen)) return chosen!;
+  const prem = premiumEntries(chosen);
+  if (prem) {
+    // The voice made for this language where it is one; else the same company's voice of the same gender; else it reads this language itself.
+    if (prem.entries.some((e) => e[3] === lang)) return chosen!;
+    const c = PREMIUM_CATALOGUE[prem.company], gender = prem.entries[0]?.[2];
+    const same = c.voices.find((e) => e[3] === lang && e[2] === gender);
+    return same ? c.prefix + same[0] : chosen!;
+  }
   if (chosen?.startsWith(MULTI_PREFIX)) return flashVoiceFor(chosen, lang);
   const set = chosen ? SETS[chosen] : undefined;
   if (set) return set.voices[lang] ?? flashVoiceFor(set.gender === "female" ? MULTI_FEMALE : MULTI_MALE, lang);
@@ -206,6 +288,8 @@ export function voiceLabel(voiceId: string): { name: string } {
   if (k) return { name: k[1] };
   const e = ELEVEN.find(([id]) => ELEVEN_PREFIX + id === voiceId);
   if (e) return { name: e[1] };
+  const p = premiumEntries(voiceId)?.entries[0];
+  if (p) return { name: p[1] };
   const female = FEMALE_TELUGU.find(([id]) => id === voiceId);
   const name = female ? female[1].split(",")[0]! : voiceId.startsWith(MULTI_PREFIX) ? title(voiceId.slice(MULTI_PREFIX.length)) : /^[a-z]+_[a-z]{2,4}_/.test(voiceId) ? title(voiceId.split("_")[0]!) : voiceId;
   return { name };
@@ -237,7 +321,7 @@ export const voiceEngineKey = (tenantId: string) => `voice_engine:${tenantId}`;
 
 /** The agent's own set of call voices; any other choice (older Sarvam voices included) is replaced by call voices of the same gender. */
 export const sarvamEngineVoice = (voiceId: string | undefined, languages: string[]): string =>
-  voiceId && SETS[voiceId] ? voiceId : voiceGender(voiceId, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
+  voiceId && (SETS[voiceId] || isPremiumVoice(voiceId)) ? voiceId : voiceGender(voiceId, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
 
 /**
  * On the Plivo engine a Sarvam choice made earlier (a set or an all-language voice) gives way to Plivo's voice of the
@@ -274,23 +358,25 @@ const LANGUAGE_NAME: Record<string, string> = { en: "English", hi: "Hindi", te: 
  * company speaks (Sarvam, Plivo or ElevenLabs). On the Plivo engine a female Telugu voice still needs the platform
  * admin's permission; on Sarvam it does not.
  */
-export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false): LanguageVoice[] {
+export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTelugu = false, allowed: readonly PremiumCompany[] = PREMIUM_ALL): LanguageVoice[] {
   const femaleTeOk = engine === "sarvam" || femaleTelugu;
   const ok = (gender: "female" | "male") => lang !== "te" || gender === "male" || femaleTeOk;
   const sarvam = SARVAM_VOICES.filter((v) => v.lang === lang && ok(v.gender)).map(({ id, name, gender, style }) => ({ id, name, gender, style }));
   const koyal: LanguageVoice[] = KOYAL.filter((k) => k[3] === lang).map((k) => ({ id: KOYAL_PREFIX + k[0], name: k[1], gender: k[2] }));
   koyal.push(...KOYAL.filter((k) => (READS_OTHERS[lang] ?? []).includes(k[3]) && ok(k[2]))
     .map((k) => ({ id: KOYAL_PREFIX + k[0], name: `${k[1]} (${LANGUAGE_NAME[k[3]]} voice)`, gender: k[2], style: `Reads ${LANGUAGE_NAME[lang]} text` })));
-  const premium = ELEVEN.filter(([, , g]) => ok(g))
-    .map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }));
+  const premium: LanguageVoice[] = PREMIUM_ALL.filter((c) => allowed.includes(c)).flatMap((c): LanguageVoice[] => c === "eleven"
+    ? ELEVEN.filter(([, , g]) => ok(g)).map(([id, name, gender]) => ({ id: ELEVEN_PREFIX + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" }))
+    // Cartesia and Inworld have their own female Telugu voices at the premium price, so no separate permission is needed.
+    : PREMIUM_CATALOGUE[c].voices.filter((e) => e[3] === lang).map(([id, name, gender]) => ({ id: PREMIUM_CATALOGUE[c].prefix + id, name: `${name} (premium)`, gender, style: "Premium voice, costs more" })));
   return engine === "sarvam" ? [...sarvam, ...koyal, ...premium] : [...koyal, ...sarvam, ...premium];
 }
 /** Keeps only the voices picked per language that can really speak it on this business's calls. */
-export function allowedLanguageVoices(picks: Record<string, string> | undefined, languages: string[], engine: VoiceEngine, femaleTelugu = false): Record<string, string> {
-  return Object.fromEntries(Object.entries(picks ?? {}).filter(([l, id]) => languages.includes(l) && languageVoiceOptions(l, engine, femaleTelugu).some((v) => v.id === id)));
+export function allowedLanguageVoices(picks: Record<string, string> | undefined, languages: string[], engine: VoiceEngine, femaleTelugu = false, allowed: readonly PremiumCompany[] = PREMIUM_ALL): Record<string, string> {
+  return Object.fromEntries(Object.entries(picks ?? {}).filter(([l, id]) => languages.includes(l) && languageVoiceOptions(l, engine, femaleTelugu, allowed).some((v) => v.id === id)));
 }
 /** The agent's main voice, which sets the gender for languages without a voice of their own, from its first language's pick. */
 export function mainVoiceFor(picked: string, languages: string[]): string {
-  if (picked.startsWith(KOYAL_PREFIX) || isFemaleTeluguVoice(picked) || isElevenVoice(picked)) return picked;
+  if (picked.startsWith(KOYAL_PREFIX) || isFemaleTeluguVoice(picked) || isPremiumVoice(picked)) return picked;
   return voiceGender(picked, languages) === "female" ? CALL_VOICE_FEMALE : CALL_VOICE_MALE;
 }

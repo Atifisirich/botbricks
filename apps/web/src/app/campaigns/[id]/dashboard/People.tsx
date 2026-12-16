@@ -230,14 +230,14 @@ export function AnswerCharts({ base, filter, charts, people }: { base: string; f
 }
 
 /** How each branch (or the first sheet column) is doing. */
-export function Breakdown({ base, filter, facet, buckets, people }: { base: string; filter: PeopleFilter; facet: Facet; buckets: Bucket[]; people: Person[] }) {
+export function Breakdown({ base, filter, facet, buckets, people, open }: { base: string; filter: PeopleFilter; facet: Facet; buckets: Bucket[]; people: Person[]; open?: boolean }) {
   const group = new Map(buckets.map(b => [b.key, b.group]));
   const rows = facet.options.map(value => {
-    const mine = people.filter(p => p.details[facet.key] === value);
+    const mine = people.filter(p => tokens(p.details[facet.key] ?? "").includes(value));
     return { value, total: mine.length, by: GROUPS.map(g => mine.filter(p => group.get(p.bucket) === g.key).length) };
   });
   return (
-    <details className="mb-3">
+    <details className="mb-3" open={open}>
       <summary className="cursor-pointer text-sm font-semibold text-slate-700">Results by {facet.label.toLowerCase()}</summary>
       <div className="mt-2 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft">
       <table className="w-full min-w-[26rem] text-sm">

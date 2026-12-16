@@ -499,6 +499,10 @@ describe("numbers are said in English", () => {
   it("puts other numbers in English words for Hindi and Telugu only", () => {
     expect(englishNumbers("class 3, 20th December 2026, 10:00, Rs 5,000", "hi")).toBe("class three, twentieth December twenty twenty six, ten, Rs five thousand");
     expect(englishNumbers("Class 3 on 20th December, Rs 5000.", "en")).toBe("Class 3 on 20th December, Rs 5000.");
+    expect(englishNumbers("Aarav from EY3, or EY 1?", "en")).toBe("Aarav from E Y 3, or E Y 1?");
+    expect(englishNumbers("Aarav (EY3) and Stage 3", "te")).toBe("Aarav (E Y three) and Stage three");
+    expect(englishNumbers("AS Level", "en")).toBe("A S Level");
+    expect(englishNumbers("parent of Aarav from EY - 3?", "en")).toBe("parent of Aarav from E Y 3?");
   });
 });
 

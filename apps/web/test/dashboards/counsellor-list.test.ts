@@ -19,19 +19,17 @@ describe("counsellor call list", () => {
         person("+919000000004", "o:Wants a person", 10, { onDncList: true }), person("+919000000005", "o:Wants a person", 10)] },
       { buckets, people: [person("9000000001", "o:Not interested", 12), person("+919000000002", "unreached", 12)] },
     ]);
-    expect(lists.map(l => [l.label, l.leads.map(x => x.phone)])).toEqual([["Callback", ["90000 00002"]], ["Wants a person", ["90000 00005"]]]);
+    expect(lists.map(l => [l.category, l.phone])).toEqual([["Callback", "90000 00002"], ["Wants a person", "90000 00005"]]);
   });
-  it("writes a tab per list with the chat in one cell, never as a formula", async () => {
-    const lists = pickLeads([{ buckets, people: [person("+919000000001", "o:Callback", 10, { name: "=1+1", callbackTime: "5 pm" })] }]);
-    lists[0]!.leads[0]!.chat = [{ role: "agent", text: "నమస్కారం అండి" }, { role: "user", text: "చెప్పండి" }];
+  it("leaves out those already with the school, and writes only name, number and category, never as a formula", async () => {
+    const already: Bucket = { key: "o:Already a Sloka student", label: "Already a Sloka student", group: "act", count: 0 };
+    const leads = pickLeads([{ buckets: [...buckets, already], people: [person("+919000000001", "o:Callback", 10, { name: "=1+1" }), person("+919000000002", already.key, 10)] }]);
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await counsellorWorkbook(lists, "School") as unknown as ArrayBuffer);
-    const ws = wb.getWorksheet("Callback")!;
-    const head = (ws.getRow(3).values as string[]).slice(1);
-    expect(head).toContain("Full chat");
-    expect(head).not.toContain("Campus");
+    await wb.xlsx.load(await counsellorWorkbook(leads, "School") as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet("Call list")!;
+    expect((ws.getRow(3).values as string[]).slice(1)).toEqual(["No.", "Name", "Phone", "Category"]);
+    expect((ws.getRow(4).values as unknown[]).slice(1)).toEqual([1, "=1+1", "90000 00001", "Callback"]);
     expect(ws.getRow(4).getCell(2).type).toBe(ExcelJS.ValueType.String);
-    const chat = ws.getRow(4).getCell(head.indexOf("Full chat") + 1).value as ExcelJS.CellRichTextValue;
-    expect(chat.richText.map(r => r.text).join("")).toBe("Agent: నమస్కారం అండి\nParent: చెప్పండి");
+    expect(ws.actualRowCount).toBe(4);
   });
 });

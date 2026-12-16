@@ -159,9 +159,13 @@ export async function createCreditsBill(db: Db, tenantId: string, terms: BillTer
     await c.query("select 1 from tenants where id=$1 for update", [tenantId]);
     const amount = await unbilledGivenCreditsPaise(c, tenantId);
     if (!amount) throw new BillError("There are no given credits waiting for an invoice.");
-    const credits = (amount / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-    return insertBill(c, tenantId, { ...terms, kind: "credits", title: "Credits given to your wallet",
-      lines: [{ description: `${credits} credits`, detail: "1 credit = ₹1. These credits are already in your wallet and are being used for your calls and messages.", amountPaise: amount }], now });
+    const n = (paise: number) => (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    const tot = (await c.query<any>("select coalesce(sum(amount_paise) filter (where kind='adjustment' and amount_paise>0),0) as given, coalesce(sum(amount_paise) filter (where kind='topup'),0) as added from wallet_transactions where tenant_id=$1", [tenantId])).rows[0];
+    const balance = Number((await c.query<any>("select balance_paise from wallets where tenant_id=$1", [tenantId])).rows[0]?.balance_paise ?? 0);
+    const given = Number(tot.given), spent = Math.max(0, given + Number(tot.added) - balance);
+    const summary = `Given in advance by BotBricks: ${n(given)} credits. Used so far on calls and messages: ${n(spent)} credits. Still in your wallet: ${n(balance)} credits.`;
+    return insertBill(c, tenantId, { ...terms, kind: "credits", title: "Credits given to your wallet in advance", note: terms.note?.trim() || `You are asked to pay for the credits given to you in advance. ${summary} Paying adds no new credit; it settles the credits already given.`,
+      lines: [{ description: `${n(amount)} credits given in advance (1 credit = ₹1)`, detail: summary, amountPaise: amount }], now });
   });
 }
 

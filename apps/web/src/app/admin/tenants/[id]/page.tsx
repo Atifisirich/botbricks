@@ -5,7 +5,10 @@ import { listPlivoNumbers, plivoEnv, type PlivoNumber } from "@botbricks/channel
 import { pool } from "@/lib/db";
 import { NUMBER_DIRECTIONS, allottedNumbers, getTenantDetail, grantablePacks } from "@/lib/auth/admin";
 import { Field, Page, btn, btnDanger, btnGhost, cardCls, inputCls, labelCls, one, th, type SP } from "@/lib/auth/ui";
-import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setKrispAction, setLlmAction, setShortCallAction, setTenantUsersAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, startImpersonationAction } from "../../actions";
+import { addTenantNumberAction, adjustWalletAction, grantPackAction, removeTenantNumberAction, setFemaleTeluguAction, setKrispAction, setLlmAction, setShortCallAction, setTenantUsersAction, setNoiseCancelAction, setTenantConcurrencyAction, setTenantStatusAction, setTenantCallRateAction, setVoiceEngineAction, setPremiumAction, startImpersonationAction } from "../../actions";
+import { PREMIUM_COMPANIES, type PremiumCompany } from "@botbricks/channels";
+
+const premiumNames = (list: PremiumCompany[]) => list.length ? PREMIUM_COMPANIES.filter(p => list.includes(p.id)).map(p => p.label).join(", ") : "none";
 import Tabs from "@/components/Tabs";
 import Link from "next/link";
 import { businessTabs } from "@/app/studio/businesses/business-tabs";
@@ -125,6 +128,15 @@ export default async function TenantDetail({ params, searchParams }: { params: P
               <option value="default">Platform default ({d.voiceEngineDefault === "sarvam" ? "Sarvam" : "Plivo"})</option>
               <option value="plivo">Plivo</option><option value="sarvam">Sarvam</option>
             </select></div>
+          <button className={btn}>Save</button></form></section>
+
+      <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Premium voices: {premiumNames(d.premium ?? d.premiumDefault)}</h2>
+        <p className="mb-2 text-xs text-slate-500">The premium voice companies this client&apos;s agents may use. Each one ticked shows as its own choice beside Standard in the agent builder. The client never sees the company&apos;s name. Premium 1 is ElevenLabs (about Rs 3.80 per 1,000 characters), Premium 2 Cartesia (about Rs 4.75), Premium 3 Inworld (about Rs 1.40 on TTS-2 Flash). An agent using a company you untick speaks with a standard voice of the same gender. If a company cannot be reached on a call, a standard voice takes over. Applies from the next call.</p>
+        <form action={setPremiumAction} className="flex flex-wrap items-center gap-4" key={JSON.stringify(d.premium)}><input type="hidden" name="tenantId" value={id} />
+          {PREMIUM_COMPANIES.map(p => (
+            <label key={p.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="premium" value={p.id} defaultChecked={(d.premium ?? d.premiumDefault).includes(p.id)} /> {p.label}: {p.company}</label>
+          ))}
+          <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="useDefault" defaultChecked={d.premium === null} /> Use the platform default ({premiumNames(d.premiumDefault)})</label>
           <button className={btn}>Save</button></form></section>
 
       <section className={`${cardCls} mt-4`}><h2 className="mb-1 font-medium">Background noise cancellation: {d.noiseCancel == null ? "Off" : `On, strength ${d.noiseCancel}`}</h2>

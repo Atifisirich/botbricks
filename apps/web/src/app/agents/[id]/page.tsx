@@ -12,7 +12,7 @@ import CallMyPhone from "./call-my-phone";
 import AiPanel from "./ai-panel";
 import { ruleFor } from "@botbricks/channels";
 import { contactVars } from "@/lib/agents/contact-vars";
-import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
+import { femaleTeluguAllowed, premiumFor, voiceEngineFor } from "@botbricks/jobs";
 import { languageVoiceOptions } from "@botbricks/channels";
 import { columnVarsIn, LANGUAGES } from "@/lib/agents/constants";
 import { pool } from "@/lib/db";
@@ -41,7 +41,8 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const [voices, langs, tenant, vars, design] = await Promise.all([listVoices(s.tenantId), providerLanguages(), query<{ name: string }>("select name from tenants where id=$1", [s.tenantId]), contactVars(s.tenantId, s.branchIds), getDesign(pool, s.tenantId, agent.id)]);
   const engine = await voiceEngineFor(pool, s.tenantId);
   const femaleTelugu = await femaleTeluguAllowed(pool, s.tenantId);
-  const voiceOptions = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" ? Object.fromEntries(LANGUAGES.map(l => [l.code, languageVoiceOptions(l.code, engine, femaleTelugu)])) : null;
+  const premium = await premiumFor(pool, s.tenantId);
+  const voiceOptions = (process.env.VOICE_PROVIDER || "").trim().toLowerCase() === "pipeline" ? Object.fromEntries(LANGUAGES.map(l => [l.code, languageVoiceOptions(l.code, engine, femaleTelugu, premium)])) : null;
   const readOnly = s.role === "viewer", isLive = agent.status === "active" || agent.status === "paused";
   const c = agent.config;
   const initial: BuilderInitial = {

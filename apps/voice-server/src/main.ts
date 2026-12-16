@@ -5,6 +5,8 @@ import { createVoiceServer } from "./server";
 import { SarvamSttStream } from "./sarvam-stt-stream";
 import { SarvamTtsStream } from "./sarvam-stream";
 import { ElevenLabsTts, ElevenLabsTtsStream } from "./elevenlabs";
+import { CartesiaTts, CartesiaTtsStream } from "./cartesia";
+import { InworldTts, InworldTtsStream } from "./inworld";
 import { PlivoTtsStream } from "./plivo-stream";
 import { routedTts, routedTtsStream } from "./tts";
 import { loadSpeechModel } from "./voice-gate";
@@ -36,6 +38,10 @@ if (missing.length) {
   const koyal = plivo && env.VOICE_TTS_PROVIDER !== "sarvam" ? new PlivoTts({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace }) : undefined;
   // ElevenLabs voices are offered to agents; without this key they are spoken by a Sarvam voice of the same gender.
   const eleven = env.ELEVENLABS_API_KEY ? { apiKey: env.ELEVENLABS_API_KEY, model: env.ELEVENLABS_MODEL || undefined, log: (m: string, x?: unknown) => console.log(m, x ?? "") } : undefined;
+  // Premium 2 (Cartesia) and Premium 3 (Inworld), the same way: without the key, a Sarvam voice of the same gender speaks.
+  const cartesia = env.CARTESIA_API_KEY ? { apiKey: env.CARTESIA_API_KEY, model: env.CARTESIA_MODEL || undefined, log: (m: string, x?: unknown) => console.log(m, x ?? "") } : undefined;
+  const inworld = env.INWORLD_API_KEY ? { apiKey: env.INWORLD_API_KEY, model: env.INWORLD_MODEL || undefined, log: (m: string, x?: unknown) => console.log(m, x ?? "") } : undefined;
+  console.log(`Premium voices: ElevenLabs ${eleven ? "on" : "off"}, Cartesia ${cartesia ? `on (${cartesia.model ?? "sonic-3.6"})` : "off"}, Inworld ${inworld ? `on (${inworld.model ?? "inworld-tts-2-flash"})` : "off"}`);
   // The AI speech detector (horns, fans, traffic are not a voice). Without it, loudness alone decides, as before.
   const speech = env.VOICE_AI_VAD === "off" ? undefined : await loadSpeechModel().catch((e) => { console.error("speech model not loaded", e instanceof Error ? e.message : e); return undefined; });
   console.log(`AI speech detector ${speech ? "on" : "off"}`);
@@ -64,11 +70,13 @@ if (missing.length) {
     log: (m, x) => console.log(m, x ?? ""),
     providersFor: (ctx) => ({
       stt: new SarvamStt({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE, timeoutMs: 20_000 }),
-      tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? ""), eleven ? new ElevenLabsTts({ ...eleven, timeoutMs: 8000 }) : undefined),
+      tts: routedTts(new SarvamTts({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, timeoutMs: 20_000 }), koyal, (m, x) => console.log(m, x ?? ""), eleven ? new ElevenLabsTts({ ...eleven, timeoutMs: 8000 }) : undefined,
+        { cartesia: cartesia ? new CartesiaTts({ ...cartesia, timeoutMs: 8000 }) : undefined, inworld: inworld ? new InworldTts({ ...inworld, timeoutMs: 8000 }) : undefined }),
       // Live voice: only used by agents that have it switched on; the rest never open this connection.
       sttStream: new SarvamSttStream({ apiKey, model: env.VOICE_STT_MODEL || "saaras:v4", mode: env.VOICE_STT_MODE }),
       ttsStream: routedTtsStream(new SarvamTtsStream({ apiKey, model: env.VOICE_TTS_MODEL || "bulbul:v4-flash", pace, connectTimeoutMs: 2500 }), eleven ? new ElevenLabsTtsStream(eleven) : undefined,
-        koyal && plivo ? new PlivoTtsStream({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace, log: (m, x) => console.log(m, x ?? "") }) : undefined),
+        koyal && plivo ? new PlivoTtsStream({ authId: plivo.authId, authToken: plivo.authToken, apiBase: plivo.apiBase, pace, log: (m, x) => console.log(m, x ?? "") }) : undefined,
+        { cartesia: cartesia ? new CartesiaTtsStream(cartesia) : undefined, inworld: inworld ? new InworldTtsStream(inworld) : undefined }),
       // The business's chosen AI writes the replies: Gemini when picked and a key is set, otherwise the chosen Sarvam model.
       chat: ctx?.agent?.llm === "gemini" && env.GEMINI_API_KEY
         ? new GeminiChat({ apiKey: env.GEMINI_API_KEY, model: REPLY_MODEL, effort: "minimal", temperature: 0.4, maxTokens: 300, timeoutMs: 20_000 })

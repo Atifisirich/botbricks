@@ -22,7 +22,7 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 | Database + auth | Supabase project `sloka-academics` (ref `hjzispyoyrcognyharjo`, ap-south-1). It is **shared with the teacher-profiles app**. BotBricks lives only in schema `botbricks`; never touch `public`. Free tier, so do not create more projects. |
 | Voice (live) | Sarvam Samvaad managed agent: app `botbricks-2838837e-2fca`, version 5, Vobiz connection, number +918064260890. |
 | Voice (later) | Own pipeline (Sarvam STT/LLM/TTS + VAD + G.711 µ-law) in `apps/voice-server`. Needs a long-lived WebSocket host and Vobiz docs. |
-| Payments | Razorpay code is built, but there are no keys yet. |
+| Payments | Razorpay approved botbricks.in; the webhook and keys are still to be added (section 12). |
 
 ## 3. Repo map
 - `apps/web`: Next.js 15 app, API routes and cron endpoints.
@@ -81,6 +81,7 @@ The owner is a school principal and COO of Sloka Group (3 CBSE branches: Mannegu
 | Recordings | `SUPABASE_SERVICE_ROLE_KEY` (+ `RECORDINGS_BUCKET`) |
 | Payments | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` |
 | Voices | `SARVAM_VOICES` (JSON list; each extra voice is a copy of the Sarvam app with another speaker, see `.env.example`); without it there is one voice, "Simran (female)" |
+| Premium voices (voice server, Cloud Run `botbricks-voice`) | `ELEVENLABS_API_KEY` (Premium 1), `CARTESIA_API_KEY` (+ optional `CARTESIA_MODEL`, default `sonic-3.6`; Premium 2), `INWORLD_API_KEY` (Base64 key, + optional `INWORLD_MODEL`, default `inworld-tts-2-flash`; Premium 3). Prices per 1,000 characters can be set with `VOICE_TTS_ELEVEN_INR_PER_1K`, `VOICE_TTS_CARTESIA_INR_PER_1K`, `VOICE_TTS_INWORLD_INR_PER_1K`. Which premiums each business gets is ticked by the super admin on the business's page (setting `premium_voice:<tenant>`, a list such as `["eleven","cartesia"]`; platform default `premium_voice`; nothing saved means all three). The agent builder then switches between Standard, Premium 1, Premium 2 and Premium 3. Each call's `cost_parts` holds `elevenVoice` / `cartesiaVoice` / `inworldVoice` and `chars` per company. |
 | Google sign-in | Live: `GOOGLE_SIGNIN=on`, Google provider on in Supabase, Google app in production |
 | Other | `PII_ENCRYPTION_KEY` (see DEPLOYMENT.md) |
 
@@ -215,3 +216,40 @@ After a push, wait for the Vercel deployment to be READY. Then open the live sit
 Give it the repo, then say: *"Read HANDOFF.md, README.md and DECISIONS.md. Then do section 7B one item at a time, verify per section 8, and push after each."*
 
 It will need access to the GitHub repo, the Vercel project (`atif60002-9526s-projects/botbricks`) and the Supabase project (`hjzispyoyrcognyharjo`). Provide any key through its secure credential form, never pasted into chat.
+
+## 12. Razorpay setup (as of 15 Dec 2026)
+
+**Goal:** customers can pay on https://botbricks.in (wallet top-ups and packs).
+
+**Done**
+- BotBricks uses the **same Razorpay account as edcruiter.com**.
+- `botbricks.in` is added as an additional website in Razorpay and is **approved**.
+- Refund, contact and legal pages are live (`/contact`, `/legal/terms`, `/legal/privacy`, `/legal/refunds`). The wording is not lawyer-reviewed.
+- The code is built: checkout on `/billing`, and the webhook at `/api/webhooks/razorpay`.
+
+**Not done:** none of the three Razorpay variables is in Vercel yet (checked 15 Dec), so the Billing page says online payment is not set up.
+
+**Step 1: webhook (owner, in Razorpay → Account & Settings → Webhooks → Add new webhook).** Leave Edcruiter's webhook as it is.
+- URL: `https://botbricks.in/api/webhooks/razorpay`
+- Secret: a new long password
+- Events: `payment.captured` and `order.paid`
+
+**Step 2: Vercel → project `botbricks` → Settings → Environment Variables.** Production, marked Sensitive. The owner types the values; never paste them into chat or the repo.
+
+| Name | Value |
+|---|---|
+| `RAZORPAY_KEY_ID` | the live Key ID (`rzp_live_…`) |
+| `RAZORPAY_KEY_SECRET` | the Key Secret Edcruiter already uses (look in Edcruiter's settings) |
+| `RAZORPAY_WEBHOOK_SECRET` | the secret from step 1 |
+
+**Step 3:** redeploy production, so the new variables take effect.
+
+**Step 4: test.** The owner makes one small real top-up. Check that the wallet balance updates, the payment shows in Razorpay, the webhook delivery succeeded and the invoice is correct.
+
+**Step 5:** change the password of the test account that was given to Razorpay's reviewer.
+
+**Rules**
+- **Never click "Regenerate Key"** in Razorpay: Edcruiter's live payments would stop.
+- Leave IP whitelisting off (Vercel has no fixed IPs).
+- Test keys (`rzp_test_…`) are refused in production unless `RAZORPAY_ALLOW_TEST=1`.
+- Do not change anything in Edcruiter without the owner's yes.

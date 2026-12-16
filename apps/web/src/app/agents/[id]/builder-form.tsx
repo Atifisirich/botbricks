@@ -81,29 +81,39 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const [hearLang, setHearLang] = useState(""), [onPhone, setOnPhone] = useState(false), [hearing, setHearing] = useState(""), [hearError, setHearError] = useState("");
   const heard = v.languages.includes(hearLang) ? hearLang : v.languages[0] ?? "en";
   const mixed = new Set(v.languages.map(l => voiceOptions?.[l]?.find(o => o.id === v.languageVoices[l])?.gender).filter(Boolean)).size > 1;
-  // Two choices for the business: Standard or Premium (ElevenLabs). Which company Standard is (Sarvam or Plivo) is the
-  // business's voice engine, set by the platform owner and never shown here. Voices are never mixed across companies,
-  // except that Plivo has no female Telugu voice, so Sarvam's fills that one gap.
-  type Provider = "sarvam" | "plivo" | "eleven";
-  const isEleven = (id?: string) => !!id?.startsWith("eleven:");
+  // Standard, then Premium 1 (ElevenLabs), 2 (Cartesia) and 3 (Inworld), as far as the platform owner has given this
+  // business each one. Which company Standard is (Sarvam or Plivo) is the business's voice engine. Voices are never mixed
+  // across companies, except that Plivo has no female Telugu voice, so Sarvam's fills that one gap.
+  type Premium = "eleven" | "cartesia" | "inworld";
+  type Provider = "sarvam" | "plivo" | Premium;
+  const PREMIUM_TABS: [Premium, string][] = [["eleven", "Premium 1"], ["cartesia", "Premium 2"], ["inworld", "Premium 3"]];
+  const companyOf = (id?: string): Premium | undefined => PREMIUM_TABS.find(([c]) => id?.startsWith(`${c}:`))?.[0];
+  const isPrem = (id?: string) => !!companyOf(id);
+  const isEleven = (id?: string) => companyOf(id) === "eleven";
   const isKoyal = (id?: string) => !!id?.startsWith("koyal:");
-  const picks0 = Object.values(initial.languageVoices);
+  const isPremTab = (p: Provider): p is Premium => p !== "sarvam" && p !== "plivo";
   const standard: Provider = voiceEngine === "sarvam" ? "sarvam" : "plivo";
-  const [provider, setProvider] = useState<Provider>(picks0.some(isEleven) ? "eleven" : standard);
+  // Only the premiums this business has are offered.
+  const premiumTabs = PREMIUM_TABS.filter(([c]) => Object.values(voiceOptions ?? {}).some(opts => opts.some(o => companyOf(o.id) === c)));
+  const savedCompany = Object.values(initial.languageVoices).map(companyOf).find(Boolean);
+  const [provider, setProvider] = useState<Provider>(savedCompany && premiumTabs.some(([c]) => c === savedCompany) ? savedCompany : standard);
+  // ElevenLabs voices each speak every language, so one is chosen for all; Cartesia and Inworld have a voice per language.
+  const oneForAll = provider === "eleven";
   const fits = (p: Provider, l: string, o: LanguageVoiceOption) =>
-    p === "eleven" ? isEleven(o.id) : p === "plivo" ? isKoyal(o.id) || (l === "te" && !isEleven(o.id) && o.gender === "female") : !isEleven(o.id) && !isKoyal(o.id);
+    isPremTab(p) ? companyOf(o.id) === p : p === "plivo" ? isKoyal(o.id) || (l === "te" && !isPrem(o.id) && o.gender === "female") : !isPrem(o.id) && !isKoyal(o.id);
   const elevenChoices = (voiceOptions?.[v.languages[0] ?? "en"] ?? []).filter(o => isEleven(o.id) && v.languages.every(l => voiceOptions?.[l]?.some(x => x.id === o.id)));
   const elevenPicked = v.languages.map(l => v.languageVoices[l]).find(isEleven);
-  const elevenMissing = provider === "eleven" && elevenPicked ? v.languages.filter(l => v.languageVoices[l] !== elevenPicked) : [];
+  const elevenMissing = oneForAll && elevenPicked ? v.languages.filter(l => v.languageVoices[l] !== elevenPicked) : [];
   const chooseProvider = (p: Provider) => {
     setProvider(p);
+    // ElevenLabs: nothing changes until a voice is chosen, so switching back loses nothing.
     if (p === "eleven") return;
     if (p === "sarvam") { set("languageVoices", Object.fromEntries(Object.entries(v.languageVoices).filter(([l, id]) => voiceOptions?.[l]?.some(o => o.id === id && fits("sarvam", l, o))))); return; }
-    // Plivo: a voice of the same gender in every language, so nothing is left to the business-wide default.
+    // Plivo, Cartesia or Inworld: a voice of the same gender in every language, so nothing is left to the business-wide default.
     const first = v.languages[0] ?? "en";
     const gender = voiceOptions?.[first]?.find(o => o.id === v.languageVoices[first])?.gender ?? "female";
     set("languageVoices", Object.fromEntries(v.languages.flatMap(l => {
-      const opts = (voiceOptions?.[l] ?? []).filter(o => fits("plivo", l, o));
+      const opts = (voiceOptions?.[l] ?? []).filter(o => fits(p, l, o));
       const keep = opts.find(o => o.id === v.languageVoices[l]);
       const pickd = keep ?? opts.find(o => o.gender === gender) ?? opts[0];
       return pickd ? [[l, pickd.id]] : [];
@@ -172,13 +182,13 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                 <fieldset>
                   <legend className={label}>Voice type</legend>
                   <div className="mt-1 inline-flex rounded-md border border-slate-300 p-0.5" role="radiogroup">
-                    {([[standard, "Standard"], ["eleven", "Premium"]] as const).map(([k, t]) => (
+                    {([[standard, "Standard"], ...premiumTabs] as [Provider, string][]).map(([k, t]) => (
                       <button key={k} type="button" role="radio" aria-checked={provider === k} onClick={() => chooseProvider(k)}
                         className={`rounded px-3 py-1.5 text-sm ${provider === k ? "bg-brand text-white" : "text-slate-700 hover:bg-slate-50"}`}>{t}</button>
                     ))}
                   </div>
                 </fieldset>
-                {provider === "eleven" ? (
+                {oneForAll ? (
                   <div>
                     <label className={label} htmlFor="voice-eleven">Premium voice</label>
                     <select id="voice-eleven" className={input} value={elevenPicked ?? ""} onChange={e => pickEleven(e.target.value)}>
@@ -212,14 +222,14 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                           <option value="">Automatic{plan?.[l] ? `: ${plan[l]}` : ""}</option>
                           {(["female", "male"] as const).filter(g => opts.some(o => o.gender === g)).map(g => (
                             <optgroup key={g} label={g === "female" ? "Female" : "Male"}>
-                              {[...new Set(opts.filter(o => o.gender === g).map(o => o.name))].sort().map(n => <option key={n} value={n}>{n}</option>)}
+                              {[...new Set(opts.filter(o => o.gender === g).map(o => o.name))].sort().map(n => <option key={n} value={n}>{isPremTab(provider) ? n.replace(" (premium)", "") : n}</option>)}
                             </optgroup>
                           ))}
                         </select>
                         <button type="button" disabled={hearing !== ""} className="mt-1 shrink-0 rounded-md border border-slate-300 px-3 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : "Hear it"}</button>
                       </div>
                       {(l === "te" || l === "en") && opts.some(o => / voice\)$/.test(o.name)) && <p className="mt-1 text-xs text-slate-500">Voices marked "English voice" or "Hindi voice" read {name} text in their own accent: press Hear it first.</p>}
-                      {picked?.style && (
+                      {picked?.style && !isPremTab(provider) && (
                         <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">Style
                           <select aria-label={`${name} speaking style`} className={input} value={picked.id} disabled={styles.length < 2} onChange={e => pick(e.target.value)}>
                             {styles.map(o => <option key={o.id} value={o.id}>{o.style}</option>)}

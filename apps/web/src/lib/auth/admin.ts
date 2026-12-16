@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { concurrencyKey, toE164IN } from "@botbricks/core";
 import { PLATFORM } from "@botbricks/config";
-import { femaleTeluguKey, krispKey, LLM_CHOICES, llmKey, shortCallKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey } from "@botbricks/channels";
+import { femaleTeluguKey, parsePremiums, krispKey, LLM_CHOICES, llmKey, shortCallKey, NOISE_CANCEL_DEFAULT, NOISE_CANCEL_MAX, NOISE_CANCEL_MIN, noiseCancelKey, PREMIUM_ALL, PREMIUM_DEFAULT_KEY, premiumKey, VOICE_ENGINE_DEFAULT_KEY, voiceEngineKey, type PremiumCompany } from "@botbricks/channels";
 import { femaleTeluguAllowed } from "@botbricks/jobs";
 import { coveringSubscription, startTerm } from "@botbricks/billing";
 import { GST_STATES, UserError, cleanName, cleanTaxIdentity, isUuid, optText, tx, writeAudit, type Actor, type Q } from "./common";
@@ -52,7 +52,8 @@ export async function getTenantDetail(q: Q, id: string) {
   ]);
   return { tenant: t, wallet: wallet.rows[0] ?? null, subscriptions: subs.rows, entitlements: ents.rows, members: members.rows, transactions: txns.rows, numbers: numbers.rows, femaleTelugu: await femaleTeluguAllowed(q as Parameters<typeof femaleTeluguAllowed>[0], id), concurrency: await concurrencySetting(q, id),
     seats: Number((await q.query("select (select count(*) from memberships where tenant_id=$1) + (select count(*) from invitations where tenant_id=$1 and accepted_at is null and expires_at > now()) as n", [id])).rows[0].n),
-    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo", callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id), krisp: (await q.query("select value from platform_settings where key=$1", [krispKey(id)])).rows[0]?.value === true,
+    voiceEngine: await voiceEngineSetting(q, id), voiceEngineDefault: (await voiceEngineSetting(q, null)) ?? "plivo",
+    premium: await premiumSetting(q, id), premiumDefault: (await premiumSetting(q, null)) ?? PREMIUM_ALL, callRate: await callRateSetting(q, id), noiseCancel: await noiseCancelSetting(q, id), krisp: (await q.query("select value from platform_settings where key=$1", [krispKey(id)])).rows[0]?.value === true,
     shortCall: (await q.query("select value from platform_settings where key=$1", [shortCallKey(id)])).rows[0]?.value as { seconds: number; paise: number } | undefined ?? null,
     llm: ((await q.query("select value from platform_settings where key=$1", [llmKey(id)])).rows[0]?.value as string | undefined) ?? "sarvam-105b" };
 }
@@ -108,6 +109,26 @@ export async function setVoiceEngine(q: Q, actor: Actor, tenantId: string | null
   if (engine === "default") await q.query("delete from platform_settings where key=$1", [key]);
   else await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(engine)]);
   await writeAudit(q, { ...actor, tenantId }, "admin.voice_engine", tenantId ? "tenant" : "platform", tenantId, { engine });
+}
+
+/** The premium voices saved for a business, or for the platform when tenantId is null. Null means nothing saved. */
+export async function premiumSetting(q: Q, tenantId: string | null): Promise<PremiumCompany[] | null> {
+  const v = (await q.query("select value from platform_settings where key=$1", [tenantId ? premiumKey(tenantId) : PREMIUM_DEFAULT_KEY])).rows[0]?.value;
+  return parsePremiums(v);
+}
+
+/**
+ * Which premium voice companies a business may use (any of Premium 1 ElevenLabs, 2 Cartesia, 3 Inworld, or none), or
+ * (tenantId null) the platform default. useDefault removes a business's own choice. Agents using a company that is
+ * taken away speak with a standard voice of the same gender from the next call.
+ */
+export async function setPremium(q: Q, actor: Actor, tenantId: string | null, companies: string[], useDefault = false) {
+  if (tenantId !== null && (!isUuid(tenantId) || !(await q.query("select 1 from tenants where id=$1", [tenantId])).rowCount)) throw new UserError("Unknown tenant.");
+  const key = tenantId ? premiumKey(tenantId) : PREMIUM_DEFAULT_KEY;
+  const premium = PREMIUM_ALL.filter(c => companies.includes(c));
+  if (useDefault && tenantId) await q.query("delete from platform_settings where key=$1", [key]);
+  else await q.query("insert into platform_settings(key,value) values ($1,$2::jsonb) on conflict (key) do update set value=$2::jsonb, updated_at=now()", [key, JSON.stringify(premium)]);
+  await writeAudit(q, { ...actor, tenantId }, "admin.premium_voice", tenantId ? "tenant" : "platform", tenantId, useDefault && tenantId ? { premium: "default" } : { premium });
 }
 
 /** The super admin's call limit for one business, or null when its pack's limit applies. */

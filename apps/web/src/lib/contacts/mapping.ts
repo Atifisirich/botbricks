@@ -73,6 +73,23 @@ export function normalizeTags(input: string | string[] | undefined | null): stri
   return out.slice(0, 20);
 }
 
+/**
+ * A family sheet with "Student 1, Stage 1, Student 2, Stage 2 ..." is one parent with several children, called once.
+ * Scripts and the dashboard read them as {{child_name}} and {{stage}}, listed in the same order.
+ */
+export function joinSiblings(row: Record<string, string>): void {
+  const kids: { name: string; stage: string }[] = [];
+  for (let n = 1; n <= 6; n++) {
+    const name = row[`student_${n}`] || row[`child_${n}`];
+    if (name) kids.push({ name, stage: row[`stage_${n}`] || row[`class_${n}`] || "" });
+  }
+  if (!kids.length) return;
+  const names = kids.map(k => k.name);
+  if (!row.child_name) row.child_name = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]!;
+  const stages = kids.map(k => k.stage).filter(Boolean);
+  if (!row.stage && stages.length) row.stage = stages.join(", ");
+}
+
 export interface MappedRow extends ImportRow { __tags: string }
 /** Apply the mapping to raw sheet rows. Tags travel in a reserved key that import strips again. */
 export function applyMapping(rows: Record<string, string>[], m: ColumnMapping): MappedRow[] {
@@ -87,6 +104,7 @@ export function applyMapping(rows: Record<string, string>[], m: ColumnMapping): 
       const v = (r[h] ?? "").trim();
       if (v) out[k] = v;
     }
+    joinSiblings(out as unknown as Record<string, string>);
     return out;
   });
 }

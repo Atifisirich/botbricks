@@ -7,7 +7,7 @@ import type { SpeechModel, VoiceStream } from "./voice-gate";
  */
 import { englishNumbers, sayNames } from "./numbers";
 import {
-  ELEVEN_PREFIX, flashVoiceFor, isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, UNCLEAR, voiceForLanguage,
+  CARTESIA_PREFIX, ELEVEN_PREFIX, INWORLD_PREFIX, flashVoiceFor, isOptOut, mentionsRecording, KOYAL_PREFIX, MULTI_PREFIX, SARVAM_DEFAULT_VOICE_ID, UNCLEAR, voiceForLanguage,
   type CallContext, type ConversationResult, type Turn,
 } from "@botbricks/channels";
 import {
@@ -113,6 +113,13 @@ export function takeSpeakable(buffer: string, final: boolean): { sentences: stri
   return { sentences: clean(sentences), rest, ended, dnc };
 }
 const clean = (l: string[]) => l.map((s) => s.replace(/[*_#`[\]]/g, "").trim()).filter(Boolean);
+
+/** The company that spoke most of a call. Calls can mix (female Telugu, a fallback sentence), so the label follows the majority. */
+export function mostSpoken(u: Usage): "sarvam" | "plivo" | "eleven" | "cartesia" | "inworld" {
+  const by = { sarvam: u.ttsChars + u.ttsMultiChars, plivo: u.ttsKoyalChars, eleven: u.ttsElevenChars, cartesia: u.ttsCartesiaChars, inworld: u.ttsInworldChars };
+  // Ties go to the earlier company in this list, as before (Plivo over Sarvam).
+  return (["plivo", "sarvam", "eleven", "cartesia", "inworld"] as const).reduce((best, k) => (by[k] > by[best] ? k : best), "plivo");
+}
 
 export interface Spoken { audio: Uint8Array; speaker: string }
 /** The voice for this agent in this language. */
@@ -540,6 +547,8 @@ export class CallEngine {
   private count(speaker: string, text: string): void {
     if (speaker.startsWith(KOYAL_PREFIX)) this.usage.ttsKoyalChars += text.length;
     else if (speaker.startsWith(ELEVEN_PREFIX)) this.usage.ttsElevenChars += text.length;
+    else if (speaker.startsWith(CARTESIA_PREFIX)) this.usage.ttsCartesiaChars += text.length;
+    else if (speaker.startsWith(INWORLD_PREFIX)) this.usage.ttsInworldChars += text.length;
     // "multi:" voices are spoken by bulbul:v4-flash now, at its price.
     else this.usage.ttsChars += text.length;
   }
@@ -822,12 +831,15 @@ export class CallEngine {
       ...(ext?.summary ? { summary: ext.summary } : notesFailed ? { summary: "The notes for this call could not be written. Please listen to the call." } : {}),
       usage: { unit: "minute", rawSeconds: Math.round(this.usage.streamSeconds), connected: true, providerCostPaise: Math.round((cost.total + krispRupees) * 100),
         // Rupees to paise. Female Telugu and "automatic" calls can mix suppliers, so the voices label follows what spoke most.
-        costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo - cost.ttsEleven) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),
+        costParts: { stt: Math.round(cost.stt * 100), sarvamVoice: Math.round((cost.tts - cost.ttsPlivo - cost.ttsEleven - cost.ttsCartesia - cost.ttsInworld) * 100), plivoVoice: Math.round(cost.ttsPlivo * 100),
           ...(this.usage.ttsElevenChars ? { elevenVoice: Math.round(cost.ttsEleven * 100) } : {}),
+          ...(this.usage.ttsCartesiaChars ? { cartesiaVoice: Math.round(cost.ttsCartesia * 100) } : {}),
+          ...(this.usage.ttsInworldChars ? { inworldVoice: Math.round(cost.ttsInworld * 100) } : {}),
+          // Characters each company spoke, so a cost can be checked against that company's own usage page.
+          chars: { sarvam: this.usage.ttsChars + this.usage.ttsMultiChars, plivo: this.usage.ttsKoyalChars, eleven: this.usage.ttsElevenChars, cartesia: this.usage.ttsCartesiaChars, inworld: this.usage.ttsInworldChars },
           ...(krispRupees ? { krisp: Math.round(krispRupees * 100) } : {}),
           ai: Math.round(cost.llm * 100), phone: Math.round(cost.phone * 100),
-          voices: this.usage.ttsElevenChars > this.usage.ttsChars + this.usage.ttsMultiChars && this.usage.ttsElevenChars >= this.usage.ttsKoyalChars ? "eleven"
-            : this.usage.ttsKoyalChars >= this.usage.ttsChars + this.usage.ttsMultiChars ? "plivo" : "sarvam" } },
+          voices: mostSpoken(this.usage) } },
       startedAt: new Date(startedAtMs).toISOString(), endedAt: new Date(endedAtMs).toISOString(),
     };
     const end: CallEnd = { result, doNotContact: this.doNotContact, reason };

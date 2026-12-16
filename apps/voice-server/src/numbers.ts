@@ -19,9 +19,12 @@ const oneByOne = (digits: string) => [...digits].map((d) => ONES[Number(d)]).joi
 // Digits written in Devanagari or Telugu script.
 const plain = (s: string) => s.replace(/[०-९౦-౯]/g, (c) => String(c.charCodeAt(0) - (c >= "౦" ? 0x0c66 : 0x0966)));
 
+/** School class codes are said letter by letter: "EY3" is "E Y three", never the word "ey" stuck to a number. */
+const classCodes = (s: string) => s.replace(/\bEY\s*[-–]?\s*(\d)\b/g, "E Y $1").replace(/\bAS(?=[ -]Level\b)/g, "A S");
+
 export function englishNumbers(text: string, lang: string): string {
   // A phone number, written together or digit by digit, is always said one digit at a time.
-  let out = plain(text).replace(/\+?\d(?:[ -]?\d){6,}|\b\d(?:[ -]\d\b){2,}/g, (m) => oneByOne(m.replace(/\D/g, "")));
+  let out = classCodes(plain(text)).replace(/\+?\d(?:[ -]?\d){6,}|\b\d(?:[ -]\d\b){2,}/g, (m) => oneByOne(m.replace(/\D/g, "")));
   if (lang === "en") return out;
   out = out.replace(/(\d),(?=\d{2,3}\b)/g, "$1").replace(/(\d):00\b/g, "$1");
   return out.replace(/\d+(st|nd|rd|th)?(?![a-z])/gi, (m, suffix: string | undefined) => {

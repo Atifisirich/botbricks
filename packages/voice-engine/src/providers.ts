@@ -96,6 +96,10 @@ export interface Usage {
   ttsMultiChars: number;
   /** Characters spoken by ElevenLabs voices (Eleven v4 Turbo). */
   ttsElevenChars: number;
+  /** Characters spoken by Cartesia voices (Premium 2). */
+  ttsCartesiaChars: number;
+  /** Characters spoken by Inworld voices (Premium 3). */
+  ttsInworldChars: number;
   llmInputTokens: number;
   llmOutputTokens: number;
   llmCachedTokens: number;
@@ -105,7 +109,7 @@ export interface Usage {
   llmEstimated: boolean;
 }
 
-export const emptyUsage = (): Usage => ({ sttSeconds: 0, ttsChars: 0, ttsKoyalChars: 0, ttsMultiChars: 0, ttsElevenChars: 0, llmInputTokens: 0, llmOutputTokens: 0, llmCachedTokens: 0, streamSeconds: 0, llmEstimated: false });
+export const emptyUsage = (): Usage => ({ sttSeconds: 0, ttsChars: 0, ttsKoyalChars: 0, ttsMultiChars: 0, ttsElevenChars: 0, ttsCartesiaChars: 0, ttsInworldChars: 0, llmInputTokens: 0, llmOutputTokens: 0, llmCachedTokens: 0, streamSeconds: 0, llmEstimated: false });
 
 /** Rough token count for when a provider reports none: about 3.5 characters per token for English, fewer for Indian scripts. */
 export function estimateTokens(text: string): number {

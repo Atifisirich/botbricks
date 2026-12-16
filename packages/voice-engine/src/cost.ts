@@ -20,6 +20,10 @@ export interface RateCard {
   ttsKoyalPer1kChars: number;
   /** ElevenLabs Eleven v4 Turbo, per 1,000 characters: $0.04 pay-as-you-go (elevenlabs.io/pricing/api, Dec 2026). */
   ttsElevenPer1kChars: number;
+  /** Cartesia Sonic, per 1,000 characters (1 credit a character). Default $0.05: the Pro plan's included credits (cartesia.ai/pricing, Dec 2026). */
+  ttsCartesiaPer1kChars: number;
+  /** Inworld, per 1,000 characters: pay-as-you-go $15 per million on TTS-2 Flash, $25 on TTS-2 (inworld.ai/pricing, Dec 2026). */
+  ttsInworldPer1kChars: number;
   llmInputPerM: number;
   llmCachedPerM: number;
   llmOutputPerM: number;
@@ -50,6 +54,8 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
     ttsMultiPer1kChars: num(env.VOICE_TTS_MULTI_INR_PER_1K, 3.0),
     ttsKoyalPer1kChars: num(env.VOICE_TTS_KOYAL_INR_PER_1K, 0.65),
     ttsElevenPer1kChars: num(env.VOICE_TTS_ELEVEN_INR_PER_1K, 0.04 * usdInr),
+    ttsCartesiaPer1kChars: num(env.VOICE_TTS_CARTESIA_INR_PER_1K, 0.05 * usdInr),
+    ttsInworldPer1kChars: num(env.VOICE_TTS_INWORLD_INR_PER_1K, ((env.INWORLD_MODEL || "inworld-tts-2-flash").includes("flash") ? 0.015 : 0.025) * usdInr),
     // Sarvam 105B (introductory price, promised through the end of 2026): Rs 10 in, 0.25 cached, 25 out per million tokens.
     // Gemini 3.5 Flash-Lite: $0.30 in, $0.03 cached, $2.50 out per million tokens.
     llmInputPerM: num(env.VOICE_LLM_IN_INR_PER_M, sarvam ? 10 : usd[0]! * usdInr),
@@ -66,8 +72,12 @@ export interface CostBreakdown {
   tts: number;
   /** The share of tts spoken by Plivo's Koyal voices. */
   ttsPlivo: number;
-  /** The share of tts spoken by ElevenLabs. The rest is Sarvam's. */
+  /** The share of tts spoken by ElevenLabs. */
   ttsEleven: number;
+  /** The share of tts spoken by Cartesia. */
+  ttsCartesia: number;
+  /** The share of tts spoken by Inworld. The rest is Sarvam's. */
+  ttsInworld: number;
   llm: number;
   phone: number;
   total: number;
@@ -84,14 +94,16 @@ export function llmRupees(tokens: { input: number; output: number; cached?: numb
 
 export function costOf(usage: Usage, card: RateCard): CostBreakdown {
   const stt = (usage.sttSeconds / 60) * card.sttPerMinute;
+  const ttsEleven = ((usage.ttsElevenChars ?? 0) / 1000) * card.ttsElevenPer1kChars;
+  const ttsCartesia = ((usage.ttsCartesiaChars ?? 0) / 1000) * card.ttsCartesiaPer1kChars;
+  const ttsInworld = ((usage.ttsInworldChars ?? 0) / 1000) * card.ttsInworldPer1kChars;
   const tts = (usage.ttsChars / 1000) * card.ttsPer1kChars + (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars + (usage.ttsMultiChars / 1000) * card.ttsMultiPer1kChars
-    + ((usage.ttsElevenChars ?? 0) / 1000) * card.ttsElevenPer1kChars;
+    + ttsEleven + ttsCartesia + ttsInworld;
   const freshInput = Math.max(0, usage.llmInputTokens - usage.llmCachedTokens);
   const llm = (freshInput * card.llmInputPerM + usage.llmCachedTokens * card.llmCachedPerM + usage.llmOutputTokens * card.llmOutputPerM) / 1_000_000;
   const billedSeconds = usage.streamSeconds > 0 ? Math.ceil(usage.streamSeconds / card.telephonyStepSec) * card.telephonyStepSec : 0;
   const billedMinutes = billedSeconds / 60;
   const phone = billedMinutes * (card.telephonyPerMinute + card.streamingPerMinute);
   const ttsPlivo = (usage.ttsKoyalChars / 1000) * card.ttsKoyalPer1kChars;
-  const ttsEleven = ((usage.ttsElevenChars ?? 0) / 1000) * card.ttsElevenPer1kChars;
-  return { stt: r2(stt), tts: r2(tts), ttsPlivo: r2(ttsPlivo), ttsEleven: r2(ttsEleven), llm: r2(llm), phone: r2(phone), total: r2(stt + tts + llm + phone), billedMinutes };
+  return { stt: r2(stt), tts: r2(tts), ttsPlivo: r2(ttsPlivo), ttsEleven: r2(ttsEleven), ttsCartesia: r2(ttsCartesia), ttsInworld: r2(ttsInworld), llm: r2(llm), phone: r2(phone), total: r2(stt + tts + llm + phone), billedMinutes };
 }

@@ -4,7 +4,7 @@
  * This code never activates an agent or places a call.
  */
 import { languageVoiceOptions, ruleFor } from "@botbricks/channels";
-import { femaleTeluguAllowed, voiceEngineFor } from "@botbricks/jobs";
+import { femaleTeluguAllowed, premiumFor, voiceEngineFor } from "@botbricks/jobs";
 import { getWallet } from "../campaigns/service";
 import { pool } from "../db";
 import { context, countUse, data, lines, list, parseJson, racingAsk, str, type Ask } from "./assistant";
@@ -62,8 +62,8 @@ function editable(a: AgentDetail): Required<Patch> {
 /** The voices this business may pick in each language. Null where voices are not chosen per language. */
 async function voiceChoices(tenantId: string): Promise<VoiceChoices | null> {
   if ((process.env.VOICE_PROVIDER || "").trim().toLowerCase() !== "pipeline") return null;
-  const [engine, female] = [await voiceEngineFor(pool, tenantId), await femaleTeluguAllowed(pool, tenantId)];
-  return Object.fromEntries(LANGUAGES.filter(l => l.code !== "ur").map(l => [l.code, languageVoiceOptions(l.code, engine, female)]));
+  const [engine, female, premium] = [await voiceEngineFor(pool, tenantId), await femaleTeluguAllowed(pool, tenantId), await premiumFor(pool, tenantId)];
+  return Object.fromEntries(LANGUAGES.filter(l => l.code !== "ur").map(l => [l.code, languageVoiceOptions(l.code, engine, female, premium)]));
 }
 
 const obj = (v: unknown) => (v ?? {}) as Record<string, unknown>;

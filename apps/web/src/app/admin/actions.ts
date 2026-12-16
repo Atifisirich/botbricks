@@ -61,6 +61,14 @@ export async function setVoiceEngineAction(f: FormData) {
   const id = str(f, "tenantId") || null; const to = id && str(f, "from") !== "providers" ? `/admin/tenants/${id}` : "/admin/providers";
   return guarded(to, async () => { const { actor } = await ctx(); await admin.setVoiceEngine(pool, actor, id, str(f, "engine")); return back(to, "Voice engine saved. It applies from the next call."); });
 }
+export async function setPremiumAction(f: FormData) {
+  const id = str(f, "tenantId") || null; const to = id && str(f, "from") !== "providers" ? `/admin/tenants/${id}` : "/admin/providers";
+  return guarded(to, async () => {
+    const { actor } = await ctx();
+    await admin.setPremium(pool, actor, id, f.getAll("premium").map(String), str(f, "useDefault") === "on");
+    return back(to, "Premium voices saved. They apply from the next call.");
+  });
+}
 export async function adjustWalletAction(f: FormData) {
   const id = str(f, "tenantId"); const to = `/admin/tenants/${id}`;
   return guarded(to, async () => {
