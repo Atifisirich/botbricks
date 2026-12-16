@@ -1,13 +1,30 @@
 /** "Hear it" in the agent builder: the voice and settings a call would use for one language, made by the voice server. */
-import { allowedLanguageVoices, plivoEngineVoice, plivoPipelineConfig, previewVoice, sarvamEngineVoice, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage, type VoicePreview } from "@botbricks/channels";
+import { allowedLanguageVoices, parseLibraryVoice, plivoEngineVoice, plivoPipelineConfig, previewVoice, sarvamEngineVoice, SARVAM_DEFAULT_VOICE_ID, voiceForLanguage, voiceLibrary, type LibraryVoiceInfo, type VoicePreview } from "@botbricks/channels";
 import { femaleTeluguAllowed, premiumFor, voiceEngineFor } from "@botbricks/jobs";
 import { pool } from "../db";
 import { AppError, assertCanWrite, LANGUAGES } from "./schema";
 import type { Ctx } from "./store";
 
-const DAILY_LIMIT = 200;
+// Trying voices in the library plays many samples, so the cap allows for a long session of choosing.
+const DAILY_LIMIT = 500;
 
-export interface PreviewInput { voiceId: string; languageVoices?: Record<string, string>; languages: string[]; language: string; text: string; tune?: VoicePreview["tune"]; phone: boolean }
+export interface PreviewInput {
+  voiceId: string; languageVoices?: Record<string, string>; languages: string[]; language: string; text: string; tune?: VoicePreview["tune"]; phone: boolean;
+  /** A Cartesia or Inworld library voice to try before choosing it. */
+  speaker?: string;
+}
+
+/** The whole voice library of a premium company this business has, for the agent builder's voice browser. */
+export async function voiceLibraryFor(ctx: Ctx, company: string, env: Record<string, string | undefined> = process.env): Promise<LibraryVoiceInfo[]> {
+  assertCanWrite(ctx.role);
+  const cfg = plivoPipelineConfig(env);
+  if (!cfg) throw new AppError("Voices are not available here.");
+  if ((company !== "cartesia" && company !== "inworld") || !(await premiumFor(pool, ctx.tenantId)).includes(company)) throw new AppError("These voices are not available to this business.");
+  try { return await voiceLibrary(cfg, company); } catch (e) {
+    console.error(e);
+    throw new AppError("We could not load the voices just now. Please try again.");
+  }
+}
 
 export async function voiceSample(ctx: Ctx, input: PreviewInput, send: typeof previewVoice = previewVoice, env: Record<string, string | undefined> = process.env): Promise<Uint8Array> {
   assertCanWrite(ctx.role);
@@ -25,9 +42,13 @@ export async function voiceSample(ctx: Ctx, input: PreviewInput, send: typeof pr
   const languages = input.languages.filter(l => codes.includes(l));
   const engine = await voiceEngineFor(pool, ctx.tenantId);
   const speaks = engine === "sarvam" ? sarvamEngineVoice(chosen, languages) : plivoEngineVoice(chosen, languages);
-  const picked = allowedLanguageVoices(input.languageVoices, languages, engine, engine === "plivo" && (await femaleTeluguAllowed(pool, ctx.tenantId)), await premiumFor(pool, ctx.tenantId))[input.language];
+  const premium = await premiumFor(pool, ctx.tenantId);
+  // A voice being tried in the voice library, before it is chosen: only from a company this business has.
+  const trying = input.speaker ? parseLibraryVoice(input.speaker) : undefined;
+  if (input.speaker && (!trying || !premium.includes(trying.company))) throw new AppError("That voice is not available to this business.");
+  const picked = allowedLanguageVoices(input.languageVoices, languages, engine, engine === "plivo" && (await femaleTeluguAllowed(pool, ctx.tenantId)), premium)[input.language];
   try {
-    return await send(cfg, { text, language: input.language, speaker: picked ?? voiceForLanguage(speaks, input.language, languages), tune: input.tune, phone: input.phone });
+    return await send(cfg, { text, language: input.language, speaker: trying ? input.speaker! : picked ?? voiceForLanguage(speaks, input.language, languages), tune: input.tune, phone: input.phone });
   } catch (e) {
     console.error(e);
     throw new AppError("We could not make that sample just now. Please try again.");

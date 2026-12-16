@@ -170,6 +170,19 @@ export async function previewVoice(cfg: Pick<PlivoPipelineConfig, "voiceServerUr
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/** One voice in Cartesia's or Inworld's library, as the voice server reads it from the company. */
+export interface LibraryVoiceInfo {
+  id: string; name: string; description: string; gender: "female" | "male" | "neutral";
+  language: string; region?: string; tagline?: string; alsoSpeaks?: string[];
+}
+/** The whole voice library of a premium company, through the voice server (which holds the keys). */
+export async function voiceLibrary(cfg: Pick<PlivoPipelineConfig, "voiceServerUrl" | "webhookSecret">, company: "cartesia" | "inworld", fetchImpl: typeof fetch = fetch): Promise<LibraryVoiceInfo[]> {
+  const body = JSON.stringify({ company });
+  const res = await fetchImpl(`${cfg.voiceServerUrl.replace(/\/$/, "")}/internal/voices`, { method: "POST", headers: signedHeaders(cfg.webhookSecret, body), body, signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw new Error(`voice library failed (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  return await res.json() as LibraryVoiceInfo[];
+}
+
 // --- the provider ------------------------------------------------------------------------------
 
 export interface PlivoPipelineConfig {

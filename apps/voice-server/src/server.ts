@@ -12,6 +12,7 @@ import { openingLine } from "./prompt";
 import { deliverEnvelope } from "./deliver";
 import { CallRegistry, callContextSchema, previewSchema, type CallEntry } from "./registry";
 import { encodeClearAudio, encodePlayAudio, parseInbound, PcmReader } from "./wire";
+import type { VoiceLibrary } from "./voice-library";
 
 export interface ServerDeps {
   /** Shared secret (WEBHOOK_SIGNING_SECRET): signs/verifies internal + result webhooks and derives per-call tokens. */
@@ -21,6 +22,8 @@ export interface ServerDeps {
   /** BotBricks endpoint receiving ConversationResult envelopes. */
   resultWebhookUrl: string;
   providersFor: (ctx: CallContext) => VoiceProviders;
+  /** The Cartesia and Inworld voice libraries, for choosing a voice in the agent builder. */
+  library?: VoiceLibrary;
   /** The AI speech detector, shared by every call. */
   speech?: SpeechModel;
   /** Krisp voice isolation (KRISP_API_KEY), used on calls of businesses that have it switched on. */
@@ -111,6 +114,18 @@ export function createVoiceServer(d: ServerDeps) {
         const pcm = await d.providersFor({} as CallContext).tts.synthesize(text, { language: `${language}-IN`, speaker, rate, tune });
         res.writeHead(200, { "content-type": "audio/wav" });
         return void res.end(phone ? wavWrap(resample(pcm, RATE, 8000), 8000) : wavWrap(pcm, STUDIO_RATE));
+      }
+
+      if (url.pathname === "/internal/voices") {
+        if (!verifySignedRequest(d.secret, req.headers, raw, new Date((d.now ?? Date.now)()))) return send(res, 401, "bad signature");
+        const company = (JSON.parse(raw) as { company?: string }).company;
+        if (company !== "cartesia" && company !== "inworld") return send(res, 400, "unknown company");
+        const voices = d.library?.list(company);
+        if (!voices) return send(res, 404, "not set up");
+        try { return send(res, 200, JSON.stringify(await voices), "application/json"); } catch (e) {
+          log("voice library failed", { company, error: e instanceof Error ? e.message : String(e) });
+          return send(res, 502, "the company did not answer");
+        }
       }
 
       const id = url.searchParams.get("c") ?? "", tok = url.searchParams.get("t") ?? "";

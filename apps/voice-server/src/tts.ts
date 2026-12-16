@@ -1,4 +1,4 @@
-import { backupVoiceFor, CARTESIA_PREFIX, ELEVEN_PREFIX, flashVoiceFor, INWORLD_PREFIX, KOYAL_PREFIX, koyalLanguage, MULTI_PREFIX } from "@botbricks/channels";
+import { backupVoiceFor, CARTESIA_PREFIX, ELEVEN_PREFIX, flashVoiceFor, INWORLD_PREFIX, KOYAL_PREFIX, koyalLanguage, MULTI_PREFIX, vendorVoiceId } from "@botbricks/channels";
 import type { TtsProvider, TtsStreamProvider } from "@botbricks/voice-engine";
 
 /**
@@ -31,7 +31,7 @@ export function routedTts(sarvam: TtsProvider, plivo: TtsProvider | undefined, l
       if (p) {
         const [company, prefix] = p, vendor = premium[company];
         if (!vendor) return backup();
-        try { return await vendor.synthesize(text, { ...opts, speaker: opts.speaker.slice(prefix.length) }, signal); } catch (e) {
+        try { return await vendor.synthesize(text, { ...opts, speaker: vendorVoiceId(opts.speaker.slice(prefix.length)) }, signal); } catch (e) {
           if (signal?.aborted) throw e;
           log?.(`${company} voice failed, using sarvam`, e instanceof Error ? e.message : e);
           return backup();
@@ -68,7 +68,7 @@ export function routedTtsStream(sarvam: TtsStreamProvider, eleven?: TtsStreamPro
       const p = premiumFor(opts.speaker);
       if (!p) return sarvam.open(opts, handlers, signal);
       const vendor = premium[p[0]];
-      return vendor ? vendor.open({ ...opts, speaker: opts.speaker.slice(p[1].length) }, handlers, signal) : backup();
+      return vendor ? vendor.open({ ...opts, speaker: vendorVoiceId(opts.speaker.slice(p[1].length)) }, handlers, signal) : backup();
     },
   };
 }

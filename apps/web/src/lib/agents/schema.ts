@@ -46,7 +46,7 @@ export const agentInputSchema = z.object({
   style: optionalText(2500, "How it should sound"),
   rules: optionalText(3000, "Always and never"),
   knowledgeText: optionalText(200_000, "Knowledge base text"),
-  languageVoices: z.record(z.string(), z.string().max(120)).default({}),
+  languageVoices: z.record(z.string(), z.string().max(200)).default({}),
   voiceTuning: z.object({
     pace: z.number().min(0.5).max(2), volume: z.number().min(0.5).max(2), pitch: z.number().min(-0.5).max(0.5), expressiveness: z.number().min(0.1).max(1), streaming: z.boolean(), smartTurns: z.boolean(),
   }).partial().default({}),

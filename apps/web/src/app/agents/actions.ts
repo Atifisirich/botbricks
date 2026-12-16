@@ -6,7 +6,8 @@ import { AppError, CALLED_PERSON_KEYS, type AgentInput } from "@/lib/agents/sche
 import { activateAgent, addKnowledgeDoc, createAgent, pauseAgent, removeAgent, removeKnowledgeDoc, saveAgent, type Ctx } from "@/lib/agents/store";
 import { simulateCall, type SimulationResult } from "@/lib/agents/simulate";
 import { extractDocumentText } from "@/lib/agents/extract";
-import { voiceSample, type PreviewInput } from "@/lib/agents/preview";
+import { voiceLibraryFor, voiceSample, type PreviewInput } from "@/lib/agents/preview";
+import type { LibraryVoiceInfo } from "@botbricks/channels";
 import { guarded, requireBuilder } from "@/lib/campaigns/action";
 import { TEAM_ONLY } from "@/lib/studio";
 import { query } from "@/lib/db";
@@ -31,6 +32,11 @@ const enc = encodeURIComponent;
 
 export async function voiceSampleAction(input: PreviewInput): Promise<{ ok: true; audio: string } | { ok: false; message: string }> {
   try { return { ok: true, audio: `data:audio/wav;base64,${Buffer.from(await voiceSample(await ctx(), input)).toString("base64")}` }; }
+  catch (e) { return { ok: false, message: plain(e) }; }
+}
+
+export async function voiceLibraryAction(company: string): Promise<{ ok: true; voices: LibraryVoiceInfo[] } | { ok: false; message: string }> {
+  try { return { ok: true, voices: await voiceLibraryFor(await ctx(), company) }; }
   catch (e) { return { ok: false, message: plain(e) }; }
 }
 

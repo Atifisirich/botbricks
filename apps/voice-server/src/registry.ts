@@ -7,7 +7,7 @@ const cond = z.object({ field: z.string(), is: z.array(z.string()).optional(), a
 const resultLogic = z.object({ keep: z.array(z.string()), rules: z.array(z.object({ result: z.string(), all: z.array(cond), why: z.string().optional() })), fallback: z.string().optional(), alert: z.array(z.string()).optional() });
 const resultRule = z.object({ group: z.enum(["act", "closed"]), when: z.string(), notWhen: z.string().optional(), proof: z.boolean() });
 const tuning = z.object({ pace: z.number().optional(), volume: z.number().optional(), pitch: z.number().optional(), expressiveness: z.number().optional(), streaming: z.boolean().optional(), smartTurns: z.boolean().optional() }).optional();
-export const previewSchema = z.object({ text: z.string().min(1).max(300), language: z.string().min(2).max(3), speaker: z.string().max(120), tune: tuning, phone: z.boolean().optional() });
+export const previewSchema = z.object({ text: z.string().min(1).max(300), language: z.string().min(2).max(3), speaker: z.string().max(200), tune: tuning, phone: z.boolean().optional() });
 export const callContextSchema = z.object({
   tenantId: z.string().min(1), conversationId: z.string().min(1).max(128), to: z.string(), fromNumber: z.string().optional(),
   vars: z.record(z.string()).transform(speakableNames), businessName: z.string(), recording: z.boolean(),

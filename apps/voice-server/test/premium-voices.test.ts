@@ -123,3 +123,49 @@ describe("cost split by company", () => {
     expect(mostSpoken({ ...emptyUsage() })).toBe("plivo");
   });
 });
+
+import { allowedLanguageVoices, backupVoiceFor, libraryVoiceId, parseLibraryVoice, voiceForLanguage, voiceGender, voiceLabel } from "@botbricks/channels";
+import { VoiceLibrary } from "../src/voice-library";
+
+describe("voices chosen from a company's library", () => {
+  const meera = libraryVoiceId("cartesia", "a81fccdc-5595", "female", "Meera / Hindi");
+  it("carries the gender and name, and sends the company only its own id", async () => {
+    expect(meera).toBe("cartesia:f/Meera Hindi/a81fccdc-5595");
+    expect(parseLibraryVoice(meera)).toEqual({ company: "cartesia", gender: "female", name: "Meera Hindi", id: "a81fccdc-5595" });
+    expect(voiceGender(meera, ["te"])).toBe("female");
+    expect(voiceLabel(meera).name).toBe("Meera Hindi");
+    expect(backupVoiceFor(libraryVoiceId("inworld", "Arjun", "male", "Arjun"))).toMatch(/shubh/);
+    // A voice made for another language speaks this one too.
+    expect(voiceForLanguage(meera, "te", ["hi", "te"])).toBe(meera);
+    const cartesia = { calls: [] as string[], async synthesize(_t: string, o: { speaker: string }) { this.calls.push(o.speaker); return new Int16Array([1]); } };
+    const none = { async synthesize() { return new Int16Array([1]); } };
+    await routedTts(none, none, undefined, undefined, { cartesia }).synthesize("Hi", { language: "te-IN", speaker: meera, rate: 16000 });
+    expect(cartesia.calls).toEqual(["a81fccdc-5595"]);
+  });
+  it("keeps a library voice only when the business has that company", () => {
+    const inworld = libraryVoiceId("inworld", "Aanya", "female", "Aanya");
+    expect(allowedLanguageVoices({ hi: inworld }, ["hi"], "plivo", false, ["inworld"])).toEqual({ hi: inworld });
+    expect(allowedLanguageVoices({ hi: inworld }, ["hi"], "plivo", false, ["cartesia"])).toEqual({});
+  });
+});
+
+describe("VoiceLibrary", () => {
+  it("reads every page of Cartesia and keeps each voice's languages", async () => {
+    const pages = [
+      { data: [{ id: "a", name: "Zara", gender: "feminine", language: "hi", country: "IN", tagline: "Warm", description: "d", status: "active", accents: [{ locale: "hi-IN", is_native: true }, { locale: "te-IN", is_native: false }] }], has_more: true },
+      { data: [{ id: "b", name: "Arun", gender: "masculine", language: "te", accents: [] }], has_more: false },
+    ];
+    const urls: string[] = [];
+    const lib = new VoiceLibrary({ cartesia: "k" }, (async (u: string) => { urls.push(u); return new Response(JSON.stringify(pages[urls.length - 1])); }) as never);
+    const v = await lib.list("cartesia")!;
+    expect(v.map((x) => [x.name, x.gender, x.language, x.region, x.alsoSpeaks])).toEqual([["Arun", "male", "te", undefined, []], ["Zara", "female", "hi", "IN", ["te"]]]);
+    expect(urls[1]).toContain("starting_after=a");
+    await lib.list("cartesia");
+    expect(urls).toHaveLength(2);
+    expect(lib.list("inworld")).toBeNull();
+  });
+  it("reads Inworld's language and region", async () => {
+    const lib = new VoiceLibrary({ inworld: "k" }, (async () => new Response(JSON.stringify({ voices: [{ voiceId: "Aanya", displayName: "Aanya", gender: "female", languageCode: "hi-IN", ageGroup: "middle_aged", tags: ["formal", "hindi"] }] }))) as never);
+    expect(await lib.list("inworld")).toEqual([{ id: "Aanya", name: "Aanya", description: "", gender: "female", language: "hi", region: "IN", tagline: "middle aged, formal" }]);
+  });
+});

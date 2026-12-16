@@ -90,6 +90,27 @@ export function premiumOf(voiceId: string | undefined): PremiumCompany | undefin
   return undefined;
 }
 export const isPremiumVoice = (voiceId: string | undefined): boolean => premiumOf(voiceId) !== undefined;
+
+/**
+ * A voice chosen from Cartesia's or Inworld's own library is saved as "cartesia:f/Meera/<their id>": its gender and name
+ * travel with it, so a call can fall back to a standard voice of the same gender and the builder can show its name
+ * without asking the company. ("n" is a voice the company calls gender-neutral.)
+ */
+export interface LibraryPick { company: "cartesia" | "inworld"; gender?: Gender; name: string; id: string }
+export type LibraryGender = Gender | "neutral";
+export function libraryVoiceId(company: "cartesia" | "inworld", id: string, gender: LibraryGender, name: string): string {
+  const clean = name.replace(/[/\n\r]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "Voice";
+  return `${PREMIUM_CATALOGUE[company].prefix}${gender[0]}/${clean}/${id}`;
+}
+export function parseLibraryVoice(voiceId: string | undefined): LibraryPick | undefined {
+  const company = premiumOf(voiceId);
+  if (company !== "cartesia" && company !== "inworld") return undefined;
+  const m = /^([fmn])\/([^/]+)\/(.+)$/.exec(voiceId!.slice(PREMIUM_CATALOGUE[company].prefix.length));
+  if (!m) return undefined;
+  return { company, gender: m[1] === "f" ? "female" : m[1] === "m" ? "male" : undefined, name: m[2]!, id: m[3]! };
+}
+/** What the company itself calls a voice: the part after the last "/" (a library pick), or the whole id. */
+export const vendorVoiceId = (withoutPrefix: string): string => withoutPrefix.slice(withoutPrefix.lastIndexOf("/") + 1);
 /** Every entry for a Cartesia or Inworld voice id (one voice can be offered for two languages). */
 function premiumEntries(voiceId: string | undefined): { company: "cartesia" | "inworld"; entries: PremiumEntry[] } | undefined {
   const company = premiumOf(voiceId);
@@ -238,6 +259,8 @@ export function voiceGender(chosen: string | undefined, languages: string[]): Ge
   if (eleven) return eleven[2];
   const prem = premiumEntries(chosen)?.entries[0];
   if (prem) return prem[2];
+  const lib = parseLibraryVoice(chosen);
+  if (lib) return lib.gender ?? "female";
   const sarvam = SARVAM_VOICES.find((v) => v.id === chosen);
   if (sarvam) return sarvam.gender;
   const multi = multiGender(chosen);
@@ -258,6 +281,8 @@ const FEMALE_TELUGU_DEFAULT = "kavitha_te_conversation";
  */
 export function voiceForLanguage(chosen: string | undefined, lang: string, languages: string[]): string {
   if (isElevenVoice(chosen)) return chosen!;
+  // A voice from the company's library speaks every language the company has, in its own accent where it is not native.
+  if (parseLibraryVoice(chosen)) return chosen!;
   const prem = premiumEntries(chosen);
   if (prem) {
     // The voice made for this language where it is one; else the same company's voice of the same gender; else it reads this language itself.
@@ -290,6 +315,8 @@ export function voiceLabel(voiceId: string): { name: string } {
   if (e) return { name: e[1] };
   const p = premiumEntries(voiceId)?.entries[0];
   if (p) return { name: p[1] };
+  const lib = parseLibraryVoice(voiceId);
+  if (lib) return { name: lib.name };
   const female = FEMALE_TELUGU.find(([id]) => id === voiceId);
   const name = female ? female[1].split(",")[0]! : voiceId.startsWith(MULTI_PREFIX) ? title(voiceId.slice(MULTI_PREFIX.length)) : /^[a-z]+_[a-z]{2,4}_/.test(voiceId) ? title(voiceId.split("_")[0]!) : voiceId;
   return { name };
@@ -373,7 +400,8 @@ export function languageVoiceOptions(lang: string, engine: VoiceEngine, femaleTe
 }
 /** Keeps only the voices picked per language that can really speak it on this business's calls. */
 export function allowedLanguageVoices(picks: Record<string, string> | undefined, languages: string[], engine: VoiceEngine, femaleTelugu = false, allowed: readonly PremiumCompany[] = PREMIUM_ALL): Record<string, string> {
-  return Object.fromEntries(Object.entries(picks ?? {}).filter(([l, id]) => languages.includes(l) && languageVoiceOptions(l, engine, femaleTelugu, allowed).some((v) => v.id === id)));
+  const fromLibrary = (id: string) => { const lib = parseLibraryVoice(id); return !!lib && allowed.includes(lib.company); };
+  return Object.fromEntries(Object.entries(picks ?? {}).filter(([l, id]) => languages.includes(l) && (fromLibrary(id) || languageVoiceOptions(l, engine, femaleTelugu, allowed).some((v) => v.id === id))));
 }
 /** The agent's main voice, which sets the gender for languages without a voice of their own, from its first language's pick. */
 export function mainVoiceFor(picked: string, languages: string[]): string {

@@ -1,3 +1,4 @@
+import { VoiceLibrary } from "./voice-library";
 import { createServer } from "node:http";
 import { HttpPlivoApi, plivoEnv } from "@botbricks/channels";
 import { FallbackChat, GeminiChat, PlivoTts, SarvamChat, SarvamStt, SarvamTts } from "@botbricks/voice-engine";
@@ -62,6 +63,7 @@ if (missing.length) {
   })();
   const srv = createVoiceServer({
     speech, krisp,
+    library: new VoiceLibrary({ cartesia: env.CARTESIA_API_KEY, inworld: env.INWORLD_API_KEY }),
     // The AI voice check and closeness check only watch (and log) unless VOICE_FILTERS=on: 11 Dec, more parents went unheard with them on.
     engineConfig: { filters: env.VOICE_FILTERS === "on" ? "on" : "shadow" },
     secret: env.WEBHOOK_SIGNING_SECRET!, publicUrl: env.VOICE_SERVER_PUBLIC_URL!,
