@@ -1,4 +1,5 @@
 import type { Gst } from "@botbricks/core";
+import { payBill } from "./bills";
 import { withTx, systemClock, type Tx } from "./db";
 import { issueInvoice, sellerParty, type InvoiceKind, type InvoiceRow } from "./invoices";
 import { planExtrasLabel, type BillingDeps } from "./orders";
@@ -6,7 +7,7 @@ import { loadSettings, type BillingSettings } from "./settings";
 import { applyUpgrade, getPack, latestSubscription, startTerm } from "./subscriptions";
 
 export interface PaymentRow {
-  id: string; tenant_id: string; provider_order_id: string; provider_payment_id: string | null; purpose: "topup" | "pack" | "upgrade" | "renewal";
+  id: string; tenant_id: string; provider_order_id: string; provider_payment_id: string | null; purpose: "topup" | "pack" | "upgrade" | "renewal" | "bill"; bill_id: string | null;
   product_id: string | null; pack_id: string | null; extra_agents: number; extra_landlines: number; mobile_numbers: number; base_paise: string | number; gst_paise: string | number; total_paise: string | number;
   status: "created" | "paid" | "failed"; extra_payment_ids: string[]; invoice_id: string | null; paid_at: Date | null;
 }
@@ -57,6 +58,8 @@ export async function settlePayment(d: BillingDeps, orderId: string, paymentId: 
 }
 
 async function applyPayment(c: Tx, pay: PaymentRow, s: BillingSettings, now: Date): Promise<InvoiceRow> {
+  // A bill is for what the business already has: nothing to credit or start.
+  if (pay.purpose === "bill") return payBill(c, pay.bill_id!, "Razorpay", pay.id, now);
   const tenant = (await c.query<{ name: string; gstin: string | null; state_code: string | null; address: string | null; billing_email: string | null }>("select name,gstin,state_code,address,billing_email from tenants where id=$1", [pay.tenant_id])).rows[0]!;
   const buyerState = tenant.state_code || s.stateCode;
   const base = Number(pay.base_paise);

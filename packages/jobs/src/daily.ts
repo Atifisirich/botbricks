@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { expireSubscriptions, formatInr, markLowBalanceAlerted, markReminderSent, selectLowBalanceAlerts, selectRenewalReminders } from "@botbricks/billing";
+import { dueBillReminders, expireSubscriptions, formatInr, markBillReminded, markLowBalanceAlerted, markReminderSent, selectLowBalanceAlerts, selectRenewalReminders } from "@botbricks/billing";
 import { runDueReports } from "@botbricks/dashboards";
 import type { Mailer } from "./mailer";
 import { deliverDueWebhooks } from "./outbound";
@@ -9,7 +9,7 @@ import { storageEnv } from "./storage";
 
 export interface DailyOpts { now?: Date; mailer: Mailer; appUrl?: string; storage?: StorageEnv | null; log?: (o: Record<string, unknown>) => void }
 export interface DailySummary {
-  remindersSent: number; remindersSkippedNoEmail: number; expired: number; lowBalanceAlerts: number;
+  billReminders: number; remindersSent: number; remindersSkippedNoEmail: number; expired: number; lowBalanceAlerts: number;
   reportsSent: number; reportsFailed: number; retention: { tenants: number; transcripts: number; recordings: number; summaries: number };
   housekeeping: { oldDeliveries: number; oldRateWindows: number }; errors: { step: string; error: string }[];
 }
@@ -20,7 +20,7 @@ export interface DailySummary {
  */
 export async function runDaily(pool: Pool, o: DailyOpts): Promise<DailySummary> {
   const now = o.now ?? new Date(), log = o.log ?? (() => {});
-  const s: DailySummary = { remindersSent: 0, remindersSkippedNoEmail: 0, expired: 0, lowBalanceAlerts: 0, reportsSent: 0, reportsFailed: 0,
+  const s: DailySummary = { billReminders: 0, remindersSent: 0, remindersSkippedNoEmail: 0, expired: 0, lowBalanceAlerts: 0, reportsSent: 0, reportsFailed: 0,
     retention: { tenants: 0, transcripts: 0, recordings: 0, summaries: 0 }, housekeeping: { oldDeliveries: 0, oldRateWindows: 0 }, errors: [] };
   const step = async (name: string, fn: () => Promise<void>) => { try { await fn(); } catch (e) { s.errors.push({ step: name, error: (e as Error).message }); log({ level: "error", step: name, err: (e as Error).message }); } };
   const link = o.appUrl ? `\n\nManage billing: ${o.appUrl.replace(/\/$/, "")}/billing` : "";
@@ -51,6 +51,15 @@ export async function runDaily(pool: Pool, o: DailyOpts): Promise<DailySummary> 
       await o.mailer.send({ to: [c.billingEmail], subject: "Your BotBricks wallet balance is low",
         text: `Hello ${c.tenantName},\n\nYour wallet balance is ${formatInr(c.balancePaise)} (alert level ${formatInr(c.thresholdPaise)}). Calls stop when it runs out. Top up to keep campaigns running.${link}\n\nBotBricks` });
       await markLowBalanceAlerted(pool, c, now); s.lowBalanceAlerts++;
+    }
+  });
+
+  await step("bill_reminders", async () => {
+    for (const b of await dueBillReminders(pool, now)) {
+      if (!b.buyer.email) continue;
+      await o.mailer.send({ to: [b.buyer.email], subject: `Payment due: ${b.number}, ${formatInr(b.totalPaise)}`,
+        text: `Hello ${b.buyer.name},\n\n${b.title}: ${formatInr(b.totalPaise)} is due (pay by ${b.dueDate}).${link}\n\nBotBricks` });
+      await markBillReminded(pool, b.id, now); s.billReminders++;
     }
   });
 

@@ -1,5 +1,6 @@
 import { PDFDocument, rgb } from "pdf-lib";
 import { drawText, loadPdfFonts, wrap as wrapText } from "@botbricks/pdf-text";
+import { drawBotBricksBrand } from "./brand-pdf";
 import type { InvoiceRow } from "./invoices";
 import { formatInr } from "./pure";
 
@@ -30,12 +31,13 @@ export async function renderInvoicePdf(inv: InvoiceRow, opts: { gstRatePct?: num
   const ratePct = opts.gstRatePct ?? 18;
   const intra = n(inv.igst_paise) === 0 && n(inv.cgst_paise) + n(inv.sgst_paise) > 0;
 
-  draw("TAX INVOICE", LEFT, { bold: true, size: 18, color: BRAND });
-  draw(inv.number, RIGHT, { bold: true, size: 12, right: true });
-  y -= 18; draw(`Date: ${dayIst(inv.issued_at)}`, RIGHT, { right: true, color: MUTED });
-  y -= 22;
+  drawBotBricksBrand(page, LEFT, 808, 36);
+  draw("TAX INVOICE", RIGHT, { bold: true, size: 15, color: BRAND, right: true });
+  y -= 17; draw(inv.number, RIGHT, { bold: true, size: 11, right: true });
+  y -= 14; draw(`Date: ${dayIst(inv.issued_at)}`, RIGHT, { right: true, color: MUTED });
+  y = 756;
 
-  draw(seller.name, LEFT, { bold: true, size: 12 }); y -= 15;
+  draw(`A unit of ${seller.name}`, LEFT, { bold: true, size: 10 }); y -= 14;
   for (const l of wrap(seller.address ?? "", 300)) { draw(l, LEFT, { color: MUTED }); y -= 13; }
   if (seller.gstin) { draw(`GSTIN: ${seller.gstin}`, LEFT, { color: MUTED }); y -= 13; }
   if (seller.stateCode) { draw(`State: ${seller.stateName ?? ""} (${seller.stateCode})`, LEFT, { color: MUTED }); y -= 13; }

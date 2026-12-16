@@ -17,7 +17,7 @@ function loadCheckout(): Promise<void> {
 }
 
 export default function PayButton({ order, label, disabled, variant = "primary" }: {
-  order: { kind: "topup"; creditPaise: number } | { kind: "pack"; packId: string; extraAgents?: number; extraLandlines?: number; mobileNumbers?: number };
+  order: { kind: "topup"; creditPaise: number } | { kind: "pack"; packId: string; extraAgents?: number; extraLandlines?: number; mobileNumbers?: number } | { kind: "bill"; billId: string };
   label: string; disabled?: boolean; variant?: "primary" | "secondary";
 }) {
   const router = useRouter();

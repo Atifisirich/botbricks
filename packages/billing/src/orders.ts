@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { getBill } from "./bills";
 import type { Clock, Db } from "./db";
 import { systemClock } from "./db";
 import type { PaymentProvider } from "./provider";
@@ -9,7 +10,7 @@ import { addonPricePaise, getPack, latestSubscription, numberPricesPaise, schedu
 export interface BillingDeps { db: Db; provider: PaymentProvider; clock?: Clock }
 export type Fail = { ok: false; error: string };
 export interface StartedOrder {
-  ok: true; orderId: string; amountPaise: number; keyId: string; isTest: boolean; description: string; purpose: "topup" | "pack" | "upgrade" | "renewal";
+  ok: true; orderId: string; amountPaise: number; keyId: string; isTest: boolean; description: string; purpose: "topup" | "pack" | "upgrade" | "renewal" | "bill";
   basePaise: number; gstPaise: number; gstIncluded: false;
 }
 export type StartResult = StartedOrder | { ok: true; scheduled: true; message: string } | Fail;
@@ -92,6 +93,19 @@ export async function startPackPurchase(d: BillingDeps, i: { tenantId: string; p
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
     [i.tenantId, d.provider.name, order.id, purpose, pack.product_id, pack.id, extra, landlines, mobiles, current?.packId ?? null, gst.taxablePaise, gst.totalPaise - gst.taxablePaise, gst.totalPaise, i.requestedBy ?? null, now]);
   return { ok: true, orderId: order.id, amountPaise: gst.totalPaise, keyId: d.provider.publicKey, isTest: d.provider.isTest, purpose, description: `${pack.name} pack${planExtrasLabel(extra, landlines, mobiles)} (${purpose})`, basePaise: gst.taxablePaise, gstPaise: gst.totalPaise - gst.taxablePaise, gstIncluded: false };
+}
+
+/** Pay a bill that was sent to this business. The amount comes from the bill, never from the request. */
+export async function startBillPayment(d: BillingDeps, i: { tenantId: string; billId: string; requestedBy?: string | null }): Promise<StartResult> {
+  const now = (d.clock ?? systemClock)();
+  const b = await getBill(d.db, i.tenantId, i.billId, "business");
+  if (!b || b.status !== "sent") return { ok: false, error: "This bill cannot be paid." };
+  const gstPaise = b.totalPaise - b.taxablePaise;
+  const order = await d.provider.createOrder({ amountPaise: b.totalPaise, receipt: newReceipt(now), notes: { tenant_id: i.tenantId, purpose: "bill", bill: b.number, app: "botbricks" } });
+  await d.db.query(
+    `insert into payments(tenant_id,provider,provider_order_id,purpose,bill_id,base_paise,gst_paise,total_paise,requested_by,created_at) values ($1,$2,$3,'bill',$4,$5,$6,$7,$8,$9)`,
+    [i.tenantId, d.provider.name, order.id, b.id, b.taxablePaise, gstPaise, b.totalPaise, i.requestedBy ?? null, now]);
+  return { ok: true, orderId: order.id, amountPaise: b.totalPaise, keyId: d.provider.publicKey, isTest: d.provider.isTest, description: b.title, purpose: "bill", basePaise: b.taxablePaise, gstPaise, gstIncluded: false };
 }
 
 /** " + 1 extra agent(s) + 2 extra landline(s) + 1 mobile number(s)", or "" when nothing is added. */

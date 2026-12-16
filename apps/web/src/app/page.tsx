@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { BRAND } from "@botbricks/config";
 import { pool } from "@/lib/db";
+import { listBills, type Bill } from "@botbricks/billing";
 import { getOptionalUser, getSession, type Session } from "@/lib/session";
 import Landing, { type PublicPack, type PublicProduct } from "@/components/marketing/Landing";
 import { loadHome, type HomeData } from "@/lib/home";
@@ -49,6 +50,7 @@ export default async function Home() {
     return <SetupNeeded />;
   }
   const canWrite = session.role !== "viewer";
+  const due: Bill[] = session.role === "tenant_admin" ? (await listBills(pool as never, session.tenantId, "business").catch(() => [])).filter(b => b.status === "sent") : [];
   const showMoney = !(session.isTeam && !session.isPlatformAdmin && session.impersonation);
   const low = showMoney && !!data.wallet && data.wallet.balancePaise <= data.wallet.lowThresholdPaise;
   const live = agents.some(a => a.state === "Live");
@@ -61,10 +63,16 @@ export default async function Home() {
         <div className="flex flex-wrap gap-3">{canWrite && live && <Link href="/campaigns/new" className="btn-primary btn-lg">Start a campaign</Link>}{data.homeDashboardId && <Link href={`/dashboards/${data.homeDashboardId}`} className="btn-secondary btn-lg">Dashboard</Link>}</div>
       </header>
 
-      {(waiting.length > 0 || low) && (
+      {(waiting.length > 0 || low || due.length > 0) && (
         <section aria-labelledby="attention" className="card border-amber-300 bg-amber-50">
           <h2 id="attention" className="card-title">Needs your attention</h2>
           <ul className="mt-2 divide-y divide-amber-200">
+            {due.map(b => (
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span className="text-sm text-slate-800">Payment due: <b>{formatInr(b.totalPaise)}</b> for {b.title}.</span>
+                <Link href="/billing" className="btn-primary">View and pay</Link>
+              </li>
+            ))}
             {waiting.map(w => (
               <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <span className="text-sm text-slate-800"><b>{w.name}</b> is ready for you to test.</span>

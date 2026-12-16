@@ -8,3 +8,6 @@ export function parseIstDate(s: string | undefined | null, endOfDay = false): Da
   return endOfDay ? new Date(d.getTime() + 86_400_000) : d;
 }
 export const KIND_LABEL: Record<string, string> = { topup: "Wallet top-up", usage: "Usage", refund: "Refund", adjustment: "Adjustment", pack: "Pack", upgrade: "Upgrade", renewal: "Renewal", other: "Other" };
+
+/** Wallet amounts shown as credits: 1 credit = Rs 1. */
+export const formatCredits = (paise: number) => `${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })} credits`;

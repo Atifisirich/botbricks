@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { getTenantBillingOverview, listPurchasablePacks, loadSettings } from "@botbricks/billing";
+import { callRates, listBills, getTenantBillingOverview, listPurchasablePacks, loadSettings } from "@botbricks/billing";
 import { pool } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { getProvider } from "@/lib/billing/deps";
-import { KIND_LABEL, dateIst, dateTimeIst, formatInr } from "@/lib/billing/format";
+import { KIND_LABEL, dateIst, dateTimeIst, formatCredits, formatInr } from "@/lib/billing/format";
 import PayButton from "./PayButton";
 import NumbersPicker from "./NumbersPicker";
 
@@ -18,7 +18,13 @@ export default async function BillingPage() {
   const now = new Date();
   const [ov, packs, settings] = await Promise.all([getTenantBillingOverview(db, session.tenantId, now), listPurchasablePacks(db), loadSettings(db)]);
   const provider = getProvider();
+  const [bills, rates] = await Promise.all([listBills(db, session.tenantId, "business"), callRates(db, session.tenantId)]);
+  const dueBills = bills.filter(b => b.status === "sent");
   const canPay = isAdmin && !!provider;
+  const w = (await pool.query(`select coalesce(sum(amount_paise) filter (where kind in ('adjustment','bonus','grant')),0) as given,
+      coalesce(sum(amount_paise) filter (where kind='topup'),0) as added from wallet_transactions where tenant_id=$1`, [session.tenantId])).rows[0] as { given: string; added: string };
+  const given = Number(w.given), added = Number(w.added);
+  const wallet = { given, added, spent: Math.max(0, given + added - ov.wallet.balancePaise) };
   const low = ov.wallet.balancePaise <= ov.wallet.lowThresholdPaise;
 
   return (
@@ -31,6 +37,22 @@ export default async function BillingPage() {
       {!provider && <p className="rounded bg-slate-100 p-2 text-sm text-slate-700">Online payment is not set up yet. Contact support to purchase.</p>}
       {!isAdmin && <p className="rounded bg-slate-100 p-2 text-sm text-slate-700">Only a tenant admin can buy packs or top up the wallet.</p>}
       <p className="text-xs text-slate-500">All amounts in INR. Prices are shown <strong>excluding</strong> GST; {settings.gstRatePct}% GST is added at payment (CGST+SGST within Telangana, otherwise IGST).</p>
+
+      {bills.length > 0 && (
+        <section aria-labelledby="due">
+          <h2 id="due" className="mb-2 text-lg font-medium">{dueBills.length ? "Payment due" : "Bills"}</h2>
+          <div className="space-y-3">{bills.map(b => (
+            <div key={b.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 shadow-sm ${b.status === "sent" ? "border-amber-300 bg-amber-50" : "bg-white"}`}>
+              <div className="min-w-0"><div className="font-medium">{b.title}</div>
+                <div className="text-sm text-slate-600">{b.number}, {b.status === "paid" ? "paid" : `pay by ${dateIst(new Date(b.dueDate))}`}{b.discountPaise ? `. ${b.discountLabel}: ${formatInr(b.discountPaise)} off` : ""}</div></div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-lg font-semibold tabular-nums">{formatInr(b.totalPaise)}</span>
+                {isAdmin && <a className="text-sm text-brand underline" href={`/billing/bills/${b.id}`}>PDF</a>}
+                {b.status === "sent" && <PayButton order={{ kind: "bill", billId: b.id }} label="Pay now" disabled={!canPay} />}
+              </div>
+            </div>))}</div>
+        </section>
+      )}
 
       <section aria-labelledby="plan">
         <h2 id="plan" className="mb-2 text-lg font-medium">Your plan</h2>
@@ -79,18 +101,22 @@ export default async function BillingPage() {
       <section aria-labelledby="wallet">
         <h2 id="wallet" className="mb-2 text-lg font-medium">Wallet</h2>
         <div className="rounded-lg border bg-white p-4 shadow-sm">
-          <div className="text-2xl font-semibold">{formatInr(ov.wallet.balancePaise)}</div>
+          <div className="text-2xl font-semibold">{formatCredits(ov.wallet.balancePaise)}</div>
           {!(session.isTeam && !session.isPlatformAdmin) && <Link href="/billing/spend" className="text-sm font-medium text-brand underline">See where the money went</Link>}
           {low && <p className="text-sm text-red-700">Low balance. New calls stop at zero (running calls finish).</p>}
-          <p className="text-xs text-slate-500">Calls are billed in 60-second pulses, rounded up. Wallet credit excludes GST; GST is added at payment.</p>
+          <p className="text-xs text-slate-500">{rates.join(" ")} 1 credit = ₹1. GST is added when you pay, and is not part of the credits.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {ov.topupPresetsPaise.map(c => <PayButton key={c} order={{ kind: "topup", creditPaise: c }} label={`Top up ${formatInr(c)} + GST`} variant="secondary" disabled={!canPay} />)}
+            {ov.topupPresetsPaise.map(c => <PayButton key={c} order={{ kind: "topup", creditPaise: c }} label={`Add ${formatCredits(c)} (+ GST)`} variant="secondary" disabled={!canPay} />)}
           </div>
         </div>
-        <h3 className="mb-1 mt-4 font-medium">Transactions</h3>
-        <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-1">Date</th><th>Type</th><th className="text-right">Amount</th><th className="text-right">Balance</th></tr></thead>
-          <tbody>{ov.transactions.map(t => <tr key={t.id} className="border-b"><td className="py-1">{dateTimeIst(t.createdAt)}</td><td>{KIND_LABEL[t.kind] ?? t.kind}</td><td className={`text-right ${t.amountPaise < 0 ? "text-red-700" : ""}`}>{formatInr(t.amountPaise)}</td><td className="text-right">{t.balanceAfterPaise === null ? "" : formatInr(t.balanceAfterPaise)}</td></tr>)}
-            {ov.transactions.length === 0 && <tr><td colSpan={4} className="py-2 text-slate-500">No transactions yet.</td></tr>}</tbody></table></div>
+        <h3 className="mb-1 mt-4 font-medium">Your balance</h3>
+        <dl className="max-w-md divide-y rounded-lg border bg-white text-sm shadow-sm">
+          <div className="flex justify-between p-3"><dt>Given by BotBricks</dt><dd>{formatCredits(wallet.given)}</dd></div>
+          <div className="flex justify-between p-3"><dt>Added by you</dt><dd>{formatCredits(wallet.added)}</dd></div>
+          <div className="flex justify-between p-3"><dt>Spent on calls and messages</dt><dd>{formatCredits(wallet.spent)}</dd></div>
+          <div className="flex justify-between p-3 font-medium"><dt>Balance left</dt><dd>{formatCredits(ov.wallet.balancePaise)}</dd></div>
+        </dl>
+        <p className="mt-2 text-xs text-slate-500">When the balance runs out, add credits above to keep going.</p>
       </section>
 
       <section aria-labelledby="inv">
