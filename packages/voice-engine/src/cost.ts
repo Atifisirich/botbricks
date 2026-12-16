@@ -20,9 +20,9 @@ export interface RateCard {
   ttsKoyalPer1kChars: number;
   /** ElevenLabs Eleven v4 Turbo, per 1,000 characters: $0.04 pay-as-you-go (elevenlabs.io/pricing/api, Dec 2026). */
   ttsElevenPer1kChars: number;
-  /** Cartesia Sonic, per 1,000 characters (1 credit a character). Default $0.05: the Pro plan's included credits (cartesia.ai/pricing, Dec 2026). */
+  /** Cartesia Sonic, per 1,000 characters. Default Rs 4.50, set by the platform owner. */
   ttsCartesiaPer1kChars: number;
-  /** Inworld, per 1,000 characters: pay-as-you-go $15 per million on TTS-2 Flash, $25 on TTS-2 (inworld.ai/pricing, Dec 2026). */
+  /** Inworld, per 1,000 characters. Default Rs 2.25, set by the platform owner. */
   ttsInworldPer1kChars: number;
   llmInputPerM: number;
   llmCachedPerM: number;
@@ -54,8 +54,9 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
     ttsMultiPer1kChars: num(env.VOICE_TTS_MULTI_INR_PER_1K, 3.0),
     ttsKoyalPer1kChars: num(env.VOICE_TTS_KOYAL_INR_PER_1K, 0.65),
     ttsElevenPer1kChars: num(env.VOICE_TTS_ELEVEN_INR_PER_1K, 0.04 * usdInr),
-    ttsCartesiaPer1kChars: num(env.VOICE_TTS_CARTESIA_INR_PER_1K, 0.05 * usdInr),
-    ttsInworldPer1kChars: num(env.VOICE_TTS_INWORLD_INR_PER_1K, ((env.INWORLD_MODEL || "inworld-tts-2-flash").includes("flash") ? 0.015 : 0.025) * usdInr),
+    // Rs 4.50 and Rs 2.25 per 1,000 characters: the prices the platform owner set on 16 Dec 2026.
+    ttsCartesiaPer1kChars: num(env.VOICE_TTS_CARTESIA_INR_PER_1K, 4.5),
+    ttsInworldPer1kChars: num(env.VOICE_TTS_INWORLD_INR_PER_1K, 2.25),
     // Sarvam 105B (introductory price, promised through the end of 2026): Rs 10 in, 0.25 cached, 25 out per million tokens.
     // Gemini 3.5 Flash-Lite: $0.30 in, $0.03 cached, $2.50 out per million tokens.
     llmInputPerM: num(env.VOICE_LLM_IN_INR_PER_M, sarvam ? 10 : usd[0]! * usdInr),

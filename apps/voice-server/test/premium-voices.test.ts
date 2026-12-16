@@ -112,9 +112,10 @@ describe("cost split by company", () => {
   it("prices Cartesia and Inworld characters on their own rates", () => {
     const card = rateCard("sarvam", { USD_INR: "100" });
     const c = costOf({ ...emptyUsage(), ttsCartesiaChars: 1000, ttsInworldChars: 2000 }, card);
-    expect(c.ttsCartesia).toBeCloseTo(5);   // $0.05 per 1,000 at Rs 100
-    expect(c.ttsInworld).toBeCloseTo(3);    // $0.015 per 1,000 x 2
-    expect(c.tts).toBeCloseTo(8);
+    expect(c.ttsCartesia).toBeCloseTo(4.5);  // Rs 4.50 per 1,000
+    expect(c.ttsInworld).toBeCloseTo(4.5);   // Rs 2.25 per 1,000 x 2
+    expect(c.tts).toBeCloseTo(9);
+    expect(costOf({ ...emptyUsage(), ttsCartesiaChars: 1000 }, rateCard("sarvam", { VOICE_TTS_CARTESIA_INR_PER_1K: "3" })).ttsCartesia).toBeCloseTo(3);
   });
   it("labels the call by the company that spoke most", () => {
     expect(mostSpoken({ ...emptyUsage(), ttsCartesiaChars: 500, ttsChars: 20 })).toBe("cartesia");
