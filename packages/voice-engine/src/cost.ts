@@ -27,11 +27,11 @@ export interface RateCard {
   llmInputPerM: number;
   llmCachedPerM: number;
   llmOutputPerM: number;
-  /** Phone provider's voice rate per minute. Plivo India: Rs 0.38 (Dec 2026). */
+  /** Phone provider's voice rate per minute. Plivo India: Rs 0.38 (checked on Plivo's call log, 16 Dec 2026). */
   telephonyPerMinute: number;
-  /** Separate audio-streaming charge. Not confirmed for Plivo, so a cautious $0.0034 per minute is kept. */
+  /** Separate audio-streaming charge. Plivo's call log shows the stream billed at Rs 0.00 (16 Dec 2026). */
   streamingPerMinute: number;
-  /** Phone minutes are rounded up to this many seconds. Not confirmed for Plivo, so a whole minute is assumed. */
+  /** Phone time is rounded up to this many seconds. Plivo India bills in 30-second pulses of Rs 0.19. */
   telephonyStepSec: number;
 }
 
@@ -63,8 +63,8 @@ export function rateCard(brain: Brain, env: Record<string, string | undefined> =
     llmCachedPerM: num(env.VOICE_LLM_CACHED_INR_PER_M, sarvam ? 0.25 : usd[1]! * usdInr),
     llmOutputPerM: num(env.VOICE_LLM_OUT_INR_PER_M, sarvam ? 25 : usd[2]! * usdInr),
     telephonyPerMinute: num(env.PLIVO_VOICE_INR_PER_MIN, 0.38),
-    streamingPerMinute: num(env.PLIVO_STREAM_INR_PER_MIN, 0.0034 * usdInr),
-    telephonyStepSec: num(env.PLIVO_BILLING_STEP_SEC, 60) || 60,
+    streamingPerMinute: num(env.PLIVO_STREAM_INR_PER_MIN, 0),
+    telephonyStepSec: num(env.PLIVO_BILLING_STEP_SEC, 30) || 30,
   };
 }
 
