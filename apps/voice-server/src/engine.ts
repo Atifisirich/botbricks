@@ -12,10 +12,10 @@ import {
 } from "@botbricks/channels";
 import {
   costOf, emptyUsage, pcmToBytes, llmRupees, rateCard, TurnDetector,
-  type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type Usage, type VoiceProviders,
+  type ChatMessage, type RateCard, type SttStreamSession, type TokenUsage, type TtsStreamSession, type Usage, type VoiceProviders,
 } from "@botbricks/voice-engine";
 import { extractFromTranscript } from "./extract";
-import { dropAcknowledgement, greetingLanguage, isGoAhead, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic } from "./language";
+import { dropAcknowledgement, greetingLanguage, isGoAhead, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic, scriptLanguage } from "./language";
 import { Player, type LiveAudio } from "./player";
 import { CHARS_PER_SECOND, cutSpoken, INTERRUPT_WORDS, isBackchannel, looksUnfinished, realWords } from "./turns";
 import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
@@ -163,7 +163,7 @@ export interface EngineDeps {
 
 interface ActiveTurn { ctl: AbortController }
 /** One reply being spoken over a live connection. */
-interface Live { texts: string[]; failed: boolean; gotAudio: boolean; bytes: number; done: Promise<void>; say(text: string): void; finish(): void; close(): void }
+interface Live { texts: string[]; /** Sentences in another language than the stream's, said after it ends. */ after: string[]; failed: boolean; gotAudio: boolean; bytes: number; done: Promise<void>; say(text: string): void; finish(): void; close(): void }
 interface Timing { quietSince: number; heardMs: number; /** Listening alone, including a second listen. */ sttMs?: number; /** From asking the model to its first words. */ llmMs?: number }
 
 export class CallEngine {
@@ -539,8 +539,12 @@ export class CallEngine {
 
   // --- speaking -----------------------------------------------------------------------------------
 
+  /** The language to speak one of the model's sentences in: the one it is written in (see scriptLanguage). */
+  private sentenceLang(text: string): string {
+    return this.multilingual ? scriptLanguage(text, this.d.ctx.agent.languages, this.lang) : this.lang;
+  }
   private async synth(text: string, signal: AbortSignal): Promise<Uint8Array> {
-    const r = await speakLine(this.d.providers, this.d.ctx, text, this.lang, signal, this.d.speaker);
+    const r = await speakLine(this.d.providers, this.d.ctx, text, this.sentenceLang(text), signal, this.d.speaker);
     this.count(r.speaker, text);
     return r.audio;
   }
@@ -579,6 +583,20 @@ export class CallEngine {
     if (last && last.role === "user") last.content += `\n${extra}`; else msgs.push({ role: "user", content: extra });
     return msgs;
   }
+  /**
+   * Which language to reply in. Once the call has left the language the replies so far were in, a bare "(Reply in English.)"
+   * was not enough: on 16 Dec the model wrote two more Telugu replies after the person spoke English, then slid back into
+   * Telugu. So, while the call is in a language other than the one most replies so far were in, the note says so plainly.
+   */
+  private languageNote(): string {
+    const name = LANG_NAME[this.lang] ?? "English";
+    const earlier = this.transcript.filter((t) => t.role === "agent").map((t) => scriptLanguage(t.text, this.d.ctx.agent.languages, this.lang));
+    const counts = earlier.reduce<Record<string, number>>((n, l) => ({ ...n, [l]: (n[l] ?? 0) + 1 }), {});
+    const usual = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!usual || usual === this.lang) return `(Reply in ${name}.)`;
+    const before = LANG_NAME[usual] ?? usual;
+    return `(Reply in ${name}.) (The person now wants ${name}: reply only in ${name} from now on, even though your earlier replies were in ${before}. No ${before} words and no ${before} letters; names of places stay as they are.)`;
+  }
   private clockNote(): string {
     const used = (this.now() - this.startedAtMs) / 1000, max = this.d.ctx.agent.maxDurationSec;
     return used >= max - 25 ? "(Clock: time is almost up. Ask nothing more: say a short goodbye and write [END].)" : `(Clock: ${Math.round(used)} of ${max} seconds used.)`;
@@ -589,7 +607,7 @@ export class CallEngine {
     const slow = new AbortController(), signal = AbortSignal.any([ctl.signal, slow.signal]);
     const watchdog = setTimeout(() => slow.abort(), this.cfg.replyTimeoutMs);
     const spoken: { turn?: Turn; timing?: Timing } = { timing };
-    const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.multilingual ? `${this.clockNote()} (Reply in ${LANG_NAME[this.lang] ?? "English"}.)` : this.clockNote())];
+    const messages: ChatMessage[] = [{ role: "system", content: this.system }, ...this.history(this.multilingual ? `${this.clockNote()} ${this.languageNote()}` : this.clockNote())];
     let chain: Promise<void> = Promise.resolve(), buffer = "", endAfter = false, queued = 0, asked = false;
     this.speaking = null;
     // Live voice (when the agent has it on): the whole reply goes over one connection, so it is spoken in one tone.
@@ -649,7 +667,11 @@ export class CallEngine {
       }
       if (!signal.aborted) {
         flush(true); await chain;
-        if (live) { live.finish(); await live.done; if (!signal.aborted && live.failed) await this.finishWithoutLive(live, signal, spoken, () => clearTimeout(watchdog)); }
+        if (live) {
+          live.finish(); await live.done;
+          if (!signal.aborted && live.failed) await this.finishWithoutLive(live, signal, spoken, () => clearTimeout(watchdog));
+          if (!signal.aborted && live.after.length) await this.speakAfterLive(live.after, signal, spoken, () => clearTimeout(watchdog));
+        }
       }
     } catch (e) {
       if (!slow.signal.aborted) throw e;
@@ -671,41 +693,77 @@ export class CallEngine {
   private startLive(signal: AbortSignal, spoken: { turn?: Turn; timing?: Timing }, heardFirst: () => void): Live | undefined {
     const tts = this.d.providers.ttsStream;
     if (!tts || !this.d.ctx.agent.voiceTuning?.streaming) return undefined;
-    const lang = this.lang, speaker = streamSpeaker(this.d.ctx, lang, this.d.speaker);
+    let lang = this.lang, speaker = streamSpeaker(this.d.ctx, lang, this.d.speaker);
     if (!speaker) return undefined;
     const texts: string[] = [];
-    const live = { texts, failed: false, gotAudio: false, bytes: 0 } as Live;
+    const live = { texts, after: [], failed: false, gotAudio: false, bytes: 0 } as unknown as Live;
     let audio: LiveAudio | undefined;
     let settle!: () => void;
     live.done = new Promise<void>((r) => (settle = r));
-    const session = tts.open({ language: langCode(lang), speaker, rate: RATE, tune: this.d.ctx.agent.voiceTuning }, {
-      audio: (b) => {
-        if (signal.aborted || this.ended) return;
-        live.gotAudio = true; live.bytes += b.length;
-        audio ??= this.player.openLive(() => {
-          heardFirst();
-          if (spoken.turn) return;
-          const timing = spoken.timing;
-          if (timing) this.d.log?.("reply timing ms", { silenceWait: this.cfg.endSilenceMs, hearing: timing.heardMs, lang: this.lang, llm: timing.llmMs, replying: this.now() - timing.quietSince - timing.heardMs, live: true });
-          spoken.turn = this.pushTurn("agent", texts.join(" "));
-          this.speaking = { turn: spoken.turn, audio: audio! };
-        });
-        audio.feed(b);
-      },
-      done: () => { audio?.end(); settle(); },
-      fail: (e) => { live.failed = true; this.d.log?.("live voice failed; using the normal voice", e instanceof Error ? e.message : e); audio?.end(); settle(); },
-    }, signal);
+    // The connection is opened in the call's language straight away (no wait), and opened again in another language if the
+    // reply turns out to be written in one: the voice must be told the language of the words it is given (16 Dec, "Manne good").
+    const open = (l: string, s: string): TtsStreamSession => {
+      const me: TtsStreamSession = tts.open({ language: langCode(l), speaker: s, rate: RATE, tune: this.d.ctx.agent.voiceTuning }, {
+        audio: (b) => {
+          if (me !== session || signal.aborted || this.ended) return;
+          live.gotAudio = true; live.bytes += b.length;
+          audio ??= this.player.openLive(() => {
+            heardFirst();
+            if (spoken.turn) return;
+            const timing = spoken.timing;
+            if (timing) this.d.log?.("reply timing ms", { silenceWait: this.cfg.endSilenceMs, hearing: timing.heardMs, lang, llm: timing.llmMs, replying: this.now() - timing.quietSince - timing.heardMs, live: true });
+            spoken.turn = this.pushTurn("agent", texts.join(" "));
+            this.speaking = { turn: spoken.turn, audio: audio! };
+          });
+          audio.feed(b);
+        },
+        done: () => { if (me !== session) return; audio?.end(); settle(); },
+        fail: (e) => { if (me !== session) return; live.failed = true; this.d.log?.("live voice failed; using the normal voice", e instanceof Error ? e.message : e); audio?.end(); settle(); },
+      }, signal);
+      return me;
+    };
+    let session = open(lang, speaker);
     signal.addEventListener("abort", () => { session.close(); settle(); }, { once: true });
-    live.say = (text) => {
+    let started = false;
+    const held: string[] = [];
+    const push = (text: string) => {
       texts.push(text);
       this.count(speaker, text);
       if (spoken.turn) spoken.turn.text += " " + text;
-      // One continuous stream: every sentence joins the same flow and Sarvam decides where to break, so the whole reply keeps one tone.
+      // One continuous stream: every sentence joins the same flow and the voice decides where to break, so the reply keeps one tone.
       session.push(sayNames(englishNumbers(text, lang)));
     };
-    live.finish = () => session.finish();
+    const begin = (l: string) => {
+      if (l !== lang) {
+        const s = streamSpeaker(this.d.ctx, l, this.d.speaker);
+        if (s) { session.close(); lang = l; speaker = s; session = open(l, s); if (l !== this.lang) this.d.log?.("reply written in another language", `${this.lang} -> ${l}`); }
+      }
+      started = true;
+      for (const h of held.splice(0)) push(h);
+    };
+    live.say = (text) => {
+      if (live.after.length) { live.after.push(text); return; }
+      const l = this.sentenceLang(text);
+      if (!started) {
+        // "Sure." or "Okay." before a Telugu or Hindi reply does not decide which language the reply is in.
+        if (l === "en" && this.lang !== "en" && text.trim().split(/\s+/).length <= 3) { held.push(text); return; }
+        begin(l); push(text); return;
+      }
+      // A sentence in another language waits until this stream ends, and is then spoken in its own language.
+      if (l !== lang) { live.after.push(text); return; }
+      push(text);
+    };
+    live.finish = () => { if (!started) begin(held.length ? this.sentenceLang(held.join(" ")) : lang); session.finish(); };
     live.close = () => session.close();
     return live;
+  }
+
+  /** Sentences of a live reply written in another language than its stream: each said the ordinary way, in its own language. */
+  private async speakAfterLive(rest: string[], signal: AbortSignal, spoken: { turn?: Turn; timing?: Timing }, heardFirst: () => void): Promise<void> {
+    const audio = await Promise.all(rest.map((t) => this.synth(t, signal)));
+    if (signal.aborted) return;
+    if (spoken.turn) spoken.turn.text += " " + rest.join(" ");
+    audio.forEach((a, i) => this.player.enqueue(a, i === 0 ? () => { heardFirst(); if (!spoken.turn) spoken.turn = this.pushTurn("agent", rest.join(" ")); } : undefined));
   }
 
   /** The live connection broke: say whatever it had not yet spoken the ordinary way, so the call never goes quiet. */

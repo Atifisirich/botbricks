@@ -57,7 +57,6 @@ const isLatin = (t: string) => !/[^\u0000-\u024f\s]/.test(t);
  */
 const ENGLISH_GRAMMAR = /\b(i|i'm|i'll|am|is|are|was|were|you|your|my|we|our|they|their|his|it|this|that|the|what|who|why|how|when|where|which|will|can|could|would|should|have|has|don't|can't|not|with|about|of|and|there|please)\b/i;
 const INDIC_LETTERS = /[\u0900-\u0d7f]/;
-
 /** The new language, or undefined to stay as we are. `detected` is the recogniser's code, e.g. "te-IN". */
 export function nextLanguage(allowed: string[], text: string, detected: string | undefined, known: string[] = [], asked?: string): string | undefined {
   const requested = requestedLanguage(text);
@@ -95,6 +94,17 @@ export function leavesChosen(next: string | undefined, current: string, text: st
   if (next !== "en") return true;
   const rest = withoutKnown(text, known);
   return isLatin(rest) && !romanIndic(rest) && wordsOf(rest).length >= ENGLISH_WORDS;
+}
+
+const SCRIPTS: [string, RegExp][] = [["te", /[ఀ-౿]/], ["hi", /[ऀ-ॿ]/], ["ta", /[஀-௿]/], ["kn", /[ಀ-೿]/]];
+/**
+ * The language a sentence is written in, so it is spoken in that language whatever the call was in: on 16 Dec the call had
+ * moved to English, the model still wrote Telugu, and the voice read "మన్నెగూడ" as English ("Manne good"). Indian letters
+ * decide; a sentence in English letters only is English when the agent speaks English, otherwise the call's language.
+ */
+export function scriptLanguage(text: string, allowed: string[], current: string): string {
+  for (const [code, re] of SCRIPTS) if (re.test(text)) return allowed.includes(code) ? code : current;
+  return /\p{L}/u.test(text) && isLatin(text) && allowed.includes("en") ? "en" : current;
 }
 
 /** A contact-list column called "language" ("Telugu" or "te") picks the language used after the opening line. */
