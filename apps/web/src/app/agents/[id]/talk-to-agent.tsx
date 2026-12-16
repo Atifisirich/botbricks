@@ -60,8 +60,12 @@ export default function TalkToAgent({ agentId, columns, sample }: { agentId: str
     try {
       // Ask for the microphone first: without it there is nothing to start.
       mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    } catch {
-      setErr("The microphone is blocked. Allow it for this site in the browser's address bar, then try again."); setState("idle"); stopRef.current = () => undefined; return;
+    } catch (e) {
+      const name = (e as { name?: string }).name;
+      setErr(name === "NotFoundError" ? "No microphone was found. Plug one in (or connect your headset), then try again."
+        : name === "NotReadableError" ? "Another app is using the microphone. Close it (a call or a meeting), then try again."
+        : "The microphone is blocked. Click the icon at the left of the address bar, allow the microphone for this site, then try again.");
+      setState("idle"); stopRef.current = () => undefined; return;
     }
     const f = new FormData(formRef.current ?? undefined);
     const vars: Record<string, string> = {};
