@@ -77,12 +77,23 @@ export function normalizeTags(input: string | string[] | undefined | null): stri
  * A family sheet with "Student 1, Stage 1, Student 2, Stage 2 ..." is one parent with several children, called once.
  * Scripts and the dashboard read them as {{child_name}} and {{stage}}, listed in the same order.
  */
+const KID = "(?:child|student|kid|ward|son|daughter)";
+const CLASS = "(?:stage|class|grade|standard|std)";
+/** "Child 1", "Child1", "Child 1 Name", "Child Name 1", "Student 2" ... as column keys. */
+const NAME_COL = new RegExp(`^${KID}_?(\\d)(?:_name)?$|^${KID}_?name_?(\\d)$`);
+/** "Stage 1", "Class1", "Grade 2", "Child 1 Stage", "Child 1 Class" ... */
+const CLASS_COL = new RegExp(`^${CLASS}_?(\\d)$|^${KID}_?(\\d)_?${CLASS}$`);
+
 export function joinSiblings(row: Record<string, string>): void {
-  const kids: Child[] = [];
-  for (let n = 1; n <= MAX_CHILDREN; n++) {
-    const name = row[`student_${n}`] || row[`child_${n}`];
-    if (name) kids.push({ name, stage: row[`stage_${n}`] || row[`class_${n}`] || "" });
+  const names: Record<number, string> = {}, classes: Record<number, string> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (typeof v !== "string" || !v.trim()) continue;
+    const nm = NAME_COL.exec(k), cl = CLASS_COL.exec(k);
+    if (nm) names[Number(nm[1] ?? nm[2])] ??= v.trim();
+    else if (cl) classes[Number(cl[1] ?? cl[2])] ??= v.trim();
   }
+  const kids: Child[] = [];
+  for (let n = 1; n <= MAX_CHILDREN; n++) if (names[n]) kids.push({ name: names[n]!, stage: classes[n] ?? "" });
   if (!kids.length || row.child_name) return;
   const cols = familyColumns(kids);
   row.child_name = cols.child_name;

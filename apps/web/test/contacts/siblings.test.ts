@@ -24,6 +24,13 @@ describe("family sheets with several children", () => {
     expect(two).toMatchObject({ child_name: "Shreenika and Dhanvith", stage: "EY1, EY3" });
     expect(one).toMatchObject({ child_name: "Atharv", stage: "Stage 2" });
   });
+  it("reads the usual ways of naming child and class columns", () => {
+    for (const cols of [["Child 1 Name", "Child 1 Stage", "Child 2 Name", "Child 2 Stage"], ["Child1", "Class1", "Child2", "Class2"], ["Student 1", "Grade 1", "Student 2", "Grade 2"]]) {
+      const h = ["Parent Name", "Phone", ...cols];
+      const [r] = applyMapping([Object.fromEntries(h.map((k, i) => [k, ["P", "9000000001", "Riyana", "Stage 2", "Ryaan", "Stage 5"][i]!]))], guessMapping(h)) as unknown as Record<string, string>[];
+      expect(r).toMatchObject({ child_name: "Riyana and Ryaan", stage: "Stage 2, Stage 5" });
+    }
+  });
   it("joins one-row-per-child sheets into one family per phone number", () => {
     const h = ["Parent Name", "Phone", "Child Name", "Stage"];
     const rows = [
