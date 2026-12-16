@@ -96,7 +96,9 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const standard: Provider = voiceEngine === "sarvam" ? "sarvam" : "plivo";
   // Only the premiums this business has are offered.
   const premiumTabs = PREMIUM_TABS.filter(([c]) => Object.values(voiceOptions ?? {}).some(opts => opts.some(o => companyOf(o.id) === c)));
-  const savedCompany = Object.values(initial.languageVoices).map(companyOf).find(Boolean);
+  // A Cartesia or Inworld main voice decides the tab too: it can be chosen with no per-language voice at all.
+  const savedCompany = [initial.voiceId, ...Object.values(initial.languageVoices)].map(companyOf).find(Boolean);
+  const isLibraryMain = (id: string) => /^(cartesia|inworld):/.test(id);
   const [provider, setProvider] = useState<Provider>(savedCompany && premiumTabs.some(([c]) => c === savedCompany) ? savedCompany : standard);
   // ElevenLabs voices each speak every language, so one is chosen for all; Cartesia and Inworld have a voice per language.
   const oneForAll = provider === "eleven";
@@ -107,6 +109,9 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const elevenMissing = oneForAll && elevenPicked ? v.languages.filter(l => v.languageVoices[l] !== elevenPicked) : [];
   const chooseProvider = (p: Provider) => {
     setProvider(p);
+    // A Cartesia or Inworld main voice belongs to its tab: leaving it for another company or Standard drops it.
+    // "sarvam-default" is the automatic voice (same gender in every language), so the agent is never left without one.
+    if (isLibraryMain(v.voiceId) && companyOf(v.voiceId) !== p) set("voiceId", "sarvam-default");
     // ElevenLabs: nothing changes until a voice is chosen, so switching back loses nothing.
     if (p === "eleven") return;
     // Cartesia and Inworld: voices are chosen from the company's library, language by language; nothing is picked for you.
@@ -211,24 +216,41 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                       </div>
                     )}
                   </div>
-                ) : provider === "cartesia" || provider === "inworld" ? (
-                  <div className="space-y-3">
-                    {v.languages.map(l => {
-                      const name = LANGUAGES.find(x => x.code === l)?.label ?? l;
-                      const pickLib = (id: string | undefined) => { const rest = { ...v.languageVoices }; delete rest[l]; set("languageVoices", id ? { ...rest, [l]: id } : rest); };
-                      return (
-                        <div key={`${provider}-${l}`}>
-                          <LibraryPicker company={provider} language={l} languageLabel={name} value={v.languageVoices[l]} onChoose={pickLib}
-                            sample={l === v.languages[0] && v.openingLine.trim() ? fillPlaceholders(v.openingLine, previewVars).slice(0, 300) : SAMPLE[l] ?? SAMPLE.en!}
-                            tune={v.voiceTuning} phone={onPhone} agent={{ voiceId: v.voiceId, languageVoices: v.languageVoices, languages: v.languages }} inputCls={input} labelCls={label} />
-                          {v.languageVoices[l] && <button type="button" disabled={hearing !== ""} className="mt-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : `Hear the chosen voice in ${name}`}</button>}
-                          {!v.languageVoices[l] && <p className="mt-1 text-xs text-slate-500">Until a voice is chosen, {name} is spoken by a Standard voice.</p>}
-                        </div>
-                      );
-                    })}
-                    <p className="text-xs text-slate-500">Costs more than Standard. If the voice cannot be reached on a call, a Standard voice of the same gender takes over.</p>
-                  </div>
-                ) : v.languages.map(l => {
+                ) : provider === "cartesia" || provider === "inworld" ? (() => {
+                  const main = companyOf(v.voiceId) === provider ? v.voiceId : "";
+                  const nameOf = (id: string) => id.split("/").length >= 3 ? id.split("/")[1] : "the voice chosen before";
+                  const first = v.languages[0] ?? "en", firstName = LANGUAGES.find(x => x.code === first)?.label ?? first;
+                  const sampleFor = (l: string) => l === first && v.openingLine.trim() ? fillPlaceholders(v.openingLine, previewVars).slice(0, 300) : SAMPLE[l] ?? SAMPLE.en!;
+                  return (
+                    <div className="space-y-4">
+                      <div>
+                        <LibraryPicker company={provider} language={first} languageLabel={firstName} title="Main voice" value={main || undefined}
+                          emptyText="Choose the voice that speaks every language"
+                          onChoose={id => set("voiceId", id ?? "")} sample={sampleFor(first)}
+                          tune={v.voiceTuning} phone={onPhone} agent={{ voiceId: v.voiceId, languageVoices: v.languageVoices, languages: v.languages }} inputCls={input} labelCls={label} />
+                        <p className="mt-1 text-xs text-slate-500">The main voice speaks {v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}, except any language given its own voice below. Play speaks the line in {firstName}.</p>
+                      </div>
+                      <fieldset className="space-y-3">
+                        <legend className={label}>A different voice for a language (optional)</legend>
+                        {v.languages.map(l => {
+                          const name = LANGUAGES.find(x => x.code === l)?.label ?? l;
+                          const own = companyOf(v.languageVoices[l]) === provider ? v.languageVoices[l] : undefined;
+                          const pickLib = (id: string | undefined) => { const rest = { ...v.languageVoices }; delete rest[l]; set("languageVoices", id ? { ...rest, [l]: id } : rest); };
+                          return (
+                            <div key={`${provider}-${l}`}>
+                              <LibraryPicker company={provider} language={l} languageLabel={name} title={`${name}`} value={own} onChoose={pickLib}
+                                emptyText={main ? `Uses the main voice (${nameOf(main)})` : "Uses the main voice, once one is chosen"}
+                                sample={sampleFor(l)} tune={v.voiceTuning} phone={onPhone} agent={{ voiceId: v.voiceId, languageVoices: v.languageVoices, languages: v.languages }} inputCls={input} labelCls={label} />
+                              {(own || main) && <button type="button" disabled={hearing !== ""} className="mt-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-60" onClick={() => void hear(l)}>{hearing === l ? "Making…" : `Hear the agent in ${name}`}</button>}
+                            </div>
+                          );
+                        })}
+                      </fieldset>
+                      {!main && !v.languages.some(l => companyOf(v.languageVoices[l]) === provider) && <p className="text-xs text-amber-700">Choose a main voice. Until you do, calls use a Standard voice.</p>}
+                      <p className="text-xs text-slate-500">Costs more than Standard. If the voice cannot be reached on a call, a Standard voice of the same gender takes over.</p>
+                    </div>
+                  );
+                })() : v.languages.map(l => {
                   const opts = (voiceOptions[l] ?? []).filter(o => fits(provider, l, o)), name = LANGUAGES.find(x => x.code === l)?.label;
                   const picked = opts.find(o => o.id === v.languageVoices[l]);
                   // One voice can have several speaking styles: choose the person first, then the style.

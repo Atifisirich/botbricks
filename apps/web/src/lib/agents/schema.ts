@@ -34,11 +34,22 @@ const resultRuleSchema = z.object({
 
 const optionalText = (max: number, what: string) => z.string().trim().max(max, `${what} is too long (max ${max} characters)`).default("");
 
+/**
+ * The agent's main voice: it speaks every language that has no voice of its own. A Cartesia or Inworld voice chosen
+ * as the main voice is kept as it is. Otherwise it follows the first language that has a voice picked (in the agent's
+ * language order), so a voice picked earlier and since removed never stays behind out of sight.
+ */
+export function mainVoiceOf(voiceId: string | undefined, picks: Record<string, string>, languages: string[]): string | undefined {
+  if (voiceId && /^(cartesia|inworld):/.test(voiceId)) return voiceId;
+  const first = languages.map(l => picks[l]).find(Boolean);
+  return first ? mainVoiceFor(first, languages) : voiceId;
+}
+
 export const agentInputSchema = z.object({
   name: z.string().trim().min(1, "Give the agent a name").max(120, "Name is too long (max 120 characters)"),
   job: optionalText(200, "Job"),
   description: optionalText(1000, "Description"),
-  voiceId: z.string().trim().max(120).optional().transform(v => v || undefined),
+  voiceId: z.string().trim().max(200).optional().transform(v => v || undefined),
   languages: z.array(z.enum(LANG_CODES, { errorMap: () => ({ message: "Unsupported language" }) })).min(1, "Pick at least one language"),
   openingLine: optionalText(500, "Opening line"),
   instructions: optionalText(12000, "Instructions"),
@@ -143,7 +154,7 @@ export function normalizeAgentInput(raw: unknown, ctx: NormalizeCtx): Normalized
   return {
     name: d.name, description: d.description, knowledgeText: d.knowledgeText,
     config: {
-      job: d.job, voiceId: d.languageVoices[d.languages[0]!] ? mainVoiceFor(d.languageVoices[d.languages[0]!]!, d.languages) : d.voiceId, languages: [...new Set(d.languages)],
+      job: d.job, voiceId: mainVoiceOf(d.voiceId, d.languageVoices, d.languages), languages: [...new Set(d.languages)],
       languageVoices: Object.fromEntries(Object.entries(d.languageVoices).filter(([l, id]) => id && d.languages.includes(l as never))), openingLine: ensureDisclosure(d.openingLine, ctx.businessName, ctx.recording ?? true, d.instructions),
       ...(d.dashboard ? { dashboard: d.dashboard } : {}),
       instructions: d.instructions, overview: d.overview, style: d.style, rules: d.rules, voiceTuning: d.voiceTuning, outcomes, transferNumber, voicemail: d.voicemail, maxDurationSec: d.maxDurationSec, fields, details: d.details,

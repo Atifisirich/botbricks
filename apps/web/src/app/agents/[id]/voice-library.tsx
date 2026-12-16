@@ -36,6 +36,10 @@ export interface LibraryPickerProps {
   company: Company;
   /** The agent language this voice will speak. */
   language: string; languageLabel: string;
+  /** Heading of the box; "<language> voice" when not given. */
+  title?: string;
+  /** Shown when no voice is chosen. */
+  emptyText?: string;
   value?: string; onChoose: (voiceId: string | undefined) => void;
   /** First text in the sample box. */
   sample: string;
@@ -96,8 +100,8 @@ export default function LibraryPicker(p: LibraryPickerProps) {
     <div className="rounded-md border border-slate-200 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className={p.labelCls}>{p.languageLabel} voice</p>
-          <p className="text-sm">{savedName ? <><span className="font-medium">{savedName}</span>{chosen && <span className="text-slate-500"> · {meta(chosen)}</span>}</> : <span className="text-slate-500">Not chosen yet</span>}</p>
+          <p className={p.labelCls}>{p.title ?? `${p.languageLabel} voice`}</p>
+          <p className="text-sm">{savedName ? <><span className="font-medium">{savedName}</span>{chosen && <span className="text-slate-500"> · {meta(chosen)}</span>}</> : <span className="text-slate-500">{p.emptyText ?? "Not chosen yet"}</span>}</p>
         </div>
         <div className="flex gap-2">
           {p.value && <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50" onClick={() => p.onChoose(undefined)}>Clear</button>}
