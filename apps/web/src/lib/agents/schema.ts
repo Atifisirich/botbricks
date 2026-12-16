@@ -41,7 +41,7 @@ export const agentInputSchema = z.object({
   voiceId: z.string().trim().max(120).optional().transform(v => v || undefined),
   languages: z.array(z.enum(LANG_CODES, { errorMap: () => ({ message: "Unsupported language" }) })).min(1, "Pick at least one language"),
   openingLine: optionalText(500, "Opening line"),
-  instructions: optionalText(8000, "Instructions"),
+  instructions: optionalText(12000, "Instructions"),
   overview: optionalText(2000, "About this call"),
   style: optionalText(2500, "How it should sound"),
   rules: optionalText(3000, "Always and never"),

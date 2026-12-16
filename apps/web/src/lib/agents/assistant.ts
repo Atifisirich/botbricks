@@ -186,7 +186,7 @@ export function toAgentInput(raw: Record<string, unknown>, languages: LanguageCo
     { group: x.group === "closed" ? "closed" as const : "act" as const, when: str(x.when, 300), notWhen: str(x.notWhen, 300), proof: true }]));
   const taken = new Set(["name", "phone", "contact_name", "business_name"]);
   const details = detailLabels.flatMap(name => { const key = slugifyKey(name); if (!key || taken.has(key)) return []; taken.add(key); return [{ key, label: name, example: "" }]; });
-  const instructions = str(raw.instructions, 8000);
+  const instructions = str(raw.instructions, 12000);
   if (!instructions) throw new AppError(UNAVAILABLE);
   return {
     name: str(raw.name, 120) || "New agent", job: str(raw.job, 200), description: str(raw.description, 1000), languages,

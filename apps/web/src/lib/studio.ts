@@ -152,7 +152,7 @@ export async function createRequest(db: Db, ctx: Ctx, i: { kind: string; goal: s
   const open = (await db.query("select count(*)::int n from build_requests where tenant_id=$1 and status in ('new','building')", [ctx.tenantId])).rows[0].n;
   if (open >= 10) throw new UserError("You already have 10 requests open. We will finish those first.");
   const id = (await db.query("insert into build_requests(tenant_id,kind,goal,phone,created_by,script,details,wants) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id",
-    [ctx.tenantId, i.kind, goal, phone || null, ctx.userId, text(i.script, 8000) || null, text(i.details, 1000) || null, text(i.wants, 1000) || null])).rows[0].id as string;
+    [ctx.tenantId, i.kind, goal, phone || null, ctx.userId, text(i.script, 12000) || null, text(i.details, 1000) || null, text(i.wants, 1000) || null])).rows[0].id as string;
   await audit(db, ctx, "request.create", "build_request", id, { kind: i.kind });
   return id;
 }

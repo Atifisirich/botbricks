@@ -138,7 +138,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
   const insert = (k: "openingLine" | "instructions", ref: React.RefObject<HTMLTextAreaElement | null>, key: string) => {
     const el = ref.current, text = v[k], at = el?.selectionStart ?? text.length, end = el?.selectionEnd ?? at;
     const token = `{{${key}}}`;
-    set(k, (text.slice(0, at) + token + text.slice(end)).slice(0, k === "openingLine" ? 500 : 8000));
+    set(k, (text.slice(0, at) + token + text.slice(end)).slice(0, k === "openingLine" ? 500 : 12000));
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + token.length, at + token.length); });
   };
   const missing = columnVarsIn(v.openingLine, v.instructions, v.overview, v.style, v.rules).filter(k => !v.details.some(d => d.key === k));
@@ -372,8 +372,8 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
           <div className="mt-4">
             <label className={label} htmlFor="ins">Conversation steps</label>
             <InsertBar details={v.details} columns={contactColumns} onPick={k => insert("instructions", insRef, k)} />
-            <textarea ref={insRef} id="ins" className={input} rows={8} value={v.instructions} onChange={e => set("instructions", e.target.value)} maxLength={8000} placeholder="Describe the goal, what to ask, how to handle common answers. Use the Insert buttons to add contact details." />
-            <p className="mt-1 text-xs text-slate-500">{v.instructions.length}/8000</p>
+            <textarea ref={insRef} id="ins" className={input} rows={8} value={v.instructions} onChange={e => set("instructions", e.target.value)} maxLength={12000} placeholder="Describe the goal, what to ask, how to handle common answers. Use the Insert buttons to add contact details." />
+            <p className="mt-1 text-xs text-slate-500">{v.instructions.length}/12000</p>
           </div>
           <div className="mt-4">
             <label className={label} htmlFor="style">How it should sound</label>

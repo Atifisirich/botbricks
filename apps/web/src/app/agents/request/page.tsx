@@ -27,7 +27,7 @@ export default async function RequestPage({ searchParams }: { searchParams: Prom
           <label className="block"><span className="label">What should it achieve?</span>
             <textarea name="goal" required minLength={10} maxLength={2000} rows={5} className="input" defaultValue={sp.about ? `About ${sp.about.slice(0, 120)}: ` : ""} placeholder="For example: call parents of new enquiries and book a campus visit on Sunday." /></label>
           <label className="block"><span className="label">Your script, if you have one (optional)</span>
-            <textarea name="script" maxLength={8000} rows={5} className="input" placeholder="Paste what the agent should say, or attach a file below." />
+            <textarea name="script" maxLength={12000} rows={5} className="input" placeholder="Paste what the agent should say, or attach a file below." />
             <input type="file" name="file" accept=".pdf,.docx,.txt" className="mt-2 text-sm" aria-label="Script file" /></label>
           <label className="block"><span className="label">What should it note down on each call? (optional)</span>
             <input name="details" maxLength={1000} className="input" placeholder="Class applying for, distance from school, visit date" /></label>
