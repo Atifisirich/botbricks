@@ -3,6 +3,14 @@ import { enforceDisclosure, mentionsRecording, noticeInScript, type AgentSnapsho
 export const LANG_NAME: Record<string, string> = { en: "English", hi: "Hindi", te: "Telugu", ur: "Urdu", ta: "Tamil", kn: "Kannada", ml: "Malayalam", mr: "Marathi", bn: "Bengali", gu: "Gujarati", pa: "Punjabi" };
 /** Sarvam language code for an agent language ("hi" -> "hi-IN"). */
 export const langCode = (l: string | undefined) => `${l ?? "en"}-IN`;
+/**
+ * The language to tell the voice. A Cartesia voice told "English" drops the Indian accent for a polished foreign one and
+ * reads Indian place names as English words ("Mane-guda"). On an agent that also speaks an Indian language, its English
+ * sentences are sent as Hindi instead: the voice keeps its own accent and says the names properly (chosen 16 Dec).
+ */
+export function voiceLangCode(l: string | undefined, speaker: string, languages: string[]): string {
+  return (l ?? "en") === "en" && speaker.startsWith("cartesia:") && languages.some((x) => x !== "en") ? "hi-IN" : langCode(l);
+}
 
 /**
  * Names typed in capitals ("SHRISHA REDDY") are read by the voice as letters, S-H-R-I-S-H-A. Name columns written entirely in

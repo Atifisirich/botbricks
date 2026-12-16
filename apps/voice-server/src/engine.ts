@@ -18,7 +18,7 @@ import { extractFromTranscript } from "./extract";
 import { dropAcknowledgement, greetingLanguage, isGoAhead, leavesChosen, nextLanguage, spokenTelugu, preferredLanguage, requestedLanguage, romanIndic, scriptLanguage } from "./language";
 import { Player, type LiveAudio } from "./player";
 import { CHARS_PER_SECOND, cutSpoken, INTERRUPT_WORDS, isBackchannel, looksUnfinished, realWords } from "./turns";
-import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
+import { buildSystemPrompt, CLOSING, LANG_NAME, langCode, voiceLangCode, noticePending, openingLine, RECORDED, OPT_OUT_CONFIRM, pick, REPEAT, STILL_THERE, voicemailMessage } from "./prompt";
 
 export const RATE = 16000;
 
@@ -140,7 +140,7 @@ export function streamSpeaker(ctx: CallContext, lang: string, override?: string)
 export async function speakLine(providers: VoiceProviders, ctx: CallContext, text: string, lang: string, signal?: AbortSignal, override?: string): Promise<Spoken> {
   const speaker = chooseSpeaker(ctx, lang, override);
   const said = sayNames(englishNumbers(text, lang));
-  const speak = (s: string) => providers.tts.synthesize(said, { language: langCode(lang), speaker: s, rate: RATE, tune: ctx.agent.voiceTuning }, signal);
+  const speak = (s: string) => providers.tts.synthesize(said, { language: voiceLangCode(lang, s, ctx.agent.languages), speaker: s, rate: RATE, tune: ctx.agent.voiceTuning }, signal);
   const pcm = await speak(speaker).catch((e: unknown) => {
     // A voice the model does not know must not silence the call: use the model's own default.
     if (!speaker || signal?.aborted || (e as { status?: number }).status !== 400) throw e;
@@ -703,7 +703,7 @@ export class CallEngine {
     // The connection is opened in the call's language straight away (no wait), and opened again in another language if the
     // reply turns out to be written in one: the voice must be told the language of the words it is given (16 Dec, "Manne good").
     const open = (l: string, s: string): TtsStreamSession => {
-      const me: TtsStreamSession = tts.open({ language: langCode(l), speaker: s, rate: RATE, tune: this.d.ctx.agent.voiceTuning }, {
+      const me: TtsStreamSession = tts.open({ language: voiceLangCode(l, s, this.d.ctx.agent.languages), speaker: s, rate: RATE, tune: this.d.ctx.agent.voiceTuning }, {
         audio: (b) => {
           if (me !== session || signal.aborted || this.ended) return;
           live.gotAudio = true; live.bytes += b.length;

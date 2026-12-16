@@ -94,3 +94,14 @@ describe("in a call", () => {
     expect(last).toContain("reply only in English from now on");
   });
 });
+
+describe("English on a Cartesia voice keeps the Indian accent", () => {
+  it("is sent as Hindi when the agent also speaks an Indian language", async () => {
+    const { voiceLangCode } = await import("../src/prompt");
+    expect(voiceLangCode("en", "cartesia:f/Vidya/3a8e", ["te", "en", "hi"])).toBe("hi-IN");
+    expect(voiceLangCode("te", "cartesia:f/Vidya/3a8e", ["te", "en", "hi"])).toBe("te-IN");
+    expect(voiceLangCode("en", "cartesia:f/Vidya/3a8e", ["en"])).toBe("en-IN");
+    expect(voiceLangCode("en", "inworld:f/Seema/Seema", ["te", "en"])).toBe("en-IN");
+    expect(voiceLangCode("en", "koyal:abc", ["te", "en"])).toBe("en-IN");
+  });
+});
