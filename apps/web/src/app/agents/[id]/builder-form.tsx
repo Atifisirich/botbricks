@@ -137,6 +137,20 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
       return pickd ? [[l, pickd.id]] : [];
     })));
   };
+  // Standard tabs: a main voice is a person who can speak every chosen language (Plivo: the same voice; Sarvam: the same name
+  // in each language). Choosing one sets it for each language; any language can still be given its own voice below.
+  const person = (o: LanguageVoiceOption) => o.name.replace(/\s*\([^)]*voice\)$/, "");
+  const fitting = (l: string) => (voiceOptions?.[l] ?? []).filter(o => fits(provider, l, o));
+  const voiceFor = (name: string, l: string, prefer?: string) => {
+    const opts = fitting(l).filter(o => person(o) === name);
+    return opts.find(o => o.id === prefer) ?? opts.find(o => /conversation/i.test(o.style ?? "")) ?? opts[0];
+  };
+  const mainChoices = isPremTab(provider) || !v.languages.length ? [] : [...new Map(fitting(v.languages[0]!).map(o => [person(o), o])).values()]
+    .filter(o => v.languages.every(l => voiceFor(person(o), l)));
+  const mainPicked = mainChoices.find(o => v.languages.every(l => { const id = v.languageVoices[l]; return !!id && fitting(l).some(x => x.id === id && person(x) === person(o)); }));
+  const pickMain = (name: string) => set("languageVoices", name
+    ? { ...v.languageVoices, ...Object.fromEntries(v.languages.map(l => [l, voiceFor(name, l, v.languageVoices[l])!.id])) }
+    : Object.fromEntries(Object.entries(v.languageVoices).filter(([l]) => !v.languages.includes(l))));
   const pickEleven = (id: string) => set("languageVoices", id ? Object.fromEntries(v.languages.map(l => [l, id])) : Object.fromEntries(Object.entries(v.languageVoices).filter(([, x]) => !isEleven(x))));
   const hear = async (heard: string) => {
     setHearing(heard); setHearError("");
@@ -261,7 +275,22 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                       <p className="text-xs text-slate-500">Costs more than Standard. If the voice cannot be reached on a call, a Standard voice of the same gender takes over.</p>
                     </div>
                   );
-                })() : v.languages.map(l => {
+                })() : [
+                  <div key="main">
+                    <label className={label} htmlFor="voice-main">Main voice</label>
+                    <select id="voice-main" className={input} value={mainPicked ? person(mainPicked) : ""} onChange={e => pickMain(e.target.value)}>
+                      <option value="">{v.languages.some(l => v.languageVoices[l]) ? "Different voices per language (see below)" : "Automatic (same gender in every language)"}</option>
+                      {(["female", "male"] as const).filter(g => mainChoices.some(o => o.gender === g)).map(g => (
+                        <optgroup key={g} label={g === "female" ? "Female" : "Male"}>
+                          {mainChoices.filter(o => o.gender === g).sort((x, y) => person(x).localeCompare(person(y))).map(o => <option key={person(o)} value={person(o)}>{person(o)}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-slate-500">{mainChoices.length
+                      ? `One voice for ${v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}. Choose a different voice for any language below.`
+                      : `No ${provider === "plivo" ? "Standard 1" : "Standard 2"} voice speaks all of ${v.languages.map(l => LANGUAGES.find(x => x.code === l)?.label).join(", ")}: choose a voice for each language below.`}</p>
+                  </div>,
+                  ...v.languages.map(l => {
                   const opts = (voiceOptions[l] ?? []).filter(o => fits(provider, l, o)), name = LANGUAGES.find(x => x.code === l)?.label;
                   const picked = opts.find(o => o.id === v.languageVoices[l]);
                   // One voice can have several speaking styles: choose the person first, then the style.
@@ -291,7 +320,7 @@ export default function BuilderForm({ agentId, initial, voices, providerLanguage
                       )}
                     </div>
                   );
-                })}
+                })]}
                 {mixed && <p className="text-xs text-amber-700">These voices are not all the same gender, so a parent may hear a woman, then a man.</p>}
                 <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onPhone} onChange={e => setOnPhone(e.target.checked)} />Preview on a phone line</label>
                 <p className="text-xs text-slate-500">Hear it plays that language in full quality, with the settings below. Tick the box to hear how a normal phone call carries it. No need to save first.</p>
