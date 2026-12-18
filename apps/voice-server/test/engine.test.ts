@@ -56,6 +56,32 @@ describe("the greeting is said once", () => {
     expect(repeatsGreeting("నేను స్లోక స్కూల్ నుంచి అభిరామ్ ని అండి.", opening, true)).toBe(false);
     expect(repeatsGreeting("హలో, మీరు ఏ క్లాస్ అన్నారు? కొంచెం మళ్ళీ చెప్తారా అండి ప్లీజ్?", opening, true)).toBe(false);
   });
+  it("asks the opening question again when that is all the reply says, instead of 'say that again' (18 Dec loop)", async () => {
+    const { f, engine } = make({ texts: ["Hello.", "Hello."], replies: ["Am I speaking with Ravi?"] }, { openingLine: "Hello, am I speaking with {{name}}?" });
+    void engine.start(); await tick(500);
+    await say(engine); await tick(1500);
+    await say(engine); await tick(1500);
+    expect(f.spoken.slice(1)).toEqual(["Am I speaking with Ravi?", "Am I speaking with Ravi?"]);
+    await engine.end("remote_hangup");
+  });
+  it("a 'Yes' said while she asks again is the answer, not a sound of listening (18 Dec)", async () => {
+    const { f, engine } = make({ texts: ["Hello.", "Yes."], replies: ["Hello!", "Lovely. Do you have two minutes?"], ttsSamples: 32000 },
+      { openingLine: "Hello, am I speaking with {{name}}?", voiceTuning: { smartTurns: true } } as never);
+    void engine.start(); await tick(2500);
+    await say(engine); await tick(600);
+    expect(f.spoken.at(-1)).toMatch(/say that again/i);
+    await say(engine); await tick(3000);
+    expect(engine.transcript.filter((t) => t.role === "user").map((t) => t.text)).toEqual(["Hello.", "Yes."]);
+    expect(f.spoken).toContain("Lovely.");
+    await engine.end("remote_hangup");
+  });
+  it("a bare repeated hello with no question still gets 'say that again'", async () => {
+    const { f, engine } = make({ texts: ["Hello."], replies: ["Hello!"] }, { openingLine: "Hello, am I speaking with {{name}}?" });
+    void engine.start(); await tick(500);
+    await say(engine); await tick(1500);
+    expect(f.spoken.slice(1)).toEqual(["Sorry, could you say that again?"]);
+    await engine.end("remote_hangup");
+  });
   it("in a real call: the first reply goes straight to the introduction", async () => {
     const { f, engine } = make({ texts: ["Hello."], replies: ["హలో, Ravi గారు? నమస్కారం అండి! నేను అభిరామ్ ని అండి."] }, { openingLine: "హలో, {{name}} గారు? నమస్కారం అండి!" });
     void engine.start(); await tick(500);
@@ -462,14 +488,26 @@ describe("hearing everything", () => {
     await engine.end("remote_hangup");
   });
   it("answers what was said over the opening line, once the line is finished", async () => {
-    const { f, t, engine } = make({ texts: ["Hello."], ttsSamples: 32000 });
+    const { f, t, engine } = make({ texts: ["Yes, speaking."], ttsSamples: 32000 });
     void engine.start(); await tick(300);
     await say(engine);
     expect(t.clears).toBe(0);
     expect(f.heard).toBe(0);
     await tick(4000);
-    expect(said(engine)).toEqual(["Hello."]);
+    expect(said(engine)).toEqual(["Yes, speaking."]);
     expect(f.chatCalls).toHaveLength(1);
+    await engine.end("remote_hangup");
+  });
+  it("a hello said over the opening is someone picking up: it waits for the answer (18 Dec test calls)", async () => {
+    const { f, engine } = make({ texts: ["Hello.", "Yes."], replies: ["Lovely. Do you have two minutes?"], ttsSamples: 32000 });
+    void engine.start(); await tick(300);
+    await say(engine); await tick(4000);
+    expect(said(engine)).toEqual([]);
+    expect(f.chatCalls).toHaveLength(0);
+    expect(f.spoken.some((l) => /say that again/i.test(l))).toBe(false);
+    await say(engine); await tick(3000);
+    expect(said(engine)).toEqual(["Yes."]);
+    expect(f.spoken).toContain("Lovely.");
     await engine.end("remote_hangup");
   });
   it("keeps the first words when the person pauses and carries on", async () => {

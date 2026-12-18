@@ -262,7 +262,7 @@ export class CallEngine {
     // The opening is written in the first language; a contact with a stated preference gets it from here on.
     this.lang = preferredLanguage(this.d.ctx.agent.languages, this.d.ctx.vars.language) ?? this.lang;
     const early = this.early; this.early = null;
-    if (early && !this.ended && !this.vad.speaking) { void this.onUtterance(early.pcm, early.speechMs); return; }
+    if (early && !this.ended && !this.vad.speaking) { void this.onUtterance(early.pcm, early.speechMs, undefined, true); return; }
     await this.afterAgentAudio(ctl);
   }
 
@@ -359,6 +359,13 @@ export class CallEngine {
     }
   }
 
+  /** She is saying the opening question or asking again: a short "Yes" now answers her. */
+  private askingNow(): boolean {
+    const said = this.transcript.filter((t) => t.role === "agent");
+    const last = said[said.length - 1]?.text ?? "";
+    return said.length <= 1 || Object.values(REPEAT).includes(last) || Object.values(STILL_THERE).includes(last);
+  }
+
   /** The person said something that has had no answer yet (the reply being prepared was dropped). */
   private get unanswered() { return this.transcript[this.transcript.length - 1]?.role === "user"; }
 
@@ -384,7 +391,7 @@ export class CallEngine {
     await this.afterAgentAudio(ctl);
   }
 
-  private async onUtterance(pcm: Int16Array, speechMs: number, live?: SttStreamSession): Promise<void> {
+  private async onUtterance(pcm: Int16Array, speechMs: number, live?: SttStreamSession, overOpening = false): Promise<void> {
     const level = this.lastLevel;
     let heard: { text: string; language?: string } | undefined;
     let quietSince = this.now();
@@ -394,7 +401,9 @@ export class CallEngine {
       try { heard = await this.transcribe(pcm, AbortSignal.timeout(this.cfg.replyTimeoutMs * 2), live); } catch { heard = { text: "" }; }
       if (this.ended) return;
       if (!this.paused) return;
-      if (isBackchannel(heard.text)) { this.d.log?.("a sound of listening; carrying on", heard.text); this.resumeIfPaused(); return; }
+      // A "Yes" while she asks again ("Sorry, could you say that again?") or reads the opening question is the answer, not a
+      // sound of listening (18 Dec: the "Yes" to "am I speaking with Santhosha?" was dropped and the call never got going).
+      if (isBackchannel(heard.text) && !this.askingNow()) { this.d.log?.("a sound of listening; carrying on", heard.text); this.resumeIfPaused(); return; }
       this.turn?.ctl.abort(); this.turn = null;
       this.silenceAgent();
     }
@@ -424,6 +433,13 @@ export class CallEngine {
       if (!text) {
         if (speechMs < SHORT_MS) { this.turn = null; await this.onNoise(); return; }
         await this.sayAgain(ctl); return;
+      }
+      // The "Hello" of someone picking up, said as the opening began, does not answer the opening's question: wait for the answer
+      // (18 Dec: that "Hello" was taken as the reply to "am I speaking with Santhosha?", and the "Yes" after it was lost).
+      if (overOpening && this.userTurns === 0 && isGoAhead(text)) {
+        this.d.log?.("hello said over the opening; waiting for the answer", text);
+        if (this.turn?.ctl === ctl) this.turn = null;
+        await this.afterAgentAudio(ctl); return;
       }
       this.pushTurn("user", text); this.userTurns++;
       // Real words: this was the person, so this is how loud they speak.
@@ -619,12 +635,15 @@ export class CallEngine {
     // Nor does her first reply after the opening: "Arthamaindi" to a "Hello?" makes no sense.
     let opener = replies <= 0 || isGoAhead([...this.transcript].reverse().find((t) => t.role === "user")?.text ?? "");
     let sentences = 0;
+    // A question from the opening that the model asks again ("Am I speaking with Santhosha?" after a "Hello"): dropped as a repeat,
+    // but said after all when the reply has nothing else, instead of "Sorry, could you say that again?" (18 Dec: that looped).
+    let repeatedQuestion: string | undefined;
     /** Says one sentence; false when it was dropped (a note, a repeated greeting, past the limit), so it cannot end the turn. */
     const say = (raw: string): boolean => {
       // The model's notes to itself ("Note: this turn is in Telugu as requested.") are never said aloud (11 Dec call).
       if (MODEL_NOTE.test(raw.trim())) return false;
       // The opening already greeted them: a second "Hello, Ravi garu? Namaskaram" is dropped.
-      if (repeatsGreeting(raw, this.opening, replies <= 0)) return false;
+      if (repeatsGreeting(raw, this.opening, replies <= 0)) { if (QUESTION.test(raw.trim())) repeatedQuestion ??= raw.trim(); return false; }
       // A question always gets through; past a few sentences, the rest of a speech does not.
       if (sentences >= MAX_SENTENCES && !QUESTION.test(raw)) return false;
       sentences++;
@@ -683,7 +702,7 @@ export class CallEngine {
       return this.respond(ctl, timing, true);
     }
     this.failures = 0;
-    if (!queued) await this.speakFixed(pick(REPEAT, this.lang), ctl.signal);
+    if (!queued) await this.speakFixed(repeatedQuestion ? spokenTelugu(fixNames(repeatedQuestion, names)) : pick(REPEAT, this.lang), ctl.signal);
     if (this.turn?.ctl === ctl) this.turn = null;
     if (endAfter) { await this.player.whenIdle(); if (!ctl.signal.aborted) await this.end(this.doNotContact ? "opt_out" : "agent_end"); return; }
     await this.afterAgentAudio(ctl);
