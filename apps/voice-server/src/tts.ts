@@ -1,5 +1,6 @@
 import { backupVoiceFor, CARTESIA_PREFIX, ELEVEN_PREFIX, flashVoiceFor, INWORLD_PREFIX, KOYAL_PREFIX, koyalLanguage, MULTI_PREFIX, vendorVoiceId } from "@botbricks/channels";
 import type { TtsProvider, TtsStreamProvider } from "@botbricks/voice-engine";
+import { englishNumbers } from "./numbers";
 
 /**
  * The language to tell Plivo. Each Plivo voice is made for one language and refuses any other, so an English voice
@@ -8,6 +9,15 @@ import type { TtsProvider, TtsStreamProvider } from "@botbricks/voice-engine";
 export function plivoLanguage(speaker: string, language: string): string {
   const own = koyalLanguage(speaker);
   return own && own !== language.slice(0, 2).toLowerCase() ? `${own}-IN` : language;
+}
+
+/**
+ * The text to send Plivo. A Hindi voice (Meera, say) speaking an English sentence is told "Hindi", and reads the digits in
+ * "out of 5" as "paanch": its numbers are written as English words (19 Dec).
+ */
+export function plivoText(speaker: string, language: string, text: string): string {
+  const told = plivoLanguage(speaker, language).slice(0, 2);
+  return language.slice(0, 2).toLowerCase() === "en" && told !== "en" ? englishNumbers(text, told) : text;
 }
 
 /** The premium companies (ElevenLabs, Cartesia, Inworld), each set up only when its key is on the server. */
@@ -42,7 +52,7 @@ export function routedTts(sarvam: TtsProvider, plivo: TtsProvider | undefined, l
       // The backup keeps the gender, so a fallback sentence does not sound like a different agent.
       if (!plivo) return backup();
       try {
-        return await plivo.synthesize(text, { ...opts, language: plivoLanguage(opts.speaker, opts.language), speaker: opts.speaker.slice(KOYAL_PREFIX.length) }, signal);
+        return await plivo.synthesize(plivoText(opts.speaker, opts.language, text), { ...opts, language: plivoLanguage(opts.speaker, opts.language), speaker: opts.speaker.slice(KOYAL_PREFIX.length) }, signal);
       } catch (e) {
         if (signal?.aborted) throw e;
         log?.("plivo voice failed, using sarvam", e instanceof Error ? e.message : e);
@@ -62,7 +72,10 @@ export function routedTtsStream(sarvam: TtsStreamProvider, eleven?: TtsStreamPro
     open(opts, handlers, signal) {
       const backup = () => sarvam.open({ ...opts, speaker: flashVoiceFor(backupVoiceFor(opts.speaker), opts.language.slice(0, 2).toLowerCase()) }, handlers, signal);
       if (opts.speaker.startsWith(KOYAL_PREFIX)) {
-        if (plivo) return plivo.open({ ...opts, language: plivoLanguage(opts.speaker, opts.language), speaker: opts.speaker.slice(KOYAL_PREFIX.length) }, handlers, signal);
+        if (plivo) {
+          const live = plivo.open({ ...opts, language: plivoLanguage(opts.speaker, opts.language), speaker: opts.speaker.slice(KOYAL_PREFIX.length) }, handlers, signal);
+          return { push: (t) => live.push(plivoText(opts.speaker, opts.language, t)), flush: () => live.flush(), finish: () => live.finish(), close: () => live.close() };
+        }
         return backup();
       }
       const p = premiumFor(opts.speaker);

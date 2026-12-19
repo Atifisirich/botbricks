@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flashVoiceFor, defaultVoiceFor, isFemaleTeluguVoice, needsFemaleTelugu, pipelineVoices, sarvamVoiceFor, voiceForLanguage, voiceLabel, voiceSpeaks, allowedLanguageVoices, languageVoiceOptions, mainVoiceFor, plivoEngineVoice } from "@botbricks/channels";
 import type { TtsProvider } from "@botbricks/voice-engine";
-import { routedTts } from "../src/tts";
+import { routedTts, routedTtsStream } from "../src/tts";
 
 const fake = (asked: string[], name: string, fail = false): TtsProvider => ({
   async synthesize(_t, o) { asked.push(`${name}:${o.speaker}`); if (fail) throw new Error("down"); return new Int16Array(1); },
@@ -99,5 +99,25 @@ describe("which voice speaks", () => {
     expect(defaultVoiceFor("ml")).not.toContain("koyal:");
     expect(voiceSpeaks(defaultVoiceFor("hi"), "te")).toBe(false);
     expect(pipelineVoices().every((v) => v.id.length <= 120)).toBe(true);
+  });
+});
+
+describe("a Hindi Plivo voice speaking English", () => {
+  const meera = "koyal:6uWzc4xFj31t4jNJUaED", prerna = languageVoiceOptions("en", "plivo").find((v) => v.name === "Prerna")!.id;
+  it("says numbers in English on a live reply: 'out of 5' was read as 'out of paanch' (19 Dec)", () => {
+    const said: string[] = [];
+    const live = { open: () => ({ push: (t: string) => { said.push(t); }, flush() {}, finish() {}, close() {} }) };
+    const voice = routedTtsStream(live, undefined, live), h = { audio() {}, done() {}, fail() {} };
+    const speak = (speaker: string, language: string, t: string) => voice.open({ language, speaker, rate: 8000 }, h).push(t);
+    speak(meera, "en-IN", "How would you rate the school out of 5?");
+    speak(meera, "en-IN", "So that's 4 out of 5, right? Riyana, in Stage 2.");
+    speak(prerna, "en-IN", "Out of 5?");
+    expect(said).toEqual(["How would you rate the school out of five?", "So that's four out of five, right? Riyana, in Stage two.", "Out of 5?"]);
+  });
+  it("and on a sentence spoken on its own", async () => {
+    const said: string[] = [];
+    const tts: TtsProvider = { async synthesize(t) { said.push(t); return new Int16Array(1) as never; } };
+    await routedTts(tts, tts).synthesize("Do you have 2 or 3 minutes?", { language: "en-IN", speaker: meera, rate: 8000 });
+    expect(said).toEqual(["Do you have two or three minutes?"]);
   });
 });
